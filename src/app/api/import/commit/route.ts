@@ -94,7 +94,14 @@ export async function POST(req: Request) {
   }
 
   // If importing an expansion directly, attach to the matching base game on the user's shelf
-  // Match by parentBggId OR by title prefix (e.g. "Radlands: Cult of Chrome" -> "Radlands")
+  // Match by parentBggId OR by title prefix (stripping edition suffixes like "(Second Edition)")
+  const stripEdition = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/\s*\([^)]*\)\s*/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
   let parentGameId: number | null = null;
   const baseGames = ownerGames.filter((g) => !g.isExpansion && g.isOwned);
   if (bundle.parentBggId) {
@@ -102,11 +109,11 @@ export async function POST(req: Request) {
     if (byBgg) parentGameId = byBgg.id;
   }
   if (!parentGameId) {
-    const lowerEn = bundle.titleEn.toLowerCase();
-    const lowerRu = (bundle.titleRu || "").toLowerCase();
+    const lowerEn = stripEdition(bundle.titleEn);
+    const lowerRu = stripEdition(bundle.titleRu || "");
     const prefixMatch = baseGames.find((base) => {
-      const bEn = base.titleEn.toLowerCase().trim();
-      const bRu = (base.titleRu || "").toLowerCase().trim();
+      const bEn = stripEdition(base.titleEn);
+      const bRu = stripEdition(base.titleRu || "");
       const enStarts =
         bEn.length >= 4 &&
         (lowerEn.startsWith(`${bEn}:`) ||
@@ -162,7 +169,8 @@ export async function POST(req: Request) {
     .returning()
     .all();
 
-  // Save discovered expansions (default isOwned = false so owner can pick which ones they own)
+  // Save discovered expansions — if an expansion is already on the user's shelf as a standalone
+  // game (imported before the base game), merge it under this base game instead of duplicating it.
   const insertedExpansions: Array<{
     id: number;
     titleEn: string;
@@ -171,6 +179,31 @@ export async function POST(req: Request) {
     yearPublished: number | null;
   }> = [];
   for (const exp of bundle.expansions) {
+    const expNormEn = normTitle(exp.titleEn);
+    const expNormRu = exp.titleRu ? normTitle(exp.titleRu) : "";
+    const existingStandalone = ownerGames.find(
+      (g) =>
+        g.id !== insertedGame.id &&
+        g.parentGameId === null &&
+        ((exp.bggId && g.bggId === exp.bggId) ||
+          (exp.teseraAlias && g.teseraAlias === exp.teseraAlias) ||
+          (expNormEn && normTitle(g.titleEn) === expNormEn) ||
+          (expNormRu && g.titleRu && normTitle(g.titleRu) === expNormRu))
+    );
+
+    if (existingStandalone) {
+      db.update(games)
+        .set({
+          isExpansion: true,
+          parentGameId: insertedGame.id,
+          bggId: existingStandalone.bggId || exp.bggId,
+          coverUrl: existingStandalone.coverUrl || exp.coverUrl,
+        })
+        .where(eq(games.id, existingStandalone.id))
+        .run();
+      continue;
+    }
+
     const expSlug = uniqueOwnerSlug(user.id, exp.titleEn || exp.titleRu || "expansion");
     const [insertedExp] = db
       .insert(games)

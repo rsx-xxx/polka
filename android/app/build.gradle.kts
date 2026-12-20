@@ -1,4 +1,5 @@
 import java.io.File
+import java.net.URI
 
 plugins {
     id("com.android.application")
@@ -6,6 +7,7 @@ plugins {
 }
 
 val polkaAppUrl = System.getenv("POLKA_APP_URL")?.takeIf { it.isNotBlank() } ?: "https://polka.example.com"
+val polkaAppHost = runCatching { URI(polkaAppUrl).host }.getOrNull() ?: "polka.example.com"
 val polkaGithubRepo = System.getenv("POLKA_GITHUB_REPO")?.takeIf { it.isNotBlank() } ?: "rsx-xxx/polka"
 val polkaVersionName = System.getenv("POLKA_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.0.1"
 val polkaVersionCode = (System.getenv("POLKA_VERSION_CODE") ?: "1").toIntOrNull() ?: 1
@@ -28,6 +30,9 @@ android {
 
         buildConfigField("String", "POLKA_APP_URL", "\"$polkaAppUrl\"")
         buildConfigField("String", "POLKA_GITHUB_REPO", "\"$polkaGithubRepo\"")
+
+        manifestPlaceholders["polkaAppUrl"] = polkaAppUrl
+        manifestPlaceholders["polkaAppHost"] = polkaAppHost
     }
 
     buildFeatures {
@@ -74,7 +79,6 @@ kotlin {
 dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("androidx.activity:activity-ktx:1.10.1")
-    implementation("androidx.webkit:webkit:1.13.0")
-    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    implementation("androidx.browser:browser:1.8.0")
+    implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.6.2")
 }

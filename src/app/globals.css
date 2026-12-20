@@ -79,6 +79,18 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Keep browser autofill consistent with dark/light surfaces */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--fg);
+  -webkit-box-shadow: 0 0 0px 1000px var(--bg) inset;
+  box-shadow: 0 0 0px 1000px var(--bg) inset;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 /* Clean custom scrollbars for drawers & rulebooks */
 ::-webkit-scrollbar {
   width: 6px;

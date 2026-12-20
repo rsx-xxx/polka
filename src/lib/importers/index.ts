@@ -1,6 +1,7 @@
 import { fetchBggById, fetchBggExpansions, searchBggXml } from "./bgg";
 import { fetchTeseraGameByAlias, searchTeseraGames } from "./tesera";
 import { searchWikidataBgg } from "./wikidata";
+import { discoverRulebooksMultiSource } from "./rulebooks";
 import type {
   DiscoveredRulebook,
   ImportedExpansion,
@@ -276,13 +277,24 @@ export async function fetchFullImportBundle(opts: {
     }
   }
 
-  const rulebooks: DiscoveredRulebook[] = [
-    ...(tesera?.rulebooks || []),
-    ...(bgg?.rulebooks || []),
-  ];
-
   const titleEn = bgg?.titleEn || tesera?.titleEn || tesera?.titleRu || "Untitled Game";
   const titleRu = tesera?.titleRu;
+
+  const extraRules = await discoverRulebooksMultiSource({
+    titleEn,
+    titleRu,
+    bggId: bgg?.bggId || tesera?.bggId,
+    teseraAlias: tesera?.alias,
+    isExpansion,
+  });
+
+  const seenRuleUrls = new Set<string>();
+  const rulebooks: DiscoveredRulebook[] = [];
+  for (const rb of [...(tesera?.rulebooks || []), ...(bgg?.rulebooks || []), ...extraRules]) {
+    if (rb.urlOrPath && seenRuleUrls.has(rb.urlOrPath)) continue;
+    if (rb.urlOrPath) seenRuleUrls.add(rb.urlOrPath);
+    rulebooks.push(rb);
+  }
 
   if (!rulebooks.some((r) => r.language === "en" && r.type === "markdown")) {
     rulebooks.push({

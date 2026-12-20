@@ -61,6 +61,32 @@ export function GameDetailDrawer({
   const [bggSyncInput, setBggSyncInput] = useState("");
   const [bggSyncStatus, setBggSyncStatus] = useState<string | null>(null);
   const [nestingParentId, setNestingParentId] = useState<string>("");
+  const [discoveringRules, setDiscoveringRules] = useState(false);
+  const [discoverStatus, setDiscoverStatus] = useState<string | null>(null);
+
+  const handleDiscoverRules = async () => {
+    if (!game || !isOwner) return;
+    setDiscoveringRules(true);
+    setDiscoverStatus(null);
+    try {
+      const res = await fetch("/api/rulebooks/discover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gameId: game.id, includeOwnedExpansions: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setDiscoverStatus(
+          lang === "ru"
+            ? `Найдено +${data.discovered ?? 0}`
+            : `Found +${data.discovered ?? 0}`
+        );
+        router.refresh();
+      }
+    } finally {
+      setDiscoveringRules(false);
+    }
+  };
 
   const PRESET_TAGS: Array<{ id: string; en: string; ru: string }> = [
     { id: "favourite", en: "Favourite", ru: "Избранное" },
@@ -179,8 +205,14 @@ export function GameDetailDrawer({
       (r) => r.language === lang && r.category === ruleTab
     );
     if (byLangAndTab.length > 0) return byLangAndTab;
-    // Fallback to any category in selected language
-    return allRulebooks.filter((r) => r.language === lang);
+    // For expansions tab, show owned expansion rules in any language rather than hiding them
+    if (ruleTab === "expansion") {
+      const anyLangExp = allRulebooks.filter((r) => r.category === "expansion");
+      if (anyLangExp.length > 0) return anyLangExp;
+    }
+    // Fallback to any category in selected language, then any rulebook
+    const anyInLang = allRulebooks.filter((r) => r.language === lang);
+    return anyInLang.length > 0 ? anyInLang : allRulebooks;
   }, [allRulebooks, lang, ruleTab]);
 
   const currentRule =
@@ -198,6 +230,13 @@ export function GameDetailDrawer({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isOwned: nextOwned }),
     });
+    if (nextOwned) {
+      await fetch("/api/rulebooks/discover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gameId: expId, includeOwnedExpansions: false }),
+      }).catch(() => {});
+    }
     router.refresh();
   };
 
@@ -688,14 +727,31 @@ export function GameDetailDrawer({
                     </div>
 
                     {isOwner && (
-                      <button
-                        type="button"
-                        onClick={() => setShowAddRule((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-fg hover:bg-surface-hover cursor-pointer"
-                      >
-                        <Plus className="h-3 w-3 text-accent" />
-                        <span>{t("addRulebook")}</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={discoveringRules}
+                          onClick={handleDiscoverRules}
+                          className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
+                        >
+                          <span>
+                            {discoveringRules
+                              ? lang === "ru"
+                                ? "Поиск…"
+                                : "Finding…"
+                              : discoverStatus ||
+                                (lang === "ru" ? "Найти правила" : "Find Rules")}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowAddRule((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-fg hover:bg-surface-hover cursor-pointer"
+                        >
+                          <Plus className="h-3 w-3 text-accent" />
+                          <span>{t("addRulebook")}</span>
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -709,9 +765,12 @@ export function GameDetailDrawer({
                       { id: "expansion", label: t("expansionRules") },
                     ] as const
                   ).map((tab) => {
-                    const count = allRulebooks.filter(
-                      (r) => r.language === lang && r.category === tab.id
-                    ).length;
+                    const count =
+                      tab.id === "expansion"
+                        ? allRulebooks.filter((r) => r.category === "expansion").length
+                        : allRulebooks.filter(
+                            (r) => r.language === lang && r.category === tab.id
+                          ).length;
                     return (
                       <button
                         key={tab.id}

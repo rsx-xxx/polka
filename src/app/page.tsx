@@ -28,6 +28,7 @@ export default async function HomePage() {
         games={shelfData.games}
         plays={shelfData.plays}
         events={shelfData.events}
+        existingUsers={shelves}
       />
     </main>
   );

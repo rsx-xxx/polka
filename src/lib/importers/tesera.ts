@@ -132,11 +132,16 @@ export async function fetchTeseraGameByAlias(alias: string): Promise<TeseraGameD
       if (!rawUrl || seenUrls.has(rawUrl)) continue;
 
       const lowerUrl = rawUrl.toLowerCase();
+      const combined = `${title} ${desc}`.toLowerCase();
       const isPdf = lowerUrl.endsWith(".pdf");
-      if (!isPdf) continue;
+      const isRuleLink =
+        /правил|rulebook|rules|памятк|закон|reference|faq|справочник/i.test(combined) &&
+        /drive\.google|disk\.yandex|dropbox|teseraru\.com|tesera\.ru|boardgamegeek\.com|1j1ju\.com/i.test(
+          lowerUrl
+        );
+      if (!isPdf && !isRuleLink) continue;
 
       // Skip solo bot print-and-play decks or box inserts unless clearly rules/reference
-      const combined = `${title} ${desc}`.toLowerCase();
       if (/органайзер|organizer|insert|bot project|pnp/i.test(combined) && !/правил|rule|закон/i.test(combined)) {
         continue;
       }

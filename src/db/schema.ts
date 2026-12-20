@@ -188,11 +188,13 @@ export const events = sqliteTable("events", {
   ownerId: integer("owner_id")
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
+  gameId: integer("game_id").references(() => games.id, { onDelete: "set null" }),
   slug: text("slug").notNull().unique(),
   title: text("title").notNull(),
   scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }).notNull(),
   location: text("location"),
   targetPlayers: integer("target_players").notNull().default(4),
+  invitedPlayers: text("invited_players", { mode: "json" }).$type<string[]>().notNull().default([]),
   maxDurationMin: integer("max_duration_min"),
   notes: text("notes"),
   status: text("status").$type<"open" | "locked">().notNull().default("open"),

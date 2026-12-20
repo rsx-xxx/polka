@@ -163,7 +163,7 @@ export function TopBar({
 
         {/* Right Controls */}
         <div className="flex items-center gap-2 shrink-0">
-          {currentUser && (
+          {currentUser && activeOwner && currentUser.id === activeOwner.id && (
             <button
               type="button"
               onClick={() => setCmdOpen(true)}

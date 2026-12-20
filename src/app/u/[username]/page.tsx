@@ -33,6 +33,7 @@ export default async function UserShelfPage({
         games={shelfData.games}
         plays={shelfData.plays}
         events={shelfData.events}
+        existingUsers={shelves}
       />
     </main>
   );

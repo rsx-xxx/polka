@@ -136,11 +136,13 @@ CREATE TABLE IF NOT EXISTS play_results (
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id INTEGER REFERENCES games(id) ON DELETE SET NULL,
   slug TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL,
   scheduled_at INTEGER NOT NULL,
   location TEXT,
   target_players INTEGER NOT NULL DEFAULT 4,
+  invited_players TEXT NOT NULL DEFAULT '[]',
   max_duration_min INTEGER,
   notes TEXT,
   status TEXT NOT NULL DEFAULT 'open',
@@ -198,6 +200,15 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   );
   if (!gameCols.includes("tags")) {
     sqlite.exec("ALTER TABLE games ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';");
+  }
+  const eventCols = (sqlite.prepare("PRAGMA table_info(events)").all() as Array<{ name: string }>).map(
+    (c) => c.name
+  );
+  if (!eventCols.includes("game_id")) {
+    sqlite.exec("ALTER TABLE events ADD COLUMN game_id INTEGER;");
+  }
+  if (!eventCols.includes("invited_players")) {
+    sqlite.exec("ALTER TABLE events ADD COLUMN invited_players TEXT NOT NULL DEFAULT '[]';");
   }
   return drizzle(sqlite, { schema });
 }

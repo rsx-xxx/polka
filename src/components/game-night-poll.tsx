@@ -145,7 +145,6 @@ export function GameNightPoll({
                 <Users className="h-3.5 w-3.5" strokeWidth={1.5} />
                 {event.targetPlayers} {t("playersSuffix")} ({t("fitsGroup")})
               </span>
-              {event.location && <span className="font-sans">· {event.location}</span>}
             </div>
           </div>
 

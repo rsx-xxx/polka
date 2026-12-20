@@ -15,6 +15,8 @@ import {
   Check,
   ExternalLink,
   Dices,
+  Share2,
+  X,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -49,12 +51,14 @@ export function ShelfExplorer({
   games,
   plays,
   events,
+  existingUsers = [],
 }: {
   owner: PublicUser;
   currentUser: PublicUser | null;
   games: ShelfGameDTO[];
   plays: PlayHistoryItem[];
   events: GameNightEvent[];
+  existingUsers?: PublicUser[];
 }) {
   const { lang, t, pick, openCmdWithQuery } = useUI();
   const router = useRouter();
@@ -83,14 +87,48 @@ export function ShelfExplorer({
   // Host Game Night modal
   const [creatingNight, setCreatingNight] = useState(false);
   const [nightTitle, setNightTitle] = useState("");
+  const [nightGameId, setNightGameId] = useState<string>("");
   const [nightDate, setNightDate] = useState(() => {
     const d = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
     d.setHours(19, 0, 0, 0);
     return d.toISOString().slice(0, 16);
   });
   const [nightPlayers, setNightPlayers] = useState(4);
-  const [nightLocation, setNightLocation] = useState("");
+  const [nightRoster, setNightRoster] = useState<string[]>([]);
+  const [nightPlayerDraft, setNightPlayerDraft] = useState("");
   const [nightNotes, setNightNotes] = useState("");
+  const [copiedShelf, setCopiedShelf] = useState(false);
+
+  const handleShareShelf = async () => {
+    const url = `${window.location.origin}/u/${owner.username}`;
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: `${owner.displayName} — Polka`,
+          url,
+        });
+        return;
+      } catch {
+        // user cancelled or unsupported — fall back to clipboard
+      }
+    }
+    await navigator.clipboard.writeText(url).catch(() => {});
+    setCopiedShelf(true);
+    setTimeout(() => setCopiedShelf(false), 2200);
+  };
+
+  const addNightPlayer = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    if (nightRoster.some((p) => p.toLowerCase() === clean.toLowerCase())) return;
+    const next = [...nightRoster, clean];
+    setNightRoster(next);
+    if (next.length > nightPlayers) setNightPlayers(next.length);
+  };
+
+  const removeNightPlayer = (name: string) => {
+    setNightRoster((prev) => prev.filter((p) => p !== name));
+  };
 
   const allMechanics = useMemo(() => {
     const set = new Set<string>();
@@ -310,9 +348,10 @@ export function ShelfExplorer({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: nightTitle,
+        gameId: nightGameId ? Number(nightGameId) : null,
         scheduledAt: new Date(nightDate).toISOString(),
-        targetPlayers: nightPlayers,
-        location: nightLocation,
+        targetPlayers: Math.max(nightPlayers, nightRoster.length || 1),
+        invitedPlayers: nightRoster,
         notes: nightNotes,
       }),
     });
@@ -336,11 +375,28 @@ export function ShelfExplorer({
             />
           )}
           <div className="space-y-1.5">
-            <div className="flex items-baseline gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-fg">
                 {owner.displayName}
               </h1>
               <span className="font-mono text-xs text-fg-subtle">@{owner.username}</span>
+              <button
+                type="button"
+                onClick={handleShareShelf}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 text-xs text-fg-muted hover:text-fg hover:border-border-strong transition-colors cursor-pointer"
+              >
+                {copiedShelf ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-success" />
+                    <span>{lang === "ru" ? "Ссылка скопирована" : "Link copied"}</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>{lang === "ru" ? "Поделиться полкой" : "Share shelf"}</span>
+                  </>
+                )}
+              </button>
             </div>
             {pick(owner.bioEn, owner.bioRu) && (
               <p className="text-sm text-fg-muted max-w-2xl leading-relaxed">
@@ -1101,51 +1157,182 @@ export function ShelfExplorer({
           {creatingNight && isOwner && (
             <form
               onSubmit={handleCreateNight}
-              className="rounded-lg border border-border-strong bg-surface p-4 grid grid-cols-1 sm:grid-cols-2 gap-3"
+              className="rounded-lg border border-border-strong bg-surface p-4 space-y-4"
             >
-              <input
-                required
-                value={nightTitle}
-                onChange={(e) => setNightTitle(e.target.value)}
-                placeholder={lang === "ru" ? "Пятничная игротека" : "Friday Woodland Night"}
-                className="rounded-md border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
-              />
-              <input
-                required
-                type="datetime-local"
-                value={nightDate}
-                onChange={(e) => setNightDate(e.target.value)}
-                className="rounded-md border border-border-strong bg-bg px-3 py-2 font-mono text-xs text-fg outline-none"
-              />
-              <div className="flex items-center gap-2">
-                <label className="text-xs text-fg-muted shrink-0">{t("players")}:</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={12}
-                  value={nightPlayers}
-                  onChange={(e) => setNightPlayers(Number(e.target.value))}
-                  className="w-20 rounded-md border border-border-strong bg-bg px-3 py-2 font-mono text-xs text-fg outline-none tabular-nums"
-                />
-                <input
-                  value={nightLocation}
-                  onChange={(e) => setNightLocation(e.target.value)}
-                  placeholder={lang === "ru" ? "Место / время" : "Location"}
-                  className="flex-1 rounded-md border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Pick existing game from library OR open vote */}
+                <div className="space-y-1">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    {lang === "ru" ? "Игра из полки (или голосование)" : "Game from library (or open vote)"}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={nightGameId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNightGameId(val);
+                        if (val) {
+                          const picked = games.find((g) => String(g.id) === val);
+                          if (picked && !nightTitle.trim()) {
+                            setNightTitle(`${pick(picked.titleEn, picked.titleRu)} Night`);
+                          }
+                        }
+                      }}
+                      className="flex-1 rounded-md border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
+                    >
+                      <option value="">
+                        {lang === "ru" ? "Открытое голосование по полке" : "Open shelf vote"}
+                      </option>
+                      {games.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {pick(g.titleEn, g.titleRu)} ({formatPlayers(g.minPlayers, g.maxPlayers)}P)
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => openCmdWithQuery("")}
+                      className="rounded-md border border-border bg-bg px-2.5 py-2 text-xs text-fg-muted hover:text-fg cursor-pointer shrink-0"
+                      title={lang === "ru" ? "Добавить новую игру на полку" : "Add a new game to shelf"}
+                    >
+                      + {lang === "ru" ? "Новая" : "New"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    {lang === "ru" ? "Название вечера" : "Night title"}
+                  </label>
+                  <input
+                    required
+                    value={nightTitle}
+                    onChange={(e) => setNightTitle(e.target.value)}
+                    placeholder={lang === "ru" ? "Пятничная игротека" : "Friday Woodland Night"}
+                    className="w-full rounded-md border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    {lang === "ru" ? "Дата и время" : "Date & time"}
+                  </label>
+                  <input
+                    required
+                    type="datetime-local"
+                    value={nightDate}
+                    onChange={(e) => setNightDate(e.target.value)}
+                    className="w-full rounded-md border border-border-strong bg-bg px-3 py-2 font-mono text-xs text-fg outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    {lang === "ru" ? "Заметки и кол-во игроков" : "Notes & target count"}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      max={16}
+                      value={nightPlayers}
+                      onChange={(e) => setNightPlayers(Number(e.target.value))}
+                      className="w-20 rounded-md border border-border-strong bg-bg px-3 py-2 font-mono text-xs text-fg outline-none tabular-nums"
+                    />
+                    <input
+                      value={nightNotes}
+                      onChange={(e) => setNightNotes(e.target.value)}
+                      placeholder={lang === "ru" ? "Комментарий для гостей" : "Notes for guests"}
+                      className="flex-1 rounded-md border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <input
-                  value={nightNotes}
-                  onChange={(e) => setNightNotes(e.target.value)}
-                  placeholder={lang === "ru" ? "Комментарий для гостей" : "Notes for guests"}
-                  className="flex-1 rounded-md border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
-                />
+
+              {/* Players Picker: Existing Users + Play History + Custom */}
+              <div className="space-y-2 border-t border-border pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    {lang === "ru" ? "Игроки за столом" : "Players at the table"} ({nightRoster.length})
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      value={nightPlayerDraft}
+                      onChange={(e) => setNightPlayerDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addNightPlayer(nightPlayerDraft);
+                          setNightPlayerDraft("");
+                        }
+                      }}
+                      placeholder={lang === "ru" ? "Имя игрока…" : "Add player name…"}
+                      className="w-40 rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-fg outline-none focus:border-border-strong"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        addNightPlayer(nightPlayerDraft);
+                        setNightPlayerDraft("");
+                      }}
+                      className="rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-fg-muted hover:text-fg cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                {/* Selected players */}
+                {nightRoster.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {nightRoster.map((name) => (
+                      <span
+                        key={name}
+                        className="inline-flex items-center gap-1 rounded-md border border-accent/50 bg-accent-muted px-2 py-0.5 text-xs text-accent"
+                      >
+                        <span>{name}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeNightPlayer(name)}
+                          className="hover:text-fg cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Quick-pick chips from existing Polka users & play history */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {Array.from(
+                    new Map([
+                      ...existingUsers.map((u) => [u.displayName.toLowerCase(), u.displayName] as const),
+                      ...leaderboard.map((p) => [p.name.toLowerCase(), p.name] as const),
+                    ]).values()
+                  )
+                    .filter((name) => !nightRoster.some((r) => r.toLowerCase() === name.toLowerCase()))
+                    .slice(0, 12)
+                    .map((name) => (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => addNightPlayer(name)}
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 text-[11px] text-fg-muted hover:border-border-strong hover:text-fg cursor-pointer"
+                      >
+                        <Plus className="h-2.5 w-2.5" />
+                        <span>{name}</span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end">
                 <button
                   type="submit"
-                  className="rounded-md bg-accent px-4 py-2 text-xs font-medium text-accent-fg cursor-pointer shrink-0"
+                  className="rounded-md bg-accent px-4 py-2 text-xs font-medium text-accent-fg cursor-pointer hover:opacity-90"
                 >
-                  Create Link
+                  {lang === "ru" ? "Создать игротеку" : "Create Game Night"}
                 </button>
               </div>
             </form>
@@ -1176,7 +1363,6 @@ export function ShelfExplorer({
                       )}
                     </span>
                     <span>· {ev.targetPlayers}P</span>
-                    {ev.location && <span className="font-sans">· {ev.location}</span>}
                   </div>
                 </div>
 
@@ -1199,8 +1385,8 @@ export function ShelfExplorer({
         onClose={() => setSelectedGameSlug(null)}
       />
 
-      {/* Cmd+K One-Click Importer */}
-      <CmdImportModal enabled={Boolean(currentUser)} />
+      {/* Cmd+K One-Click Importer — strictly only enabled when viewing your own shelf */}
+      <CmdImportModal enabled={isOwner} />
     </div>
   );
 }

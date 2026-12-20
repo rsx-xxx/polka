@@ -45,8 +45,45 @@ interface PlayHistoryItem {
     PlayResult & {
       playerName: string;
       avatarColor: string;
+      userId?: number | null;
+      username?: string | null;
+      avatarUrl?: string | null;
     }
   >;
+}
+
+/** Round avatar: the real user's photo when the play-log name matches a Polka user, else a colored initial. */
+function PlayerAvatar({
+  name,
+  color,
+  avatarUrl,
+  size = 20,
+}: {
+  name: string;
+  color: string;
+  avatarUrl?: string | null;
+  size?: number;
+}) {
+  const style = { width: size, height: size };
+  if (avatarUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={avatarUrl}
+        alt=""
+        style={style}
+        className="rounded-full object-cover shrink-0 border border-border"
+      />
+    );
+  }
+  return (
+    <span
+      style={{ ...style, backgroundColor: color }}
+      className="inline-flex items-center justify-center rounded-full shrink-0 text-[9px] font-semibold text-black/80"
+    >
+      {name.trim().charAt(0).toUpperCase() || "?"}
+    </span>
+  );
 }
 
 export function ShelfExplorer({
@@ -487,6 +524,7 @@ export function ShelfExplorer({
       {
         name: string;
         color: string;
+        avatarUrl: string | null;
         plays: number;
         wins: number;
         factions: Map<string, number>;
@@ -498,10 +536,12 @@ export function ShelfExplorer({
         const cur = map.get(r.playerName) || {
           name: r.playerName,
           color: r.avatarColor,
+          avatarUrl: r.avatarUrl ?? null,
           plays: 0,
           wins: 0,
-          factions: new Map(),
+          factions: new Map<string, number>(),
         };
+        if (!cur.avatarUrl && r.avatarUrl) cur.avatarUrl = r.avatarUrl;
         cur.plays += 1;
         if (r.isWinner) cur.wins += 1;
         if (r.roleOrFaction) {
@@ -1540,10 +1580,7 @@ export function ShelfExplorer({
                           <span className="font-mono text-[11px] text-fg-subtle w-4 tabular-nums">
                             {idx + 1}.
                           </span>
-                          <span
-                            className="h-2 w-2 rounded-full shrink-0"
-                            style={{ backgroundColor: p.color }}
-                          />
+                          <PlayerAvatar name={p.name} color={p.color} avatarUrl={p.avatarUrl} size={18} />
                           <span className="font-medium text-fg truncate">{p.name}</span>
                           {p.favFaction && (
                             <span className="truncate text-[11px] text-fg-subtle">
@@ -1738,9 +1775,17 @@ export function ShelfExplorer({
                       )}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="truncate text-xs font-medium text-fg">
-                          {res.isWinner ? "♛ " : ""}
-                          {res.playerName}
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <PlayerAvatar
+                            name={res.playerName}
+                            color={res.avatarColor}
+                            avatarUrl={res.avatarUrl}
+                            size={18}
+                          />
+                          <span className="truncate text-xs font-medium text-fg">
+                            {res.isWinner ? "♛ " : ""}
+                            {res.playerName}
+                          </span>
                         </span>
                         <span className="font-mono text-xs font-semibold text-fg tabular-nums">
                           {res.score}

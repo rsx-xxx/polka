@@ -240,16 +240,34 @@ export async function getShelfDataByUsername(
   const playersById = new Map(ownerPlayers.map((p) => [p.id, p]));
   const gamesById = new Map(ownerGames.map((g) => [g.id, g]));
 
+  // Play-log names that match a real Polka user (username or display name) show that user's avatar
+  const matchRealUser = (name: string) => {
+    const key = name.trim().replace(/^@/, "").toLowerCase();
+    if (!key) return null;
+    for (const u of allUsersMap.values()) {
+      if (u.username.toLowerCase() === key) return u;
+      if ((u.displayName || "").trim().toLowerCase() === key) return u;
+    }
+    return null;
+  };
+
   const playHistory = ownerPlays.map((p) => {
     const g = gamesById.get(p.gameId);
     const results = allResults
       .filter((r) => r.playId === p.id)
       .sort((a, b) => b.score - a.score)
-      .map((r) => ({
-        ...r,
-        playerName: playersById.get(r.playerId)?.name || "Guest",
-        avatarColor: playersById.get(r.playerId)?.avatarColor || "#71717A",
-      }));
+      .map((r) => {
+        const playerName = playersById.get(r.playerId)?.name || "Guest";
+        const realUser = matchRealUser(playerName);
+        return {
+          ...r,
+          playerName,
+          avatarColor: playersById.get(r.playerId)?.avatarColor || "#71717A",
+          userId: realUser?.id ?? null,
+          username: realUser?.username ?? null,
+          avatarUrl: realUser?.avatarUrl ?? null,
+        };
+      });
 
     return {
       ...p,

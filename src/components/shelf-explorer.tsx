@@ -125,7 +125,7 @@ export function ShelfExplorer({
   const [onlyRuRules, setOnlyRuRules] = useState(false);
   const [onlyWithExpansions, setOnlyWithExpansions] = useState(false);
   const [sortBy, setSortBy] = useState<
-    "title" | "plays" | "time_asc" | "time_desc" | "weight_asc" | "weight_desc" | "rating" | "newest"
+    "title" | "plays" | "likes" | "time_asc" | "time_desc" | "weight_asc" | "weight_desc" | "rating" | "newest"
   >("title");
 
   // Inline quick-import suggestions when typing on main page with no shelf matches
@@ -395,8 +395,8 @@ export function ShelfExplorer({
       }
 
       if (playerCount !== null) {
-        if (playerCount === 6) {
-          if (effectiveMaxP < 6) return false;
+        if (playerCount === 9) {
+          if (effectiveMaxP < 9) return false;
         } else if (playerCount < effectiveMinP || playerCount > effectiveMaxP) {
           return false;
         }
@@ -437,6 +437,12 @@ export function ShelfExplorer({
       switch (sortBy) {
         case "plays":
           return b.playsCount - a.playsCount || a.titleEn.localeCompare(b.titleEn);
+        case "likes":
+          return (
+            (likeOverrides[b.id]?.count ?? b.likesCount) -
+              (likeOverrides[a.id]?.count ?? a.likesCount) ||
+            a.titleEn.localeCompare(b.titleEn)
+          );
         case "time_asc":
           return a.playTimeMin - b.playTimeMin || a.titleEn.localeCompare(b.titleEn);
         case "time_desc":
@@ -849,7 +855,7 @@ export function ShelfExplorer({
                 >
                   {t("playersAny")}
                 </button>
-                {[1, 2, 3, 4, 5, 6].map((n) => (
+                {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
                   <button
                     key={n}
                     type="button"
@@ -861,7 +867,7 @@ export function ShelfExplorer({
                         : "text-fg-muted hover:text-fg"
                     )}
                   >
-                    {n === 6 ? "6+" : `${n}P`}
+                    {n === 9 ? "9+" : `${n}P`}
                   </button>
                 ))}
               </div>
@@ -957,11 +963,12 @@ export function ShelfExplorer({
                   >
                     <option value="title">{lang === "ru" ? "По названию" : "Title A–Z"}</option>
                     <option value="plays">{lang === "ru" ? "По партиям" : "Most played"}</option>
+                    <option value="likes">{lang === "ru" ? "По лайкам" : "Most liked"}</option>
+                    <option value="rating">{lang === "ru" ? "По рейтингу" : "By rating"}</option>
                     <option value="time_asc">{lang === "ru" ? "Сначала быстрые" : "Shortest time"}</option>
                     <option value="time_desc">{lang === "ru" ? "Сначала долгие" : "Longest time"}</option>
                     <option value="weight_asc">{lang === "ru" ? "Сначала лёгкие" : "Lightest weight"}</option>
                     <option value="weight_desc">{lang === "ru" ? "Сначала сложные" : "Heaviest weight"}</option>
-                    <option value="rating">{lang === "ru" ? "По рейтингу BGG" : "BGG Rating"}</option>
                     <option value="newest">{lang === "ru" ? "Недавно добавленные" : "Recently added"}</option>
                   </select>
                 </div>
@@ -1405,6 +1412,23 @@ export function ShelfExplorer({
                                   <Gauge className="h-3 w-3 shrink-0" strokeWidth={1.75} />
                                   <span>{formatWeight(game.weight)}</span>
                                 </span>
+                                {game.bggRating && game.bggRating > 0 && (
+                                  <span
+                                    className={cn(
+                                      "inline-flex items-center gap-1",
+                                      game.bggRating >= 8.0
+                                        ? "text-emerald-400"
+                                        : game.bggRating >= 7.0
+                                          ? "text-sky-400"
+                                          : "text-amber-400",
+                                      sortBy === "rating" && "font-semibold"
+                                    )}
+                                    title={lang === "ru" ? "Рейтинг BGG" : "BGG Rating"}
+                                  >
+                                    <Star className="h-3 w-3 fill-current shrink-0" />
+                                    <span>{game.bggRating.toFixed(1)}</span>
+                                  </span>
+                                )}
                                 {game.playsCount > 0 && (
                                   <span
                                     className={cn(

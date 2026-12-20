@@ -224,14 +224,9 @@ export function GameDetailDrawer({
       (r) => r.language === lang && r.category === ruleTab
     );
     if (byLangAndTab.length > 0) return byLangAndTab;
-    // For expansions tab, show owned expansion rules in any language rather than hiding them
-    if (ruleTab === "expansion") {
-      const anyLangExp = allRulebooks.filter((r) => r.category === "expansion");
-      if (anyLangExp.length > 0) return anyLangExp;
-    }
-    // Fallback to any category in selected language, then any rulebook
-    const anyInLang = allRulebooks.filter((r) => r.language === lang);
-    return anyInLang.length > 0 ? anyInLang : allRulebooks;
+    // Stay strictly within the selected language; if none exist, show the empty state
+    // rather than silently displaying another language's rules.
+    return allRulebooks.filter((r) => r.language === lang);
   }, [allRulebooks, lang, ruleTab]);
 
   const currentRule =
@@ -1137,14 +1132,9 @@ export function GameDetailDrawer({
                   ) : currentRule.urlOrPath ? (
                     (() => {
                       const url = currentRule.urlOrPath;
-                      const isExternalHtmlPage =
-                        /ultraboardgames\.com|rulespal\.com|thecosmicwarp\.com|google\.com\/search|boardgamegeek\.com\/boardgame|tesera\.ru\/game/i.test(
-                          url
-                        );
                       const isDirectPdf =
                         url.startsWith("/api/rulebooks/files/") ||
-                        /\.pdf([?#].*)?$/i.test(url) ||
-                        (currentRule.type === "pdf" && !isExternalHtmlPage);
+                        (/^https:\/\//i.test(url) && /\.pdf([?#].*)?$/i.test(url));
                       let hostLabel = "PDF";
                       try {
                         hostLabel = url.startsWith("/")

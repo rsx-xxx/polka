@@ -336,16 +336,16 @@ async function probeHobbyGamesSearchRu(
   const html = await fetchHtml(searchUrl);
   if (!html) return [];
 
-  // Extract first product link from search results
-  const directPdfs = extractPdfUrls(html, searchUrl, 2);
+  // Extract first product link from search results (never scrape promo PDFs from the search page itself)
   const productMatch = html.match(/href=["'](https?:\/\/hobbygames\.ru\/[a-z0-9-]+)["']/i);
-  const candidatePdfs = new Set<string>(directPdfs);
+  const candidatePdfs = new Set<string>();
+  const junkPdfRe = /akci|skidk|policy|politika|oferta|dogovor|privacy|terms|catalog|katalog/i;
 
   if (productMatch?.[1]) {
     const prodHtml = await fetchHtml(productMatch[1]);
     if (prodHtml) {
       for (const p of extractPdfUrls(prodHtml, productMatch[1], 3)) {
-        candidatePdfs.add(p);
+        if (!junkPdfRe.test(p)) candidatePdfs.add(p);
       }
     }
   }

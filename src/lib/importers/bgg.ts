@@ -30,6 +30,8 @@ function asArray<T>(val: T | T[] | undefined | null): T[] {
 
 export interface BggMetadata {
   bggId: number;
+  isExpansion: boolean;
+  parentBggId?: number;
   titleEn: string;
   descEn: string;
   coverUrl?: string;
@@ -47,7 +49,11 @@ export interface BggMetadata {
   rulebooks: DiscoveredRulebook[];
 }
 
-async function fetchWithRetry(url: string, headers: Record<string, string>, retries = 2): Promise<Response> {
+async function fetchWithRetry(
+  url: string,
+  headers: Record<string, string>,
+  retries = 2
+): Promise<Response> {
   let lastRes: Response | null = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     const res = await fetch(url, {
@@ -63,12 +69,49 @@ async function fetchWithRetry(url: string, headers: Record<string, string>, retr
   return lastRes!;
 }
 
+/**
+ * Tokenless Geekdo linkeditems endpoint — returns expansions sorted by numowned
+ * so real official expansions appear first instead of fan promos.
+ */
+export async function fetchBggExpansions(
+  bggId: number,
+  limit = 16
+): Promise<ImportedExpansion[]> {
+  try {
+    const res = await fetch(
+      `https://api.geekdo.com/api/geekitem/linkeditems?objectid=${bggId}&objecttype=thing&linkdata_index=boardgameexpansion&sort=numowned&showcount=${limit}&pageid=1`,
+      {
+        headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
+        signal: AbortSignal.timeout(7000),
+      }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      items?: Array<{
+        objectid?: string | number;
+        name?: string;
+        yearpublished?: string | number;
+      }>;
+    };
+    return (data.items || [])
+      .map((x) => ({
+        bggId: Number(x.objectid) || undefined,
+        titleEn: decodeHtmlEntities(x.name),
+        yearPublished: Number(x.yearpublished) || undefined,
+      }))
+      .filter((x) => Boolean(x.titleEn));
+  } catch {
+    return [];
+  }
+}
+
 export function parseBggXmlThing(xmlText: string): BggMetadata | null {
   const parsed = xmlParser.parse(xmlText);
   const item = asArray(parsed?.items?.item)[0];
   if (!item) return null;
 
   const bggId = Number(item["@_id"]);
+  const isExpansion = item["@_type"] === "boardgameexpansion";
   const names = asArray(item.name);
   const primaryName =
     names.find((n: Record<string, string>) => n["@_type"] === "primary")?.["@_value"] ||
@@ -80,11 +123,12 @@ export function parseBggXmlThing(xmlText: string): BggMetadata | null {
   const minPlayTime = Math.max(5, Number(item.minplaytime?.["@_value"] || 30));
   const maxPlayTime = Math.max(minPlayTime, Number(item.maxplaytime?.["@_value"] || minPlayTime));
 
-  // Parse suggested_numplayers poll
   const bestPlayers: number[] = [];
   const recommendedPlayers: number[] = [];
   const polls = asArray(item.poll);
-  const playerPoll = polls.find((p: Record<string, string>) => p["@_name"] === "suggested_numplayers");
+  const playerPoll = polls.find(
+    (p: Record<string, string>) => p["@_name"] === "suggested_numplayers"
+  );
   if (playerPoll?.results) {
     for (const group of asArray(playerPoll.results)) {
       const numRaw = String(group["@_numplayers"] || "");
@@ -92,9 +136,18 @@ export function parseBggXmlThing(xmlText: string): BggMetadata | null {
       const count = Number(numRaw);
       if (!Number.isInteger(count) || count < 1) continue;
       const votes = asArray(group.result);
-      const bestV = Number(votes.find((v: Record<string, string>) => v["@_value"] === "Best")?.["@_numvotes"] || 0);
-      const recV = Number(votes.find((v: Record<string, string>) => v["@_value"] === "Recommended")?.["@_numvotes"] || 0);
-      const notV = Number(votes.find((v: Record<string, string>) => v["@_value"] === "Not Recommended")?.["@_numvotes"] || 0);
+      const bestV = Number(
+        votes.find((v: Record<string, string>) => v["@_value"] === "Best")?.["@_numvotes"] || 0
+      );
+      const recV = Number(
+        votes.find((v: Record<string, string>) => v["@_value"] === "Recommended")?.["@_numvotes"] ||
+          0
+      );
+      const notV = Number(
+        votes.find((v: Record<string, string>) => v["@_value"] === "Not Recommended")?.[
+          "@_numvotes"
+        ] || 0
+      );
       if (bestV + recV > notV && bestV + recV >= 3) {
         recommendedPlayers.push(count);
         if (bestV >= recV && bestV >= 3) {
@@ -114,12 +167,18 @@ export function parseBggXmlThing(xmlText: string): BggMetadata | null {
     .map((l: Record<string, string>) => String(l["@_value"]))
     .slice(0, 8);
 
+  const parentLink = links.find(
+    (l: Record<string, string>) =>
+      l["@_type"] === "boardgameexpansion" && l["@_inbound"] === "true"
+  );
+  const parentBggId = parentLink ? Number(parentLink["@_id"]) || undefined : undefined;
+
   const expansions: ImportedExpansion[] = links
     .filter(
       (l: Record<string, string>) =>
         l["@_type"] === "boardgameexpansion" && l["@_inbound"] !== "true"
     )
-    .slice(0, 14)
+    .slice(0, 16)
     .map((l: Record<string, string>) => ({
       bggId: Number(l["@_id"]),
       titleEn: String(l["@_value"]),
@@ -127,6 +186,8 @@ export function parseBggXmlThing(xmlText: string): BggMetadata | null {
 
   return {
     bggId,
+    isExpansion,
+    parentBggId,
     titleEn: decodeHtmlEntities(primaryName),
     descEn: decodeHtmlEntities(item.description),
     coverUrl: item.image || item.thumbnail || undefined,
@@ -165,16 +226,22 @@ export async function fetchBggById(bggId: number): Promise<BggMetadata | null> {
       if (xmlRes.ok) {
         const xmlText = await xmlRes.text();
         const parsed = parseBggXmlThing(xmlText);
-        if (parsed) return parsed;
+        if (parsed) {
+          if (!parsed.isExpansion) {
+            const rankedExps = await fetchBggExpansions(bggId, 16);
+            if (rankedExps.length > 0) parsed.expansions = rankedExps;
+          }
+          return parsed;
+        }
       }
     } catch {
       // Fall through to Geekdo JSON API
     }
   }
 
-  // 2. Tokenless Geekdo JSON API (geekitems + dynamicinfo)
+  // 2. Tokenless Geekdo JSON API (geekitems + dynamicinfo + ranked linkeditems)
   try {
-    const [itemRes, dynRes] = await Promise.all([
+    const [itemRes, dynRes, rankedExps] = await Promise.all([
       fetch(`https://api.geekdo.com/api/geekitems?objectid=${bggId}&objecttype=thing`, {
         headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
         signal: AbortSignal.timeout(8000),
@@ -183,6 +250,7 @@ export async function fetchBggById(bggId: number): Promise<BggMetadata | null> {
         headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
         signal: AbortSignal.timeout(8000),
       }),
+      fetchBggExpansions(bggId, 16),
     ]);
 
     if (!itemRes.ok) return null;
@@ -222,13 +290,24 @@ export async function fetchBggById(bggId: number): Promise<BggMetadata | null> {
       .filter(Boolean)
       .slice(0, 8);
 
-    const expansions: ImportedExpansion[] = asArray(item.links?.boardgameexpansion)
-      .slice(0, 14)
+    const parentList = asArray(item.links?.expandsboardgame);
+    const parentBggId = parentList[0]?.objectid ? Number(parentList[0].objectid) : undefined;
+    const isExpansion =
+      item.subtype === "boardgameexpansion" || Boolean(parentBggId);
+
+    const fallbackExps: ImportedExpansion[] = asArray(item.links?.boardgameexpansion)
+      .slice(0, 16)
       .map((e: { objectid?: string | number; name?: string }) => ({
         bggId: Number(e.objectid) || undefined,
         titleEn: decodeHtmlEntities(e.name),
       }))
       .filter((e) => Boolean(e.titleEn));
+
+    const expansions = isExpansion
+      ? []
+      : rankedExps.length > 0
+        ? rankedExps
+        : fallbackExps;
 
     const rulebooks: DiscoveredRulebook[] = [];
     for (const wl of asArray(item.links?.weblink)) {
@@ -250,6 +329,8 @@ export async function fetchBggById(bggId: number): Promise<BggMetadata | null> {
 
     return {
       bggId,
+      isExpansion,
+      parentBggId,
       titleEn: decodeHtmlEntities(item.name),
       descEn: decodeHtmlEntities(item.description),
       coverUrl: item.images?.original || item.imageurl || undefined,
@@ -271,12 +352,16 @@ export async function fetchBggById(bggId: number): Promise<BggMetadata | null> {
   }
 }
 
-export async function searchBggXml(query: string): Promise<Array<{ bggId: number; titleEn: string; yearPublished?: number }>> {
+export async function searchBggXml(
+  query: string
+): Promise<
+  Array<{ bggId: number; titleEn: string; yearPublished?: number; isExpansion?: boolean }>
+> {
   const token = process.env.BGG_API_TOKEN?.trim();
   if (!token) return [];
   try {
     const res = await fetchWithRetry(
-      `https://boardgamegeek.com/xmlapi2/search?query=${encodeURIComponent(query)}&type=boardgame`,
+      `https://boardgamegeek.com/xmlapi2/search?query=${encodeURIComponent(query)}&type=boardgame,boardgameexpansion`,
       {
         Authorization: `Bearer ${token}`,
         "User-Agent": "PolkaShelf/1.0",
@@ -286,7 +371,7 @@ export async function searchBggXml(query: string): Promise<Array<{ bggId: number
     if (!res.ok) return [];
     const parsed = xmlParser.parse(await res.text());
     return asArray(parsed?.items?.item)
-      .slice(0, 10)
+      .slice(0, 14)
       .map((item: Record<string, unknown>) => {
         const nameNode = item.name as Record<string, string> | Array<Record<string, string>>;
         const name = Array.isArray(nameNode) ? nameNode[0]?.["@_value"] : nameNode?.["@_value"];
@@ -295,6 +380,7 @@ export async function searchBggXml(query: string): Promise<Array<{ bggId: number
           bggId: Number(item["@_id"]),
           titleEn: decodeHtmlEntities(name),
           yearPublished: Number(yearNode?.["@_value"]) || undefined,
+          isExpansion: item["@_type"] === "boardgameexpansion",
         };
       })
       .filter((x) => x.bggId > 0 && Boolean(x.titleEn));

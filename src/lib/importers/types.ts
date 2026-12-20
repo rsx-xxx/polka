@@ -8,6 +8,8 @@ export interface ImportSearchCandidate {
   yearPublished?: number;
   coverUrl?: string;
   isExpansion?: boolean;
+  parentTitle?: string;
+  expansionCount?: number;
   source: "bgg+tesera" | "bgg" | "tesera";
 }
 
@@ -38,6 +40,8 @@ export interface ImportedGameBundle {
   bggId?: number;
   teseraId?: number;
   teseraAlias?: string;
+  isExpansion?: boolean;
+  parentBggId?: number;
   titleEn: string;
   titleRu?: string;
   taglineEn?: string;

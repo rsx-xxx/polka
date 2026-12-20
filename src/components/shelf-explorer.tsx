@@ -1,22 +1,19 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
 import {
   Search,
-  Users,
-  Clock,
-  Gauge,
   Star,
-  Calendar,
-  Trophy,
   Plus,
   Layers,
   Calculator,
   ArrowUpRight,
   RotateCcw,
+  Loader2,
+  Check,
+  ExternalLink,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -24,7 +21,7 @@ import type { ShelfGameDTO } from "@/lib/queries";
 import type { GameNightEvent, PlayResult } from "@/db/schema";
 import { cn, formatPlayers, formatWeight } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
-import { CmdImportModal } from "./cmd-import-modal";
+import { CmdImportModal, type CandidateWithStatus } from "./cmd-import-modal";
 
 interface PlayHistoryItem {
   id: number;
@@ -58,7 +55,7 @@ export function ShelfExplorer({
   plays: PlayHistoryItem[];
   events: GameNightEvent[];
 }) {
-  const { lang, t, pick, setCmdOpen } = useUI();
+  const { lang, t, pick, openCmdWithQuery } = useUI();
   const router = useRouter();
   const isOwner = currentUser?.id === owner.id;
 
@@ -73,6 +70,12 @@ export function ShelfExplorer({
   const [mechanic, setMechanic] = useState<string>("");
   const [onlyRuRules, setOnlyRuRules] = useState(false);
   const [onlyWithExpansions, setOnlyWithExpansions] = useState(false);
+
+  // Inline quick-import suggestions when typing on main page with no shelf matches
+  const [inlineCandidates, setInlineCandidates] = useState<CandidateWithStatus[]>([]);
+  const [inlineLoading, setInlineLoading] = useState(false);
+  const [inlineImportingKey, setInlineImportingKey] = useState<string | null>(null);
+  const [inlineFeedback, setInlineFeedback] = useState<string | null>(null);
 
   // Host Game Night modal
   const [creatingNight, setCreatingNight] = useState(false);
@@ -100,7 +103,8 @@ export function ShelfExplorer({
       const effectiveMaxP = Math.max(g.maxPlayers, ...ownedExps.map((e) => e.maxPlayers));
 
       if (q) {
-        const hay = `${g.titleEn} ${g.titleRu || ""} ${g.mechanics.join(" ")}`.toLowerCase();
+        const expText = ownedExps.map((e) => `${e.titleEn} ${e.titleRu || ""}`).join(" ");
+        const hay = `${g.titleEn} ${g.titleRu || ""} ${g.mechanics.join(" ")} ${expText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
 
@@ -143,6 +147,73 @@ export function ShelfExplorer({
     onlyRuRules,
     onlyWithExpansions,
   ]);
+
+  const trimmedSearch = search.trim();
+  const shouldFetchInline =
+    activeTab === "shelf" && isOwner && trimmedSearch.length >= 2 && filteredGames.length === 0;
+
+  useEffect(() => {
+    if (!shouldFetchInline) {
+      setInlineCandidates([]);
+      setInlineLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setInlineLoading(true);
+      setInlineFeedback(null);
+      try {
+        const res = await fetch(`/api/import/search?q=${encodeURIComponent(trimmedSearch)}`, {
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setInlineCandidates(data.results || []);
+        }
+      } catch {
+        // aborted
+      } finally {
+        setInlineLoading(false);
+      }
+    }, 280);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [shouldFetchInline, trimmedSearch]);
+
+  const handleInlineImport = async (item: CandidateWithStatus) => {
+    setInlineImportingKey(item.key);
+    setInlineFeedback(null);
+    try {
+      const res = await fetch("/api/import/commit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bggId: item.bggId,
+          teseraAlias: item.teseraAlias,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setInlineFeedback(data.error || "Import failed");
+        return;
+      }
+      setInlineCandidates((prev) =>
+        prev.map((r) => (r.key === item.key ? { ...r, alreadyOnShelf: true } : r))
+      );
+      setInlineFeedback(
+        lang === "ru"
+          ? `Добавлено на полку: ${item.titleRu || item.titleEn}`
+          : `Added to shelf: ${item.titleEn}`
+      );
+      router.refresh();
+    } finally {
+      setInlineImportingKey(null);
+    }
+  };
 
   const hasActiveFilters =
     Boolean(search) ||
@@ -233,113 +304,82 @@ export function ShelfExplorer({
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-      {/* Owner Shelf Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-border pb-5">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <span
-              className="h-3 w-3 rounded-full shrink-0"
-              style={{ backgroundColor: owner.avatarColor }}
-            />
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-fg">
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 py-7 sm:py-10 space-y-7">
+      {/* Editorial Shelf Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5 border-b border-border pb-5">
+        <div className="space-y-1.5">
+          <div className="flex items-baseline gap-3">
+            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-fg">
               {owner.displayName}
-              <span className="ml-2 font-mono text-sm font-normal text-fg-subtle">
-                @{owner.username}
-              </span>
             </h1>
+            <span className="font-mono text-xs text-fg-subtle">@{owner.username}</span>
           </div>
           {pick(owner.bioEn, owner.bioRu) && (
-            <p className="text-xs sm:text-sm text-fg-muted max-w-2xl">
+            <p className="text-sm text-fg-muted max-w-2xl leading-relaxed">
               {pick(owner.bioEn, owner.bioRu)}
             </p>
           )}
         </div>
 
-        {/* Navigation Tabs: Shelf | Plays & Stats | Game Nights */}
-        <div className="flex items-center gap-1 rounded-xl border border-border bg-surface p-1 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab("shelf")}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-              activeTab === "shelf"
-                ? "bg-surface-active text-fg"
-                : "text-fg-muted hover:text-fg"
-            )}
-          >
-            <span>{t("shelf")}</span>
-            <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
-              {games.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("plays")}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-              activeTab === "plays"
-                ? "bg-surface-active text-fg"
-                : "text-fg-muted hover:text-fg"
-            )}
-          >
-            <Trophy className="h-3.5 w-3.5 text-accent" strokeWidth={1.5} />
-            <span>{t("plays")}</span>
-            <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
-              {plays.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("nights")}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-              activeTab === "nights"
-                ? "bg-surface-active text-fg"
-                : "text-fg-muted hover:text-fg"
-            )}
-          >
-            <Calendar className="h-3.5 w-3.5" strokeWidth={1.5} />
-            <span>{t("nights")}</span>
-            <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
-              {events.length}
-            </span>
-          </button>
-        </div>
+        {/* Clean Underline Navigation Tabs */}
+        <nav className="flex items-center gap-6 self-start sm:self-auto -mb-[21px]">
+          {(
+            [
+              { id: "shelf", label: t("shelf"), count: games.length },
+              { id: "plays", label: t("plays"), count: plays.length },
+              { id: "nights", label: t("nights"), count: events.length },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={cn(
+                  "inline-flex items-baseline gap-2 border-b-2 pb-3 text-sm transition-colors cursor-pointer",
+                  active
+                    ? "border-accent text-fg font-medium"
+                    : "border-transparent text-fg-muted hover:text-fg"
+                )}
+              >
+                <span>{tab.label}</span>
+                <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
       {/* TAB 1: PUBLIC SHELF GALLERY */}
       {activeTab === "shelf" && (
-        <div className="space-y-5">
-          {/* Instant Tactile Filter Bar */}
-          <div className="rounded-xl border border-border bg-surface p-3 space-y-3">
-            <div className="flex flex-col md:flex-row gap-2.5">
-              {/* Search input */}
+        <div className="space-y-6">
+          {/* Sleek Hairline Filter Strip */}
+          <div className="space-y-3 border-b border-border pb-5">
+            <div className="flex flex-col md:flex-row gap-3">
+              {/* Main Search Input */}
               <div className="relative flex-1">
                 <Search
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-fg-subtle"
-                  strokeWidth={1.5}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-fg-subtle"
+                  strokeWidth={1.75}
                 />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={t("searchPlaceholder")}
-                  className="w-full rounded-lg border border-border bg-bg pl-9 pr-3 py-1.5 text-xs text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong"
+                  className="w-full rounded-lg border border-border bg-surface pl-10 pr-3.5 py-2 text-sm text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong transition-colors"
                 />
               </div>
 
-              {/* Exact Player Count Selector */}
-              <div className="flex items-center gap-1 overflow-x-auto rounded-lg border border-border bg-bg p-0.5 font-mono text-xs tabular-nums">
-                <span className="px-2 text-fg-subtle flex items-center gap-1">
-                  <Users className="h-3 w-3" strokeWidth={1.5} />
-                </span>
+              {/* Exact Player Count Segmented Bar */}
+              <div className="flex items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-surface p-1 font-mono text-xs tabular-nums">
                 <button
                   type="button"
                   onClick={() => setPlayerCount(null)}
                   className={cn(
-                    "rounded-md px-2 py-1 text-[11px] font-sans cursor-pointer shrink-0",
+                    "rounded-md px-2.5 py-1 text-xs font-sans cursor-pointer shrink-0 transition-colors",
                     playerCount === null
                       ? "bg-surface-active text-fg font-medium"
                       : "text-fg-muted hover:text-fg"
@@ -353,22 +393,21 @@ export function ShelfExplorer({
                     type="button"
                     onClick={() => setPlayerCount(playerCount === n ? null : n)}
                     className={cn(
-                      "rounded-md px-2 py-1 text-[11px] cursor-pointer shrink-0",
+                      "rounded-md px-2.5 py-1 text-xs cursor-pointer shrink-0 transition-colors",
                       playerCount === n
                         ? "bg-accent text-accent-fg font-semibold"
                         : "text-fg-muted hover:text-fg"
                     )}
                   >
-                    {n === 6 ? "6+" : n}
+                    {n === 6 ? "6+" : `${n}P`}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Secondary Filter Row: Play Time, Weight, Mechanics, RU Rules, Expansions */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {/* Play time pills */}
+            {/* Secondary Controls Row */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {[
                   { label: "≤ 45m", val: 45 },
                   { label: "≤ 90m", val: 90 },
@@ -379,24 +418,22 @@ export function ShelfExplorer({
                     type="button"
                     onClick={() => setMaxTime(maxTime === opt.val ? null : opt.val)}
                     className={cn(
-                      "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-[11px] tabular-nums cursor-pointer",
+                      "rounded-md border px-2.5 py-1 font-mono text-xs tabular-nums cursor-pointer transition-colors",
                       maxTime === opt.val
                         ? "border-accent bg-accent-muted text-accent"
-                        : "border-border bg-bg text-fg-muted hover:text-fg"
+                        : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
                     )}
                   >
-                    <Clock className="h-3 w-3" strokeWidth={1.5} />
                     {opt.label}
                   </button>
                 ))}
 
-                {/* Complexity Weight Selector */}
                 <select
                   value={weightBand}
                   onChange={(e) =>
                     setWeightBand(e.target.value as "all" | "light" | "medium" | "heavy")
                   }
-                  className="rounded-lg border border-border bg-bg px-2.5 py-1 text-xs text-fg-muted outline-none hover:text-fg"
+                  className="rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-fg-muted outline-none hover:text-fg hover:border-border-strong"
                 >
                   <option value="all">{t("weightAny")}</option>
                   <option value="light">{t("weightLight")}</option>
@@ -404,12 +441,11 @@ export function ShelfExplorer({
                   <option value="heavy">{t("weightHeavy")}</option>
                 </select>
 
-                {/* Mechanic Selector */}
                 {allMechanics.length > 0 && (
                   <select
                     value={mechanic}
                     onChange={(e) => setMechanic(e.target.value)}
-                    className="max-w-[160px] rounded-lg border border-border bg-bg px-2.5 py-1 text-xs text-fg-muted outline-none hover:text-fg"
+                    className="max-w-[170px] rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-fg-muted outline-none hover:text-fg hover:border-border-strong"
                   >
                     <option value="">
                       {lang === "ru" ? "Все механики" : "All mechanics"}
@@ -422,32 +458,30 @@ export function ShelfExplorer({
                   </select>
                 )}
 
-                {/* Has RU Rules toggle */}
                 <button
                   type="button"
                   onClick={() => setOnlyRuRules((v) => !v)}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs cursor-pointer",
+                    "rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
                     onlyRuRules
                       ? "border-accent bg-accent-muted text-accent font-medium"
-                      : "border-border bg-bg text-fg-muted hover:text-fg"
+                      : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
                   )}
                 >
-                  <span>{t("hasRuRules")}</span>
+                  {t("hasRuRules")}
                 </button>
 
-                {/* Includes Expansions toggle */}
                 <button
                   type="button"
                   onClick={() => setOnlyWithExpansions((v) => !v)}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs cursor-pointer",
+                    "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
                     onlyWithExpansions
                       ? "border-accent bg-accent-muted text-accent font-medium"
-                      : "border-border bg-bg text-fg-muted hover:text-fg"
+                      : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
                   )}
                 >
-                  <Layers className="h-3 w-3" strokeWidth={1.5} />
+                  <Layers className="h-3 w-3" strokeWidth={1.75} />
                   <span>{t("hasExpansions")}</span>
                 </button>
 
@@ -455,9 +489,9 @@ export function ShelfExplorer({
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-fg-subtle hover:text-fg cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 text-xs text-fg-subtle hover:text-fg cursor-pointer"
                   >
-                    <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
+                    <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
                     <span>{t("resetFilters")}</span>
                   </button>
                 )}
@@ -469,130 +503,316 @@ export function ShelfExplorer({
             </div>
           </div>
 
-          {/* Box Art Gallery Grid */}
+          {/* Box Art Gallery Grid OR Inline Search-to-Add Suggestions */}
           {filteredGames.length === 0 ? (
-            <div className="rounded-xl border border-border bg-surface py-16 text-center space-y-3">
-              <p className="text-sm text-fg-muted">{t("noMatches")}</p>
-              <div className="flex justify-center gap-2">
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    onClick={resetFilters}
-                    className="rounded-lg border border-border-strong bg-bg px-3 py-1.5 text-xs text-fg hover:bg-surface-hover cursor-pointer"
-                  >
-                    {t("clearFilters")}
-                  </button>
-                )}
-                {isOwner && (
-                  <button
-                    type="button"
-                    onClick={() => setCmdOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{t("addGame")}</span>
-                  </button>
-                )}
+            <div className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border bg-surface px-5 py-4">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-medium text-fg">
+                    {trimmedSearch
+                      ? lang === "ru"
+                        ? `На полке нет «${trimmedSearch}»`
+                        : `“${trimmedSearch}” isn’t on this shelf yet`
+                      : t("noMatches")}
+                  </p>
+                  {isOwner && trimmedSearch.length >= 2 && (
+                    <p className="text-xs text-fg-muted">
+                      {lang === "ru"
+                        ? "Доступные варианты из BGG и Tesera показаны ниже — можно добавить в 1 клик."
+                        : "Available matches from BGG & Tesera appear below — add any box in one click."}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="rounded-md border border-border-strong bg-bg px-3 py-1.5 text-xs text-fg hover:bg-surface-hover cursor-pointer"
+                    >
+                      {t("clearFilters")}
+                    </button>
+                  )}
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => openCmdWithQuery(trimmedSearch)}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg cursor-pointer hover:opacity-90"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                      <span>{t("addGame")}</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {/* Inline BGG + Tesera Catalog Suggestions directly underneath */}
+              {isOwner && trimmedSearch.length >= 2 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs uppercase tracking-wider text-fg-muted">
+                        {lang === "ru" ? "Добавить с BGG / Tesera" : "Add from BGG / Tesera"}
+                      </span>
+                      {inlineLoading && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                      )}
+                    </div>
+                    <a
+                      href={`https://boardgamegeek.com/geeksearch.php?action=search&objecttype=boardgame&q=${encodeURIComponent(trimmedSearch)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-xs text-fg-subtle hover:text-accent transition-colors"
+                    >
+                      <span>{lang === "ru" ? "Искать на BGG" : "Search on BGG"}</span>
+                      <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
+                    </a>
+                  </div>
+
+                  {inlineFeedback && (
+                    <div className="rounded-md border border-accent/40 bg-accent-muted px-3.5 py-2 font-mono text-xs text-accent">
+                      {inlineFeedback}
+                    </div>
+                  )}
+
+                  {inlineCandidates.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {inlineCandidates.map((item) => {
+                        const isBusy = inlineImportingKey === item.key;
+                        const primaryTitle =
+                          lang === "ru" && item.titleRu ? item.titleRu : item.titleEn;
+                        const secondaryTitle =
+                          item.titleRu && item.titleEn && item.titleRu !== item.titleEn
+                            ? lang === "ru"
+                              ? item.titleEn
+                              : item.titleRu
+                            : null;
+
+                        return (
+                          <div
+                            key={item.key}
+                            className={cn(
+                              "flex flex-col justify-between gap-3 rounded-lg border p-3.5 bg-surface transition-colors",
+                              item.isExpansion
+                                ? "border-accent/40 hover:border-accent/70"
+                                : "border-border hover:border-border-strong"
+                            )}
+                          >
+                            <div className="flex items-start gap-3">
+                              <div className="h-16 w-16 shrink-0 overflow-hidden rounded-md border border-border bg-bg-subtle">
+                                {item.coverUrl ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={item.coverUrl}
+                                    alt={item.titleEn}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center font-mono text-[11px] text-fg-subtle">
+                                    {item.isExpansion ? "EXP" : "BOX"}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {item.isExpansion ? (
+                                    <span className="inline-flex items-center gap-1 rounded bg-accent-muted px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase text-accent">
+                                      <Layers className="h-2.5 w-2.5" strokeWidth={1.75} />
+                                      {lang === "ru" ? "Доп." : "Exp"}
+                                    </span>
+                                  ) : (
+                                    <span className="rounded bg-surface-active px-1.5 py-0.5 font-mono text-[10px] uppercase text-fg-muted">
+                                      {lang === "ru" ? "База" : "Base"}
+                                    </span>
+                                  )}
+                                  {item.yearPublished && (
+                                    <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                                      {item.yearPublished}
+                                    </span>
+                                  )}
+                                  {!item.isExpansion && item.expansionCount ? (
+                                    <span className="font-mono text-[11px] text-accent tabular-nums">
+                                      +{item.expansionCount} {lang === "ru" ? "доп." : "exp"}
+                                    </span>
+                                  ) : null}
+                                </div>
+
+                                <h3 className="text-sm font-semibold leading-snug text-fg line-clamp-2">
+                                  {primaryTitle}
+                                </h3>
+                                {secondaryTitle && (
+                                  <p className="text-xs text-fg-muted line-clamp-1">
+                                    {secondaryTitle}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5">
+                              <span className="font-mono text-[10px] uppercase text-fg-subtle">
+                                {item.source}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={Boolean(item.alreadyOnShelf) || isBusy}
+                                onClick={() => handleInlineImport(item)}
+                                className={cn(
+                                  "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium shrink-0",
+                                  item.alreadyOnShelf
+                                    ? "border border-border bg-bg text-fg-muted"
+                                    : "bg-accent text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+                                )}
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : item.alreadyOnShelf ? (
+                                  <Check className="h-3.5 w-3.5 text-success" />
+                                ) : (
+                                  <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                                )}
+                                <span>
+                                  {item.alreadyOnShelf ? t("alreadyOnShelf") : t("importOneClick")}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : !inlineLoading ? (
+                    <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-fg-subtle">
+                      {lang === "ru"
+                        ? "Не нашлось в быстром поиске. Откройте BGG по ссылке выше, скопируйте URL или ID игры и вставьте в окно «Добавить» (⌘K)."
+                        : "No instant matches. Open BGG via the link above, copy the game URL or ID, and paste it into Add Game (⌘K) to pull full metadata & expansions."}
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
-              {filteredGames.map((game) => {
-                const ownedExps = game.expansions.filter((e) => e.isOwned);
-                const maxWithExps = Math.max(
-                  game.maxPlayers,
-                  ...ownedExps.map((e) => e.maxPlayers)
-                );
-                const minWithExps = Math.min(
-                  game.minPlayers,
-                  ...ownedExps.map((e) => e.minPlayers)
-                );
-                const isBestAtFilteredCount =
-                  playerCount !== null && game.bestPlayers.includes(playerCount);
-                const hasRu =
-                  game.rulebooks.some((r) => r.language === "ru") ||
-                  ownedExps.some((e) => e.rulebooks.some((r) => r.language === "ru"));
+            <div className="space-y-5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+                {filteredGames.map((game) => {
+                  const ownedExps = game.expansions.filter((e) => e.isOwned);
+                  const hasExpansions = ownedExps.length > 0;
+                  const maxWithExps = Math.max(
+                    game.maxPlayers,
+                    ...ownedExps.map((e) => e.maxPlayers)
+                  );
+                  const minWithExps = Math.min(
+                    game.minPlayers,
+                    ...ownedExps.map((e) => e.minPlayers)
+                  );
+                  const isBestAtFilteredCount =
+                    playerCount !== null && game.bestPlayers.includes(playerCount);
+                  const hasRu =
+                    game.rulebooks.some((r) => r.language === "ru") ||
+                    ownedExps.some((e) => e.rulebooks.some((r) => r.language === "ru"));
 
-                return (
-                  <motion.div
-                    key={game.id}
-                    whileHover={{ y: -3 }}
-                    transition={{ type: "spring", stiffness: 500, damping: 32 }}
-                    onClick={() => setSelectedGameSlug(game.slug)}
-                    className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface hover:border-border-strong transition-colors cursor-pointer"
-                    style={{ boxShadow: "var(--shadow-card)" }}
-                  >
-                    {/* Box Cover Container */}
-                    <div className="relative aspect-[4/4.2] w-full overflow-hidden bg-bg-subtle">
-                      {game.coverUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={game.coverUrl}
-                          alt={game.titleEn}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center font-mono text-xs text-fg-subtle">
-                          {game.titleEn}
+                  return (
+                    <article
+                      key={game.id}
+                      onClick={() => setSelectedGameSlug(game.slug)}
+                      className={cn(
+                        "group flex flex-col overflow-hidden rounded-lg border bg-surface transition-colors cursor-pointer",
+                        hasExpansions
+                          ? "border-accent/55 border-t-2 border-t-accent hover:border-accent"
+                          : "border-border hover:border-border-strong"
+                      )}
+                    >
+                      {/* Box Cover Container */}
+                      <div className="relative aspect-[4/4.1] w-full overflow-hidden bg-bg-subtle">
+                        {game.coverUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={game.coverUrl}
+                            alt={game.titleEn}
+                            loading="lazy"
+                            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center px-3 text-center font-mono text-xs text-fg-subtle">
+                            {game.titleEn}
+                          </div>
+                        )}
+
+                        {/* Minimal High-Contrast Corner Markers */}
+                        <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-1.5 pointer-events-none">
+                          <div className="flex flex-wrap gap-1.5">
+                            {isBestAtFilteredCount && (
+                              <span className="inline-flex items-center gap-1 rounded bg-accent px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">
+                                <Star className="h-2.5 w-2.5 fill-current" />
+                                {t("bestAt")} {playerCount}
+                              </span>
+                            )}
+                          </div>
+
+                          {hasRu && (
+                            <span className="rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-100">
+                              RU
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Highlighted Expansion Strip when owned expansions exist */}
+                      {hasExpansions && (
+                        <div className="flex items-center gap-1.5 border-y border-accent/25 bg-accent-muted px-3.5 py-1.5 text-accent">
+                          <Layers className="h-3 w-3 shrink-0" strokeWidth={2} />
+                          <span className="font-mono text-[11px] font-semibold shrink-0 tabular-nums">
+                            +{ownedExps.length} {lang === "ru" ? "ДОП." : ownedExps.length === 1 ? "EXP" : "EXPS"}
+                          </span>
+                          <span className="truncate text-[11px] text-fg-muted">
+                            · {ownedExps.map((e) => pick(e.titleEn, e.titleRu)).join(", ")}
+                          </span>
                         </div>
                       )}
 
-                      {/* Top Badges */}
-                      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-1.5 pointer-events-none">
-                        <div className="flex flex-wrap gap-1">
-                          {isBestAtFilteredCount && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-fg shadow">
-                              <Star className="h-2.5 w-2.5 fill-current" />
-                              {t("bestAt")} {playerCount}
-                            </span>
-                          )}
-                          {ownedExps.length > 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-black/75 px-2 py-0.5 font-mono text-[10px] text-zinc-200 backdrop-blur-xs">
-                              +{ownedExps.length} {lang === "ru" ? "доп" : "exp"}
-                            </span>
+                      {/* Crisp Editorial Card Body */}
+                      <div className="flex flex-1 flex-col justify-between p-3.5 space-y-3">
+                        <div className="space-y-1">
+                          <h3 className="text-[15px] font-semibold tracking-tight text-fg leading-snug line-clamp-1 group-hover:text-accent transition-colors">
+                            {pick(game.titleEn, game.titleRu)}
+                          </h3>
+                          {pick(game.taglineEn, game.taglineRu) && (
+                            <p className="text-xs text-fg-muted line-clamp-2 leading-relaxed">
+                              {pick(game.taglineEn, game.taglineRu)}
+                            </p>
                           )}
                         </div>
 
-                        {hasRu && (
-                          <span className="rounded-md border border-white/15 bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200 backdrop-blur-xs">
-                            RU
-                          </span>
-                        )}
+                        <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5 font-mono text-[11px] text-fg-muted tabular-nums">
+                          <span>{formatPlayers(minWithExps, maxWithExps)}P</span>
+                          <span className="text-fg-subtle">·</span>
+                          <span>{game.playTimeMin}m</span>
+                          <span className="text-fg-subtle">·</span>
+                          <span>{formatWeight(game.weight)}</span>
+                        </div>
                       </div>
-                    </div>
+                    </article>
+                  );
+                })}
+              </div>
 
-                    {/* Crisp Card Footer */}
-                    <div className="flex flex-1 flex-col justify-between p-3.5 space-y-2.5">
-                      <div>
-                        <h3 className="text-sm font-semibold tracking-tight text-fg line-clamp-1">
-                          {pick(game.titleEn, game.titleRu)}
-                        </h3>
-                        {pick(game.taglineEn, game.taglineRu) && (
-                          <p className="mt-0.5 text-xs text-fg-muted line-clamp-2 leading-snug">
-                            {pick(game.taglineEn, game.taglineRu)}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-1 pt-1 border-t border-border font-mono text-[11px] text-fg-subtle tabular-nums">
-                        <span className="inline-flex items-center gap-1 text-fg-muted">
-                          <Users className="h-3 w-3" strokeWidth={1.5} />
-                          {formatPlayers(minWithExps, maxWithExps)}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="h-3 w-3" strokeWidth={1.5} />
-                          {game.playTimeMin}m
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <Gauge className="h-3 w-3" strokeWidth={1.5} />
-                          {formatWeight(game.weight)}
-                        </span>
-                      </div>
-                    </div>
-                  </motion.div>
-                );
-              })}
+              {/* Subtle offer to import even when partial shelf matches exist */}
+              {isOwner && trimmedSearch.length >= 2 && (
+                <div className="flex items-center justify-between rounded-lg border border-border bg-surface px-4 py-3 text-xs">
+                  <span className="text-fg-muted">
+                    {lang === "ru"
+                      ? `Ищете новую коробку «${trimmedSearch}» или дополнение?`
+                      : `Looking to add “${trimmedSearch}” or an expansion?`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openCmdWithQuery(trimmedSearch)}
+                    className="inline-flex items-center gap-1 font-mono text-xs text-accent hover:underline cursor-pointer shrink-0"
+                  >
+                    <span>{lang === "ru" ? "Искать в BGG / Tesera →" : "Search BGG / Tesera →"}</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -601,15 +821,11 @@ export function ShelfExplorer({
       {/* TAB 2: PLAY HISTORY, STATS & LEADERBOARDS */}
       {activeTab === "plays" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left: Leaderboards & Most Played */}
           <div className="space-y-5">
-            <div className="rounded-xl border border-border bg-surface p-4 space-y-3.5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
-                  {t("leaderboards")}
-                </h2>
-                <Trophy className="h-4 w-4 text-accent" strokeWidth={1.5} />
-              </div>
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3.5">
+              <h2 className="font-mono text-xs uppercase tracking-wider text-fg-subtle">
+                {t("leaderboards")}
+              </h2>
 
               {leaderboard.length === 0 ? (
                 <p className="text-xs text-fg-subtle py-4">No plays logged yet.</p>
@@ -637,10 +853,9 @@ export function ShelfExplorer({
                           {p.wins}W / {p.plays} ({p.winRate}%)
                         </span>
                       </div>
-                      {/* Minimal Tactile Sparkbar */}
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg">
+                      <div className="h-1 w-full overflow-hidden rounded-full bg-bg">
                         <div
-                          className="h-full rounded-full transition-all"
+                          className="h-full rounded-full"
                           style={{
                             width: `${Math.max(6, p.winRate)}%`,
                             backgroundColor: p.color,
@@ -653,9 +868,8 @@ export function ShelfExplorer({
               )}
             </div>
 
-            {/* Most Played Boxes */}
-            <div className="rounded-xl border border-border bg-surface p-4 space-y-3">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
+            <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
+              <h2 className="font-mono text-xs uppercase tracking-wider text-fg-subtle">
                 {t("mostPlayed")}
               </h2>
               <div className="space-y-2">
@@ -695,12 +909,11 @@ export function ShelfExplorer({
             </div>
           </div>
 
-          {/* Right: Chronological Play Log */}
           <div className="lg:col-span-2 space-y-3">
             {plays.map((play) => (
               <div
                 key={play.id}
-                className="rounded-xl border border-border bg-surface p-4 space-y-3"
+                className="rounded-lg border border-border bg-surface p-4 space-y-3"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
@@ -709,7 +922,7 @@ export function ShelfExplorer({
                       <img
                         src={play.gameCoverUrl}
                         alt={play.gameTitleEn}
-                        className="h-11 w-11 rounded-lg object-cover border border-border"
+                        className="h-11 w-11 rounded-md object-cover border border-border"
                       />
                     )}
                     <div>
@@ -735,20 +948,19 @@ export function ShelfExplorer({
 
                   <Link
                     href={`/games/${play.gameSlug}/score?u=${owner.username}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg px-2.5 py-1 text-[11px] text-fg-muted hover:text-fg"
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] text-fg-muted hover:text-fg"
                   >
                     <Calculator className="h-3 w-3" strokeWidth={1.5} />
                     <span>{t("scoreCalculator")}</span>
                   </Link>
                 </div>
 
-                {/* Player Scores Grid */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {play.results.map((res) => (
                     <div
                       key={res.id}
                       className={cn(
-                        "rounded-lg border px-3 py-2",
+                        "rounded-md border px-3 py-2",
                         res.isWinner
                           ? "border-accent/60 bg-accent-muted"
                           : "border-border bg-bg"
@@ -796,7 +1008,7 @@ export function ShelfExplorer({
               <button
                 type="button"
                 onClick={() => setCreatingNight((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg cursor-pointer shrink-0"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{t("planNight")}</span>
@@ -807,41 +1019,37 @@ export function ShelfExplorer({
           {creatingNight && isOwner && (
             <form
               onSubmit={handleCreateNight}
-              className="rounded-xl border border-border-strong bg-surface p-4 grid grid-cols-1 sm:grid-cols-2 gap-3"
+              className="rounded-lg border border-border-strong bg-surface p-4 grid grid-cols-1 sm:grid-cols-2 gap-3"
             >
               <input
                 required
                 value={nightTitle}
                 onChange={(e) => setNightTitle(e.target.value)}
-                placeholder={
-                  lang === "ru" ? "Пятничная игротека" : "Friday Woodland Night"
-                }
-                className="rounded-lg border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
+                placeholder={lang === "ru" ? "Пятничная игротека" : "Friday Woodland Night"}
+                className="rounded-md border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
               />
               <input
                 required
                 type="datetime-local"
                 value={nightDate}
                 onChange={(e) => setNightDate(e.target.value)}
-                className="rounded-lg border border-border-strong bg-bg px-3 py-2 font-mono text-xs text-fg outline-none"
+                className="rounded-md border border-border-strong bg-bg px-3 py-2 font-mono text-xs text-fg outline-none"
               />
               <div className="flex items-center gap-2">
-                <label className="text-xs text-fg-muted shrink-0">
-                  {t("players")}:
-                </label>
+                <label className="text-xs text-fg-muted shrink-0">{t("players")}:</label>
                 <input
                   type="number"
                   min={1}
                   max={12}
                   value={nightPlayers}
                   onChange={(e) => setNightPlayers(Number(e.target.value))}
-                  className="w-20 rounded-lg border border-border-strong bg-bg px-3 py-2 font-mono text-xs text-fg outline-none tabular-nums"
+                  className="w-20 rounded-md border border-border-strong bg-bg px-3 py-2 font-mono text-xs text-fg outline-none tabular-nums"
                 />
                 <input
                   value={nightLocation}
                   onChange={(e) => setNightLocation(e.target.value)}
                   placeholder={lang === "ru" ? "Место / время" : "Location"}
-                  className="flex-1 rounded-lg border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
+                  className="flex-1 rounded-md border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
                 />
               </div>
               <div className="flex items-center gap-2">
@@ -849,11 +1057,11 @@ export function ShelfExplorer({
                   value={nightNotes}
                   onChange={(e) => setNightNotes(e.target.value)}
                   placeholder={lang === "ru" ? "Комментарий для гостей" : "Notes for guests"}
-                  className="flex-1 rounded-lg border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
+                  className="flex-1 rounded-md border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
                 />
                 <button
                   type="submit"
-                  className="rounded-lg bg-accent px-4 py-2 text-xs font-medium text-accent-fg cursor-pointer shrink-0"
+                  className="rounded-md bg-accent px-4 py-2 text-xs font-medium text-accent-fg cursor-pointer shrink-0"
                 >
                   Create Link
                 </button>
@@ -866,7 +1074,7 @@ export function ShelfExplorer({
               <Link
                 key={ev.id}
                 href={`/night/${ev.slug}`}
-                className="group flex items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4 hover:border-border-strong transition-colors"
+                className="group flex items-center justify-between gap-4 rounded-lg border border-border bg-surface p-4 hover:border-border-strong transition-colors"
               >
                 <div className="space-y-1 min-w-0">
                   <h3 className="text-sm font-semibold text-fg truncate group-hover:text-accent transition-colors">
@@ -890,7 +1098,7 @@ export function ShelfExplorer({
                   </div>
                 </div>
 
-                <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg px-2.5 py-1.5 font-mono text-xs text-fg-muted group-hover:text-fg shrink-0">
+                <span className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2.5 py-1.5 font-mono text-xs text-fg-muted group-hover:text-fg shrink-0">
                   <span>/night/{ev.slug}</span>
                   <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
                 </span>
@@ -900,7 +1108,7 @@ export function ShelfExplorer({
         </div>
       )}
 
-      {/* Slide-over Game Detail Drawer (Never Redirects Away!) */}
+      {/* Slide-over Game Detail Drawer */}
       <GameDetailDrawer
         game={activeGame}
         ownerUsername={owner.username}

@@ -153,6 +153,9 @@ interface UIPreferencesContextValue {
   toggleTheme: () => void;
   cmdOpen: boolean;
   setCmdOpen: (open: boolean) => void;
+  cmdQuery: string;
+  setCmdQuery: (q: string) => void;
+  openCmdWithQuery: (q: string) => void;
 }
 
 const UIPreferencesContext = createContext<UIPreferencesContextValue | null>(null);
@@ -167,6 +170,12 @@ export function UIPreferencesProvider({
   const [lang, setLangState] = useState<Lang>(initialLang);
   const [theme, setTheme] = useState<ThemeMode>("dark");
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState("");
+
+  const openCmdWithQuery = (q: string) => {
+    setCmdQuery(q);
+    setCmdOpen(true);
+  };
 
   useEffect(() => {
     const savedLang = window.localStorage.getItem("polka_lang") as Lang | null;
@@ -215,7 +224,19 @@ export function UIPreferencesProvider({
 
   return (
     <UIPreferencesContext.Provider
-      value={{ lang, setLang, t, pick, theme, toggleTheme, cmdOpen, setCmdOpen }}
+      value={{
+        lang,
+        setLang,
+        t,
+        pick,
+        theme,
+        toggleTheme,
+        cmdOpen,
+        setCmdOpen,
+        cmdQuery,
+        setCmdQuery,
+        openCmdWithQuery,
+      }}
     >
       {children}
     </UIPreferencesContext.Provider>

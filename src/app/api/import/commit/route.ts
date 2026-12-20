@@ -53,16 +53,52 @@ export async function POST(req: Request) {
     );
   }
 
-  // Prevent duplicate base game on same user's shelf
-  if (bundle.bggId) {
-    const existing = db
-      .select()
-      .from(games)
-      .where(and(eq(games.ownerId, user.id), eq(games.bggId, bundle.bggId)))
-      .get();
-    if (existing) {
-      return NextResponse.json({ game: existing, duplicate: true });
+  // Check if this game/expansion already exists on the user's shelf
+  const existing = bundle.bggId
+    ? db
+        .select()
+        .from(games)
+        .where(and(eq(games.ownerId, user.id), eq(games.bggId, bundle.bggId)))
+        .get()
+    : bundle.teseraAlias
+      ? db
+          .select()
+          .from(games)
+          .where(and(eq(games.ownerId, user.id), eq(games.teseraAlias, bundle.teseraAlias)))
+          .get()
+      : undefined;
+
+  if (existing) {
+    if (!existing.isOwned) {
+      db.update(games)
+        .set({ isOwned: true, coverUrl: existing.coverUrl || bundle.coverUrl })
+        .where(eq(games.id, existing.id))
+        .run();
+      return NextResponse.json({
+        game: { ...existing, isOwned: true },
+        markedOwned: true,
+        expansionsImported: 0,
+        rulebooksImported: 0,
+      });
     }
+    return NextResponse.json({ game: existing, duplicate: true });
+  }
+
+  // If importing an expansion directly, attach to the matching base game on the user's shelf if present
+  let parentGameId: number | null = null;
+  if (bundle.isExpansion && bundle.parentBggId) {
+    const parent = db
+      .select({ id: games.id })
+      .from(games)
+      .where(
+        and(
+          eq(games.ownerId, user.id),
+          eq(games.bggId, bundle.parentBggId),
+          eq(games.isExpansion, false)
+        )
+      )
+      .get();
+    if (parent) parentGameId = parent.id;
   }
 
   const slug = uniqueOwnerSlug(user.id, bundle.titleEn || bundle.titleRu || "game");
@@ -93,8 +129,9 @@ export async function POST(req: Request) {
       weight: bundle.weight,
       bggRating: bundle.bggRating,
       mechanics: bundle.mechanics,
-      isExpansion: false,
+      isExpansion: Boolean(bundle.isExpansion && parentGameId),
       isOwned: true,
+      parentGameId,
       scoreTemplateKey: detectScoreTemplate(bundle.titleEn, bundle.bggId),
     })
     .returning()

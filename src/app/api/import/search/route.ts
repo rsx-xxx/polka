@@ -3,7 +3,7 @@ import { searchGamesCombined } from "@/lib/importers";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/db";
 import { games } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 export async function GET(req: Request) {
   const user = await getCurrentUser();
@@ -20,7 +20,7 @@ export async function GET(req: Request) {
     db
       .select({ bggId: games.bggId })
       .from(games)
-      .where(eq(games.ownerId, user.id))
+      .where(and(eq(games.ownerId, user.id), eq(games.isOwned, true)))
       .all()
       .map((g) => g.bggId)
       .filter(Boolean)
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
     db
       .select({ teseraAlias: games.teseraAlias })
       .from(games)
-      .where(eq(games.ownerId, user.id))
+      .where(and(eq(games.ownerId, user.id), eq(games.isOwned, true)))
       .all()
       .map((g) => g.teseraAlias)
       .filter(Boolean)

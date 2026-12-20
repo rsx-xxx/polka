@@ -88,18 +88,18 @@ export function TopBar({
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-bg/90 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+    <header className="sticky top-0 z-30 border-b border-border bg-bg">
+      <div className="mx-auto flex h-13 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
         {/* Brand + Friend Library Switcher */}
         <div className="flex items-center gap-3 overflow-x-auto no-scrollbar">
           <Link
             href="/"
             className="flex items-center gap-2 text-sm font-semibold tracking-tight text-fg shrink-0"
           >
-            <span className="flex h-6 w-6 items-center justify-center rounded-md border border-border-strong bg-surface text-accent">
-              <Boxes className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span className="h-2.5 w-2.5 rounded-xs bg-accent" />
+            <span className="font-mono tracking-widest uppercase text-xs font-semibold">
+              Polka
             </span>
-            <span className="tracking-wider uppercase text-xs font-semibold">Polka</span>
           </Link>
 
           {shelves.length > 0 && (

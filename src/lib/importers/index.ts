@@ -1,4 +1,4 @@
-import { fetchBggById, searchBggXml } from "./bgg";
+import { fetchBggById, fetchBggExpansions, searchBggXml } from "./bgg";
 import { fetchTeseraGameByAlias, searchTeseraGames } from "./tesera";
 import type {
   DiscoveredRulebook,
@@ -26,14 +26,14 @@ export async function searchGamesCombined(rawQuery: string): Promise<ImportSearc
   const query = rawQuery.trim();
   if (!query) return [];
 
-  // 1. Direct BGG ID or URL pasted into Cmd+K
+  // 1. Direct BGG ID or URL pasted into search — return base game + its ranked expansions
   const directBggId = extractDirectBggId(query);
   if (directBggId) {
     const bgg = await fetchBggById(directBggId);
     if (bgg) {
       const teseraCandidates = await searchTeseraGames(bgg.titleEn);
       const matchedTesera = teseraCandidates[0];
-      return [
+      const out: ImportSearchCandidate[] = [
         {
           key: `bgg:${bgg.bggId}`,
           bggId: bgg.bggId,
@@ -43,18 +43,36 @@ export async function searchGamesCombined(rawQuery: string): Promise<ImportSearc
           titleRu: matchedTesera?.titleRu,
           yearPublished: bgg.yearPublished,
           coverUrl: bgg.coverUrl || matchedTesera?.coverUrl,
+          isExpansion: bgg.isExpansion,
+          expansionCount: bgg.expansions.length || undefined,
           source: matchedTesera ? "bgg+tesera" : "bgg",
         },
       ];
+      for (const exp of bgg.expansions.slice(0, 8)) {
+        if (!exp.bggId) continue;
+        out.push({
+          key: `bgg:${exp.bggId}`,
+          bggId: exp.bggId,
+          titleEn: exp.titleEn,
+          titleRu: exp.titleRu,
+          yearPublished: exp.yearPublished,
+          coverUrl: exp.coverUrl,
+          isExpansion: true,
+          parentTitle: bgg.titleEn,
+          source: "bgg",
+        });
+      }
+      return out;
     }
   }
 
-  // 2. Direct Tesera URL pasted into Cmd+K
+  // 2. Direct Tesera URL pasted into search
   const directAlias = extractTeseraAlias(query);
   if (directAlias) {
     const tes = await fetchTeseraGameByAlias(directAlias);
     if (tes) {
-      return [
+      const bggExps = tes.bggId && !tes.isExpansion ? await fetchBggExpansions(tes.bggId, 8) : [];
+      const out: ImportSearchCandidate[] = [
         {
           key: `tesera:${tes.alias}`,
           bggId: tes.bggId,
@@ -65,9 +83,29 @@ export async function searchGamesCombined(rawQuery: string): Promise<ImportSearc
           yearPublished: tes.yearPublished,
           coverUrl: tes.coverUrl,
           isExpansion: tes.isExpansion,
+          expansionCount: Math.max(tes.expansions.length, bggExps.length) || undefined,
           source: tes.bggId ? "bgg+tesera" : "tesera",
         },
       ];
+      const seenExp = new Set<number>();
+      for (const exp of [...bggExps, ...tes.expansions].slice(0, 8)) {
+        if (exp.bggId && seenExp.has(exp.bggId)) continue;
+        if (exp.bggId) seenExp.add(exp.bggId);
+        out.push({
+          key: exp.bggId ? `bgg:${exp.bggId}` : `tesera:${exp.teseraAlias || exp.titleEn}`,
+          bggId: exp.bggId,
+          teseraId: exp.teseraId,
+          teseraAlias: exp.teseraAlias,
+          titleEn: exp.titleEn,
+          titleRu: exp.titleRu,
+          yearPublished: exp.yearPublished,
+          coverUrl: exp.coverUrl,
+          isExpansion: true,
+          parentTitle: tes.titleEn || tes.titleRu,
+          source: exp.bggId && exp.teseraAlias ? "bgg+tesera" : exp.bggId ? "bgg" : "tesera",
+        });
+      }
+      return out;
     }
   }
 
@@ -77,41 +115,97 @@ export async function searchGamesCombined(rawQuery: string): Promise<ImportSearc
     searchBggXml(query),
   ]);
 
-  // Enrich top 4 Tesera hits in parallel to surface exact bggId & English title immediately
-  const topEnriched = await Promise.all(
+  // Enrich top 5 Tesera hits in parallel to surface exact bggId, English title & expansion lists
+  const topDetails = await Promise.all(
     teseraHits.slice(0, 5).map(async (cand) => {
-      if (!cand.teseraAlias) return cand;
+      if (!cand.teseraAlias) return { cand, detail: null };
       const detail = await fetchTeseraGameByAlias(cand.teseraAlias);
-      if (!detail) return cand;
-      return {
-        ...cand,
-        bggId: detail.bggId,
-        titleEn: detail.titleEn || cand.titleEn,
-        titleRu: detail.titleRu || cand.titleRu,
-        yearPublished: detail.yearPublished || cand.yearPublished,
-        coverUrl: detail.coverUrl || cand.coverUrl,
-        isExpansion: detail.isExpansion,
-        source: detail.bggId ? ("bgg+tesera" as const) : ("tesera" as const),
-      };
+      return { cand, detail };
     })
   );
 
-  const merged: ImportSearchCandidate[] = [...topEnriched, ...teseraHits.slice(5)];
-  const seenBgg = new Set(merged.map((m) => m.bggId).filter(Boolean));
+  const topEnriched: ImportSearchCandidate[] = topDetails.map(({ cand, detail }) => {
+    if (!detail) return cand;
+    return {
+      ...cand,
+      bggId: detail.bggId,
+      titleEn: detail.titleEn || cand.titleEn,
+      titleRu: detail.titleRu || cand.titleRu,
+      yearPublished: detail.yearPublished || cand.yearPublished,
+      coverUrl: detail.coverUrl || cand.coverUrl,
+      isExpansion: detail.isExpansion,
+      expansionCount: detail.expansions.length || undefined,
+      source: detail.bggId ? ("bgg+tesera" as const) : ("tesera" as const),
+    };
+  });
 
+  const merged: ImportSearchCandidate[] = [...topEnriched, ...teseraHits.slice(5)];
+  const seenBgg = new Set<number>(merged.map((m) => m.bggId).filter((x): x is number => Boolean(x)));
+  const seenAlias = new Set<string>(
+    merged.map((m) => m.teseraAlias).filter((x): x is string => Boolean(x))
+  );
+
+  // Merge BGG XML search hits (both base games & expansions)
   for (const b of bggHits) {
     if (!seenBgg.has(b.bggId)) {
+      seenBgg.add(b.bggId);
       merged.push({
         key: `bgg:${b.bggId}`,
         bggId: b.bggId,
         titleEn: b.titleEn,
         yearPublished: b.yearPublished,
+        isExpansion: b.isExpansion,
         source: "bgg",
       });
     }
   }
 
-  return merged.slice(0, 10);
+  // Surface expansions of the top base-game match so searching a title also shows its expansions
+  const primaryBase = merged.find((m) => !m.isExpansion && m.bggId);
+  if (primaryBase?.bggId) {
+    const bggExps = await fetchBggExpansions(primaryBase.bggId, 6);
+    if (bggExps.length > 0) {
+      primaryBase.expansionCount = Math.max(primaryBase.expansionCount || 0, bggExps.length);
+      for (const exp of bggExps) {
+        if (!exp.bggId || seenBgg.has(exp.bggId)) continue;
+        seenBgg.add(exp.bggId);
+        merged.push({
+          key: `bgg:${exp.bggId}`,
+          bggId: exp.bggId,
+          titleEn: exp.titleEn,
+          yearPublished: exp.yearPublished,
+          isExpansion: true,
+          parentTitle: primaryBase.titleEn,
+          source: "bgg",
+        });
+      }
+    }
+  }
+
+  // Also surface Tesera-linked expansions from the top hit if not already listed
+  const topTeseraExps = topDetails[0]?.detail?.expansions || [];
+  const topTitle = topEnriched[0]?.titleEn;
+  for (const exp of topTeseraExps.slice(0, 6)) {
+    if (exp.bggId && seenBgg.has(exp.bggId)) continue;
+    if (exp.teseraAlias && seenAlias.has(exp.teseraAlias)) continue;
+    if (exp.bggId) seenBgg.add(exp.bggId);
+    if (exp.teseraAlias) seenAlias.add(exp.teseraAlias);
+    merged.push({
+      key: exp.bggId ? `bgg:${exp.bggId}` : `tesera:${exp.teseraAlias || exp.titleEn}`,
+      bggId: exp.bggId,
+      teseraId: exp.teseraId,
+      teseraAlias: exp.teseraAlias,
+      titleEn: exp.titleEn,
+      titleRu: exp.titleRu,
+      yearPublished: exp.yearPublished,
+      coverUrl: exp.coverUrl,
+      isExpansion: true,
+      parentTitle: topTitle,
+      source: exp.bggId && exp.teseraAlias ? "bgg+tesera" : exp.bggId ? "bgg" : "tesera",
+    });
+  }
+
+  return merged.slice(0, 16);
 }
 
 export async function fetchFullImportBundle(opts: {
@@ -142,6 +236,8 @@ export async function fetchFullImportBundle(opts: {
   const minPlayTime = bgg?.minPlayTime || tesera?.minPlayTime || 30;
   const maxPlayTime = Math.max(minPlayTime, bgg?.maxPlayTime || tesera?.maxPlayTime || minPlayTime);
 
+  const isExpansion = Boolean(bgg?.isExpansion || tesera?.isExpansion);
+
   // Merge expansions by bggId or normalized title
   const expansionMap = new Map<string, ImportedExpansion>();
   for (const exp of bgg?.expansions || []) {
@@ -164,7 +260,6 @@ export async function fetchFullImportBundle(opts: {
     }
   }
 
-  // Merge discovered rulebooks + synthesize clean bilingual Quick Overview Markdown if missing
   const rulebooks: DiscoveredRulebook[] = [
     ...(tesera?.rulebooks || []),
     ...(bgg?.rulebooks || []),
@@ -218,6 +313,8 @@ ${(tesera?.descRu || bgg?.descEn || "Добавьте сюда быструю п
     bggId: bgg?.bggId || tesera?.bggId,
     teseraId: tesera?.teseraId,
     teseraAlias: tesera?.alias,
+    isExpansion,
+    parentBggId: bgg?.parentBggId,
     titleEn,
     titleRu,
     taglineEn: firstSentence(bgg?.descEn),
@@ -238,7 +335,7 @@ ${(tesera?.descRu || bgg?.descEn || "Добавьте сюда быструю п
     weight: bgg?.weight || 0,
     bggRating: bgg?.bggRating || tesera?.bggRating,
     mechanics: bgg?.mechanics || [],
-    expansions: Array.from(expansionMap.values()).slice(0, 14),
+    expansions: isExpansion ? [] : Array.from(expansionMap.values()).slice(0, 16),
     rulebooks,
   };
 }

@@ -1136,7 +1136,7 @@ export function GameDetailDrawer({
                     (() => {
                       const url = currentRule.urlOrPath;
                       const isExternalHtmlPage =
-                        /ultraboardgames\.com|google\.com\/search|boardgamegeek\.com\/boardgame|tesera\.ru\/game/i.test(
+                        /ultraboardgames\.com|rulespal\.com|thecosmicwarp\.com|google\.com\/search|boardgamegeek\.com\/boardgame|tesera\.ru\/game/i.test(
                           url
                         );
                       const isDirectPdf =

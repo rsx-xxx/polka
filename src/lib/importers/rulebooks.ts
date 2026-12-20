@@ -5,12 +5,34 @@ function hasCyrillic(s: string): boolean {
   return /[а-яё]/i.test(s);
 }
 
-function toUltraSlug(titleEn: string): string {
+function toSlug(titleEn: string): string {
   return titleEn
     .toLowerCase()
     .replace(/['’]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+function translitRuToSlug(titleRu: string): string {
+  const map: Record<string, string> = {
+    а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z",
+    и: "i", й: "j", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r",
+    с: "s", т: "t", у: "u", ф: "f", х: "h", ц: "c", ч: "ch", ш: "sh", щ: "shch",
+    ъ: "", ы: "y", ь: "", э: "je", ю: "ju", я: "ja",
+  };
+  return titleRu
+    .toLowerCase()
+    .split("")
+    .map((ch) => (ch in map ? map[ch] : ch))
+    .join("")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function isAidTitle(title: string): boolean {
+  return /памятк|пособи|быстр.*старт|quick.?start|player.?aid|reference|summary|cheat.?sheet|faq/i.test(
+    title
+  );
 }
 
 function encodeUrlSafe(raw: string): string {
@@ -72,10 +94,102 @@ export async function verifyResourceUrl(
   }
 }
 
+async function probeBgHubPdf(titleEn: string): Promise<DiscoveredRulebook | null> {
+  const candidates = Array.from(
+    new Set([toSlug(titleEn), toSlug(titleEn.split(":")[0] || titleEn)])
+  ).filter((s) => s.length >= 2);
+
+  for (const slug of candidates) {
+    const url = `https://bghub.org/r/${slug}.pdf`;
+    const check = await verifyResourceUrl(url, true);
+    if (check.ok) {
+      return {
+        language: "en",
+        category: "base",
+        title: `${titleEn} — Official Rulebook PDF (EN)`,
+        urlOrPath: check.finalUrl,
+        type: "pdf",
+      };
+    }
+  }
+  return null;
+}
+
+async function probeRulesPal(titleEn: string): Promise<DiscoveredRulebook | null> {
+  const candidates = Array.from(
+    new Set([toSlug(titleEn), toSlug(titleEn.split(":")[0] || titleEn)])
+  ).filter((s) => s.length >= 2);
+
+  for (const slug of candidates) {
+    const url = `https://www.rulespal.com/${slug}/rulebook`;
+    const check = await verifyResourceUrl(url, false);
+    if (check.ok) {
+      return {
+        language: "en",
+        category: "base",
+        title: `${titleEn} — RulesPal Rulebook (EN)`,
+        urlOrPath: check.finalUrl,
+        type: "pdf",
+      };
+    }
+  }
+  return null;
+}
+
+async function probeHobbyWorldRu(
+  titleRu: string | null | undefined,
+  isExpansion: boolean
+): Promise<DiscoveredRulebook[]> {
+  if (!titleRu || !hasCyrillic(titleRu)) return [];
+  const slug = translitRuToSlug(titleRu.split(":")[0] || titleRu);
+  if (slug.length < 3) return [];
+  try {
+    const res = await fetch(`https://hobbyworld.ru/${slug}`, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; PolkaShelf/1.0)" },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const matches = Array.from(
+      new Set(
+        Array.from(
+          html.matchAll(/https?:\/\/[^\s"'<>]+?\.pdf(?:\?[^\s"'<>]*)?/gi),
+          (m) => m[0]
+        )
+      )
+    ).slice(0, 4);
+
+    const out: DiscoveredRulebook[] = [];
+    await Promise.all(
+      matches.map(async (pdfUrl) => {
+        const check = await verifyResourceUrl(pdfUrl, true);
+        if (!check.ok) return;
+        const filename = decodeURIComponent(pdfUrl.split("/").pop() || "rules.pdf").replace(
+          /\.pdf$/i,
+          ""
+        );
+        const aid = isAidTitle(filename);
+        out.push({
+          language: "ru",
+          category: isExpansion ? "expansion" : aid ? "cheatsheet" : "base",
+          title: aid
+            ? `${titleRu} — Памятка / Пособие (PDF)`
+            : `${titleRu} — Правила Hobby World (PDF)`,
+          urlOrPath: check.finalUrl,
+          type: "pdf",
+        });
+      })
+    );
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 async function probeUltraBoardGames(titleEn: string): Promise<DiscoveredRulebook | null> {
   // Try full title slug and base title before ":" (e.g. "Cosmic Encounter: 42nd..." -> "cosmic-encounter")
   const candidates = Array.from(
-    new Set([toUltraSlug(titleEn), toUltraSlug(titleEn.split(":")[0] || titleEn)])
+    new Set([toSlug(titleEn), toSlug(titleEn.split(":")[0] || titleEn)])
   ).filter((s) => s.length >= 2);
 
   for (const slug of candidates) {
@@ -217,16 +331,28 @@ export async function discoverRulebooksMultiSource(opts: {
         if (!r.urlOrPath) return;
         const expectPdf = r.urlOrPath.toLowerCase().endsWith(".pdf");
         let check = await verifyResourceUrl(r.urlOrPath, expectPdf);
-        // If teseraru.com returned 404, try s.tesera.ru mirror
+        // If teseraru.com returned 404, try tesera.ru and s.tesera.ru mirrors
         if (!check.ok && r.urlOrPath.includes("teseraru.com")) {
-          const alt = r.urlOrPath.replace("teseraru.com", "s.tesera.ru");
-          check = await verifyResourceUrl(alt, expectPdf);
+          check = await verifyResourceUrl(
+            r.urlOrPath.replace("teseraru.com", "tesera.ru"),
+            expectPdf
+          );
+          if (!check.ok) {
+            check = await verifyResourceUrl(
+              r.urlOrPath.replace("teseraru.com", "s.tesera.ru"),
+              expectPdf
+            );
+          }
         }
         if (check.ok) {
           verified.push({
             ...r,
             urlOrPath: check.finalUrl,
-            category: isExp ? "expansion" : r.category,
+            category: isExp
+              ? "expansion"
+              : isAidTitle(r.title)
+                ? "cheatsheet"
+                : r.category,
           });
         }
       })
@@ -244,14 +370,25 @@ export async function discoverRulebooksMultiSource(opts: {
     return verified;
   })();
 
-  const [teseraRules, ultraRule, officialRules] = await Promise.all([
-    teseraPromise,
-    !isExp ? probeUltraBoardGames(opts.titleEn) : Promise.resolve(null),
-    probeOfficialRulebookSearch(opts.titleEn, opts.titleRu, opts.bggId, isExp),
-  ]);
+  const [bghubPdf, hobbyWorldRules, teseraRules, rulesPalRule, ultraRule, officialRules] =
+    await Promise.all([
+      !isExp ? probeBgHubPdf(opts.titleEn) : Promise.resolve(null),
+      probeHobbyWorldRu(opts.titleRu, isExp),
+      teseraPromise,
+      !isExp ? probeRulesPal(opts.titleEn) : Promise.resolve(null),
+      !isExp ? probeUltraBoardGames(opts.titleEn) : Promise.resolve(null),
+      probeOfficialRulebookSearch(opts.titleEn, opts.titleRu, opts.bggId, isExp),
+    ]);
 
   const seenUrls = new Set<string>();
-  for (const rb of [...teseraRules, ...(ultraRule ? [ultraRule] : []), ...officialRules]) {
+  for (const rb of [
+    ...(bghubPdf ? [bghubPdf] : []),
+    ...hobbyWorldRules,
+    ...teseraRules,
+    ...(rulesPalRule ? [rulesPalRule] : []),
+    ...(ultraRule ? [ultraRule] : []),
+    ...officialRules,
+  ]) {
     if (!rb.urlOrPath || seenUrls.has(rb.urlOrPath)) continue;
     seenUrls.add(rb.urlOrPath);
     results.push(rb);

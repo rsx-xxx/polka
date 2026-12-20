@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist Polka board-game shelf + warm amber square emblem -->
+    <path
+        android:fillColor="#D99B38"
+        android:pathData="M30,30h18v18h-18z" />
+    <path
+        android:fillColor="#F3F2EE"
+        android:pathData="M54,30h24v18h-24z" />
+    <path
+        android:fillColor="#F3F2EE"
+        android:pathData="M30,54h28v24h-28z" />
+    <path
+        android:fillColor="#D99B38"
+        android:pathData="M64,54h14v24h-14z" />
+</vector>

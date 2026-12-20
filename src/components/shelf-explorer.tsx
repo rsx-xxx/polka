@@ -2206,10 +2206,23 @@ export function ShelfExplorer({
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-fg-muted">
               {lang === "ru"
-                ? "Создайте публичную ссылку на вечер: гости без регистрации отметятся и проголосуют за коробки под размер компании."
-                : "Share a zero-login Game Night link — guests enter their name and upvote boxes automatically filtered for the group size."}
+                ? "Создайте публичную ссылку на вечер: гости без регистрации отметятся и проголосуют за игры под размер компании."
+                : "Share a zero-login Game Night link — guests enter their name and upvote games automatically filtered for the group size."}
             </p>
-            {isOwner && (
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={`/api/events/calendar.ics?u=${owner.username}`}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:text-fg hover:border-accent transition-colors"
+                title={
+                  lang === "ru"
+                    ? "Подписаться на календарь (.ics) в Google / Apple Calendar"
+                    : "Subscribe to .ics calendar feed in Google / Apple Calendar"
+                }
+              >
+                <CalendarDays className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+                <span>{lang === "ru" ? "Календарь (.ics)" : "Sync Calendar (.ics)"}</span>
+              </a>
+              {isOwner && (
               <button
                 type="button"
                 onClick={() => {
@@ -2225,6 +2238,7 @@ export function ShelfExplorer({
                 <span>{t("planNight")}</span>
               </button>
             )}
+            </div>
           </div>
 
           {creatingNight && isOwner && (
@@ -2551,13 +2565,51 @@ export function ShelfExplorer({
             </form>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {events.map((ev) => {
+          {(() => {
+            const nowMs = Date.now();
+            const isPastEvent = (ev: GameNightEvent) => {
+              const endMs = ev.endsAt
+                ? new Date(ev.endsAt).getTime()
+                : new Date(ev.scheduledAt).getTime() + (ev.maxDurationMin || 180) * 60 * 1000;
+              return endMs < nowMs;
+            };
+            const upcomingEvents = events
+              .filter((ev) => !isPastEvent(ev))
+              .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
+            const pastEvents = events
+              .filter((ev) => isPastEvent(ev))
+              .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
+
+            const buildGoogleCalUrl = (ev: GameNightEvent, gameTitle?: string) => {
+              const fmt = (d: Date) =>
+                d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+              const start = new Date(ev.scheduledAt);
+              const end = ev.endsAt
+                ? new Date(ev.endsAt)
+                : new Date(start.getTime() + (ev.maxDurationMin || 180) * 60 * 1000);
+              const details = [
+                gameTitle ? `Game: ${gameTitle}` : null,
+                ev.notes || null,
+                typeof window !== "undefined" ? `${window.location.origin}/night/${ev.slug}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n");
+              return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(
+                ev.title
+              )}&dates=${fmt(start)}/${fmt(end)}&details=${encodeURIComponent(details)}`;
+            };
+
+            const renderEventCard = (ev: GameNightEvent, passed: boolean) => {
               const linkedGame = ev.gameId ? games.find((g) => g.id === ev.gameId) : null;
               return (
                 <div
                   key={ev.id}
-                  className="group flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4 hover:border-border-strong transition-colors"
+                  className={cn(
+                    "group flex items-center justify-between gap-3 rounded-xl border p-4 transition-colors",
+                    passed
+                      ? "border-border/70 bg-surface/60 opacity-85 hover:opacity-100 hover:border-border-strong"
+                      : "border-border bg-surface hover:border-border-strong"
+                  )}
                 >
                   <Link href={`/night/${ev.slug}`} className="flex items-center gap-3 min-w-0 flex-1">
                     {linkedGame?.coverUrl && (
@@ -2606,6 +2658,20 @@ export function ShelfExplorer({
                   </Link>
 
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {!passed && (
+                      <a
+                        href={buildGoogleCalUrl(
+                          ev,
+                          linkedGame ? pick(linkedGame.titleEn, linkedGame.titleRu) : undefined
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={lang === "ru" ? "Добавить в Google Календарь" : "Add to Google Calendar"}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg text-fg-muted hover:border-accent hover:text-accent transition-colors"
+                      >
+                        <CalendarDays className="h-3.5 w-3.5" strokeWidth={1.6} />
+                      </a>
+                    )}
                     {isOwner && (
                       <>
                         {linkedGame && (
@@ -2647,8 +2713,40 @@ export function ShelfExplorer({
                   </div>
                 </div>
               );
-            })}
-          </div>
+            };
+
+            return (
+              <div className="space-y-6">
+                {upcomingEvents.length > 0 && (
+                  <div className="space-y-2.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
+                      {lang === "ru" ? "Предстоящие" : "Upcoming"} ({upcomingEvents.length})
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {upcomingEvents.map((ev) => renderEventCard(ev, false))}
+                    </div>
+                  </div>
+                )}
+
+                {pastEvents.length > 0 && (
+                  <div className="space-y-2.5 pt-2 border-t border-border">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
+                      {lang === "ru" ? "Прошедшие игротеки" : "Past Game Nights"} ({pastEvents.length})
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {pastEvents.map((ev) => renderEventCard(ev, true))}
+                    </div>
+                  </div>
+                )}
+
+                {events.length === 0 && (
+                  <p className="text-xs text-fg-subtle py-4">
+                    {lang === "ru" ? "Игротек пока нет." : "No game nights scheduled yet."}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 

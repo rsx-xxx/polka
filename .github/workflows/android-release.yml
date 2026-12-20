@@ -9,7 +9,6 @@ on:
       app_url:
         description: "Polka web app URL"
         required: false
-        default: "https://polka.example.com"
 
 permissions:
   contents: write
@@ -37,10 +36,15 @@ jobs:
           if [[ "$TAG" == v* ]]; then
             VERSION_NAME="${TAG#v}"
           else
-            VERSION_NAME="0.1.${GITHUB_RUN_NUMBER}"
+            VERSION_NAME="0.0.${GITHUB_RUN_NUMBER}"
+          fi
+          PRERELEASE="false"
+          if [[ "$VERSION_NAME" == 0.* ]]; then
+            PRERELEASE="true"
           fi
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
 
       - name: Build Android APK
         working-directory: android
@@ -49,17 +53,20 @@ jobs:
           POLKA_GITHUB_REPO: ${{ github.repository }}
           POLKA_VERSION_NAME: ${{ steps.ver.outputs.name }}
           POLKA_VERSION_CODE: ${{ steps.ver.outputs.code }}
-        run: gradle assembleRelease --no-daemon
+        run: |
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/polka-v${POLKA_VERSION_NAME}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: polka-android-${{ steps.ver.outputs.name }}
-          path: android/app/build/outputs/apk/release/*.apk
+          name: polka-v${{ steps.ver.outputs.name }}
+          path: android/app/build/outputs/apk/release/polka-v${{ steps.ver.outputs.name }}.apk
 
       - name: Publish GitHub Release (triggers in-app auto-update)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: android/app/build/outputs/apk/release/*.apk
+          files: android/app/build/outputs/apk/release/polka-v${{ steps.ver.outputs.name }}.apk
+          prerelease: ${{ steps.ver.outputs.prerelease == 'true' }}
           generate_release_notes: true

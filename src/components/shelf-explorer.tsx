@@ -24,8 +24,10 @@ import {
   Users,
   Gauge,
   Swords,
-  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
+import { BggLogo } from "./brand-icons";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
 import type { ShelfGameDTO } from "@/lib/queries";
@@ -116,8 +118,8 @@ export function ShelfExplorer({
 
   // Instant Shelf Filter State
   const [search, setSearch] = useState("");
-  const [playersFrom, setPlayersFrom] = useState<number | null>(null);
-  const [playersTo, setPlayersTo] = useState<number | null>(null);
+  const [playersFrom, setPlayersFrom] = useState<number>(2);
+  const [playersTo, setPlayersTo] = useState<number>(9);
   const [maxTime, setMaxTime] = useState<number | null>(null);
   const [weightBand, setWeightBand] = useState<"all" | "light" | "medium" | "heavy">("all");
   const [includedMechanics, setIncludedMechanics] = useState<string[]>([]);
@@ -126,8 +128,20 @@ export function ShelfExplorer({
   const [onlyRuRules, setOnlyRuRules] = useState(false);
   const [onlyWithExpansions, setOnlyWithExpansions] = useState(false);
   const [sortBy, setSortBy] = useState<
-    "title" | "plays" | "likes" | "time_asc" | "time_desc" | "weight_asc" | "weight_desc" | "rating" | "newest"
+    "title" | "plays" | "likes" | "rating" | "time" | "weight" | "newest"
   >("title");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+
+  const handleSortClick = (
+    key: "title" | "plays" | "likes" | "rating" | "time" | "weight" | "newest"
+  ) => {
+    if (sortBy === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(key);
+      setSortDir(key === "title" || key === "time" || key === "weight" ? "asc" : "desc");
+    }
+  };
 
   // Inline quick-import suggestions when typing on main page with no shelf matches
   const [inlineCandidates, setInlineCandidates] = useState<CandidateWithStatus[]>([]);
@@ -395,18 +409,14 @@ export function ShelfExplorer({
         if (!hay.includes(q)) return false;
       }
 
-      if (playersFrom !== null && effectiveMaxP < playersFrom) {
-        return false;
-      }
-      if (playersTo !== null && effectiveMinP > playersTo) {
-        return false;
-      }
-      if (
-        playersFrom !== null &&
-        playersTo !== null &&
-        (effectiveMinP > playersFrom || effectiveMaxP < playersTo)
-      ) {
-        return false;
+      const playersFiltered = playersFrom > 2 || playersTo < 9;
+      if (playersFiltered) {
+        const targetMax = playersTo >= 9 ? 99 : playersTo;
+        if (effectiveMaxP < playersFrom) return false;
+        if (playersTo < 9 && effectiveMinP > targetMax) return false;
+        if (playersFrom === playersTo && (effectiveMinP > playersFrom || effectiveMaxP < playersTo)) {
+          return false;
+        }
       }
 
       if (maxTime !== null && g.minPlayTime > maxTime) {
@@ -441,31 +451,35 @@ export function ShelfExplorer({
 
       return true;
     }).sort((a, b) => {
+      const dir = sortDir === "asc" ? 1 : -1;
+      let cmp = 0;
       switch (sortBy) {
         case "plays":
-          return b.playsCount - a.playsCount || a.titleEn.localeCompare(b.titleEn);
+          cmp = a.playsCount - b.playsCount;
+          break;
         case "likes":
-          return (
-            (likeOverrides[b.id]?.count ?? b.likesCount) -
-              (likeOverrides[a.id]?.count ?? a.likesCount) ||
-            a.titleEn.localeCompare(b.titleEn)
-          );
-        case "time_asc":
-          return a.playTimeMin - b.playTimeMin || a.titleEn.localeCompare(b.titleEn);
-        case "time_desc":
-          return b.playTimeMin - a.playTimeMin || a.titleEn.localeCompare(b.titleEn);
-        case "weight_asc":
-          return (a.weight || 99) - (b.weight || 99) || a.titleEn.localeCompare(b.titleEn);
-        case "weight_desc":
-          return (b.weight || 0) - (a.weight || 0) || a.titleEn.localeCompare(b.titleEn);
+          cmp =
+            (likeOverrides[a.id]?.count ?? a.likesCount) -
+            (likeOverrides[b.id]?.count ?? b.likesCount);
+          break;
+        case "time":
+          cmp = a.playTimeMin - b.playTimeMin;
+          break;
+        case "weight":
+          cmp = (a.weight || 0) - (b.weight || 0);
+          break;
         case "rating":
-          return (b.bggRating || 0) - (a.bggRating || 0) || a.titleEn.localeCompare(b.titleEn);
+          cmp = (a.bggRating || 0) - (b.bggRating || 0);
+          break;
         case "newest":
-          return b.id - a.id;
+          cmp = a.id - b.id;
+          break;
         case "title":
         default:
-          return pick(a.titleEn, a.titleRu).localeCompare(pick(b.titleEn, b.titleRu));
+          cmp = pick(a.titleEn, a.titleRu).localeCompare(pick(b.titleEn, b.titleRu));
+          break;
       }
+      return cmp !== 0 ? cmp * dir : a.titleEn.localeCompare(b.titleEn);
     });
   }, [
     games,
@@ -479,6 +493,8 @@ export function ShelfExplorer({
     onlyRuRules,
     onlyWithExpansions,
     sortBy,
+    sortDir,
+    likeOverrides,
     pick,
   ]);
 
@@ -551,8 +567,8 @@ export function ShelfExplorer({
 
   const hasActiveFilters =
     Boolean(search) ||
-    playersFrom !== null ||
-    playersTo !== null ||
+    playersFrom > 2 ||
+    playersTo < 9 ||
     maxTime !== null ||
     weightBand !== "all" ||
     includedMechanics.length > 0 ||
@@ -562,8 +578,8 @@ export function ShelfExplorer({
 
   const resetFilters = () => {
     setSearch("");
-    setPlayersFrom(null);
-    setPlayersTo(null);
+    setPlayersFrom(2);
+    setPlayersTo(9);
     setMaxTime(null);
     setWeightBand("all");
     setIncludedMechanics([]);
@@ -851,49 +867,58 @@ export function ShelfExplorer({
                 />
               </div>
 
-              {/* Players Range Scale (From / To) */}
-              <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 font-mono text-xs tabular-nums shrink-0">
-                <Users className="h-3.5 w-3.5 text-fg-subtle shrink-0" strokeWidth={1.75} />
-                <span className="font-sans text-fg-muted">
-                  {lang === "ru" ? "от" : "from"}
+              {/* Dual-Thumb Players Range Slider (2 – 9+) */}
+              <div className="flex items-center gap-3 rounded-lg border border-border bg-surface px-3.5 py-2 shrink-0 min-w-[230px]">
+                {playersFrom === 2 && playersTo === 2 ? (
+                  <Swords className="h-3.5 w-3.5 text-accent shrink-0" strokeWidth={1.75} />
+                ) : (
+                  <Users className="h-3.5 w-3.5 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                )}
+                <div className="relative flex-1 h-5 flex items-center min-w-[120px]">
+                  <div className="h-1 w-full rounded-full bg-border-strong" />
+                  <div
+                    className="absolute h-1 rounded-full bg-accent"
+                    style={{
+                      left: `${((playersFrom - 2) / 7) * 100}%`,
+                      right: `${((9 - playersTo) / 7) * 100}%`,
+                    }}
+                  />
+                  <input
+                    type="range"
+                    min={2}
+                    max={9}
+                    step={1}
+                    value={playersFrom}
+                    onChange={(e) => setPlayersFrom(Math.min(Number(e.target.value), playersTo))}
+                    aria-label={lang === "ru" ? "Минимум игроков" : "Min players"}
+                    className="polka-range absolute inset-0 w-full h-full m-0"
+                  />
+                  <input
+                    type="range"
+                    min={2}
+                    max={9}
+                    step={1}
+                    value={playersTo}
+                    onChange={(e) => setPlayersTo(Math.max(Number(e.target.value), playersFrom))}
+                    aria-label={lang === "ru" ? "Максимум игроков" : "Max players"}
+                    className="polka-range absolute inset-0 w-full h-full m-0"
+                  />
+                </div>
+                <span className="font-mono text-xs font-medium text-fg tabular-nums w-11 text-right shrink-0">
+                  {playersFrom === 2 && playersTo === 9
+                    ? lang === "ru"
+                      ? "Все"
+                      : "Any"
+                    : playersFrom === 2 && playersTo === 2
+                      ? lang === "ru"
+                        ? "Дуэль"
+                        : "Duel"
+                      : playersFrom === playersTo
+                        ? playersFrom === 9
+                          ? "9+"
+                          : `${playersFrom}P`
+                        : `${playersFrom}–${playersTo === 9 ? "9+" : playersTo}P`}
                 </span>
-                <select
-                  value={playersFrom ?? ""}
-                  onChange={(e) => {
-                    const v = e.target.value ? Number(e.target.value) : null;
-                    setPlayersFrom(v);
-                    if (v !== null && playersTo !== null && playersTo < v) setPlayersTo(v);
-                  }}
-                  className="rounded bg-bg px-1.5 py-0.5 text-xs text-fg border border-border outline-none cursor-pointer"
-                  aria-label={lang === "ru" ? "Игроков от" : "Players from"}
-                >
-                  <option value="">{lang === "ru" ? "любое" : "any"}</option>
-                  {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                    <option key={n} value={n}>
-                      {n === 9 ? "9+" : n}
-                    </option>
-                  ))}
-                </select>
-                <span className="font-sans text-fg-muted">
-                  {lang === "ru" ? "до" : "to"}
-                </span>
-                <select
-                  value={playersTo ?? ""}
-                  onChange={(e) => {
-                    const v = e.target.value ? Number(e.target.value) : null;
-                    setPlayersTo(v);
-                    if (v !== null && playersFrom !== null && playersFrom > v) setPlayersFrom(v);
-                  }}
-                  className="rounded bg-bg px-1.5 py-0.5 text-xs text-fg border border-border outline-none cursor-pointer"
-                  aria-label={lang === "ru" ? "Игроков до" : "Players to"}
-                >
-                  <option value="">{lang === "ru" ? "любое" : "any"}</option>
-                  {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                    <option key={n} value={n}>
-                      {n === 9 ? "9+" : n}
-                    </option>
-                  ))}
-                </select>
               </div>
             </div>
 
@@ -977,24 +1002,46 @@ export function ShelfExplorer({
                   <span>{t("hasExpansions")}</span>
                 </button>
 
-                <div className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-xs text-fg-muted">
-                  <ArrowUpDown className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                    className="bg-transparent text-xs text-fg outline-none cursor-pointer"
-                    aria-label={lang === "ru" ? "Сортировка" : "Sort by"}
-                  >
-                    <option value="title">{lang === "ru" ? "По названию" : "Title A–Z"}</option>
-                    <option value="plays">{lang === "ru" ? "По партиям" : "Most played"}</option>
-                    <option value="likes">{lang === "ru" ? "По лайкам" : "Most liked"}</option>
-                    <option value="rating">{lang === "ru" ? "По рейтингу" : "By rating"}</option>
-                    <option value="time_asc">{lang === "ru" ? "Сначала быстрые" : "Shortest time"}</option>
-                    <option value="time_desc">{lang === "ru" ? "Сначала долгие" : "Longest time"}</option>
-                    <option value="weight_asc">{lang === "ru" ? "Сначала лёгкие" : "Lightest weight"}</option>
-                    <option value="weight_desc">{lang === "ru" ? "Сначала сложные" : "Heaviest weight"}</option>
-                    <option value="newest">{lang === "ru" ? "Недавно добавленные" : "Recently added"}</option>
-                  </select>
+                <div className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-bg p-0.5">
+                  {(
+                    [
+                      { key: "title", en: "Title", ru: "Название" },
+                      { key: "plays", en: "Plays", ru: "Партии" },
+                      { key: "likes", en: "Likes", ru: "Лайки" },
+                      { key: "rating", en: "Rating", ru: "Рейтинг" },
+                      { key: "time", en: "Time", ru: "Время" },
+                      { key: "weight", en: "Weight", ru: "Сложность" },
+                      { key: "newest", en: "Added", ru: "Новые" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = sortBy === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => handleSortClick(opt.key)}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] cursor-pointer transition-colors",
+                          active
+                            ? "bg-accent-muted text-accent font-medium"
+                            : "text-fg-muted hover:text-fg"
+                        )}
+                      >
+                        {opt.key === "rating" && <BggLogo className="h-3 w-3 shrink-0" />}
+                        {opt.key === "plays" && <Dices className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
+                        {opt.key === "likes" && <Heart className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
+                        {opt.key === "time" && <Clock className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
+                        {opt.key === "weight" && <Gauge className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
+                        <span>{lang === "ru" ? opt.ru : opt.en}</span>
+                        {active &&
+                          (sortDir === "asc" ? (
+                            <ArrowUp className="h-3 w-3 shrink-0" strokeWidth={2} />
+                          ) : (
+                            <ArrowDown className="h-3 w-3 shrink-0" strokeWidth={2} />
+                          ))}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {hasActiveFilters && (
@@ -1263,7 +1310,7 @@ export function ShelfExplorer({
                     ...ownedExps.map((e) => e.minPlayers)
                   );
                   const exactPlayerTarget =
-                    playersFrom !== null && playersFrom === playersTo ? playersFrom : null;
+                    playersFrom === playersTo ? playersFrom : null;
                   const isBestAtFilteredCount =
                     exactPlayerTarget !== null && game.bestPlayers.includes(exactPlayerTarget);
                   const hasRu =
@@ -1439,7 +1486,7 @@ export function ShelfExplorer({
                                     )}
                                     title={lang === "ru" ? "Рейтинг BGG" : "BGG Rating"}
                                   >
-                                    <Star className="h-3 w-3 fill-current shrink-0" />
+                                    <BggLogo className="h-3 w-3 shrink-0" />
                                     <span>{game.bggRating.toFixed(1)}</span>
                                   </span>
                                 )}

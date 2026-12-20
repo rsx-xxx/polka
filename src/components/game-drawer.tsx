@@ -28,6 +28,7 @@ import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
 import { cn, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
 import { MarkdownView } from "./markdown-view";
+import { BggLogo, PdfLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
 
 export function GameDetailDrawer({
   game,
@@ -251,13 +252,26 @@ export function GameDetailDrawer({
   }, [game, ownedExpansions]);
 
   const filteredRules = useMemo(() => {
+    const rankVisualFirst = (list: typeof allRulebooks) =>
+      [...list].sort((a, b) => {
+        const score = (r: (typeof allRulebooks)[number]) => {
+          const u = r.urlOrPath || "";
+          if (/\.(png|jpe?g|webp|svg)([?#].*)?$/i.test(u)) return 0; // visual image aid
+          if (u.startsWith("/api/rulebooks/files/") || /\.pdf([?#].*)?$/i.test(u)) return 1; // direct PDF
+          if (/youtube\.com\/watch|youtu\.be/i.test(u)) return 2; // embedded YouTube video
+          if (r.type === "markdown") return 4; // plain text markdown last
+          return 3;
+        };
+        return score(a) - score(b);
+      });
+
     const byLangAndTab = allRulebooks.filter(
       (r) => r.language === lang && r.category === ruleTab
     );
-    if (byLangAndTab.length > 0) return byLangAndTab;
+    if (byLangAndTab.length > 0) return rankVisualFirst(byLangAndTab);
     // Stay strictly within the selected language; if none exist, show the empty state
     // rather than silently displaying another language's rules.
-    return allRulebooks.filter((r) => r.language === lang);
+    return rankVisualFirst(allRulebooks.filter((r) => r.language === lang));
   }, [allRulebooks, lang, ruleTab]);
 
   const currentRule =
@@ -574,7 +588,7 @@ export function GameDetailDrawer({
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:border-border-strong hover:text-fg transition-colors"
                         >
-                          <Globe className="h-3 w-3 text-accent" strokeWidth={1.75} />
+                          <BggLogo className="h-3.5 w-3.5 shrink-0" />
                           <span>BoardGameGeek</span>
                           <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
                         </a>
@@ -586,7 +600,7 @@ export function GameDetailDrawer({
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:border-border-strong hover:text-fg transition-colors"
                         >
-                          <Globe className="h-3 w-3 text-accent" strokeWidth={1.75} />
+                          <TeseraLogo className="h-3.5 w-3.5 shrink-0" />
                           <span>Tesera</span>
                           <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
                         </a>
@@ -1266,11 +1280,15 @@ export function GameDetailDrawer({
                           )}
                         >
                           {isYt ? (
-                            <Play className="h-3 w-3 text-red-400 shrink-0 fill-current" />
+                            <YouTubeLogo className="h-3.5 w-3.5 shrink-0" />
                           ) : doc.type === "markdown" ? (
                             <BookOpen className="h-3 w-3 text-accent shrink-0" strokeWidth={1.75} />
                           ) : isPdfDoc ? (
-                            <FileText className="h-3 w-3 text-accent shrink-0" strokeWidth={1.75} />
+                            <PdfLogo className="h-3.5 w-3.5 shrink-0" />
+                          ) : /boardgamegeek\.com/i.test(docUrl) ? (
+                            <BggLogo className="h-3.5 w-3.5 shrink-0" />
+                          ) : /tesera\.ru/i.test(docUrl) ? (
+                            <TeseraLogo className="h-3.5 w-3.5 shrink-0" />
                           ) : (
                             <Globe className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
                           )}
@@ -1299,6 +1317,9 @@ export function GameDetailDrawer({
                         /(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/i
                       );
                       const ytVideoId = ytMatch?.[1] || null;
+                      const isDirectImage =
+                        /^https?:\/\//i.test(url) &&
+                        /\.(png|jpe?g|webp|svg)([?#].*)?$/i.test(url);
                       const isDirectPdf =
                         url.startsWith("/api/rulebooks/files/") ||
                         (/^https:\/\//i.test(url) && /\.pdf([?#].*)?$/i.test(url));
@@ -1352,6 +1373,21 @@ export function GameDetailDrawer({
                               allowFullScreen
                               className="aspect-video w-full rounded-lg border border-border bg-bg"
                             />
+                          ) : isDirectImage ? (
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block overflow-hidden rounded-lg border border-border bg-bg"
+                              title={lang === "ru" ? "Открыть в полном размере" : "Open full size"}
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={url}
+                                alt={currentRule.title}
+                                className="w-full max-h-[520px] object-contain"
+                              />
+                            </a>
                           ) : isDirectPdf ? (
                             <iframe
                               src={url}

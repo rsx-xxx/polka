@@ -1217,7 +1217,7 @@ export function ShelfExplorer({
 
                         {/* Friends who own or wishlisted this game */}
                         {game.friendsStatus && game.friendsStatus.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="flex flex-wrap gap-1.5 border-t border-border pt-2">
                             {game.friendsStatus.slice(0, 2).map((fr) => (
                               <Link
                                 key={fr.userId}

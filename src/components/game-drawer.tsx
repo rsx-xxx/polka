@@ -67,6 +67,7 @@ export function GameDetailDrawer({
   const [discoverStatus, setDiscoverStatus] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletingGame, setDeletingGame] = useState(false);
+  const [inspectedExpId, setInspectedExpId] = useState<number | null>(null);
 
   const handleDeleteGame = async () => {
     if (!game || !isOwner) return;
@@ -179,6 +180,7 @@ export function GameDetailDrawer({
     setShowAddRule(false);
     setEditingNotes(false);
     setConfirmDelete(false);
+    setInspectedExpId(null);
   }, [game]);
 
   useEffect(() => {
@@ -669,77 +671,163 @@ export function GameDetailDrawer({
                   </div>
 
                   {ownedExpansions.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {ownedExpansions.map((exp) => {
-                        const active = activeExpIds.includes(exp.id);
-                        return (
-                          <div
-                            key={exp.id}
-                            className={cn(
-                              "group relative flex items-center gap-3 rounded-xl border p-2.5 text-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-8px_rgba(217,155,56,0.35)]",
-                              active
-                                ? "border-accent/70 bg-accent-muted/70 text-fg hover:border-accent hover:bg-accent-muted"
-                                : "border-border bg-surface text-fg-muted hover:border-accent/60 hover:bg-surface-hover"
-                            )}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => toggleExpansionInSession(exp.id)}
-                              className="flex flex-1 min-w-0 items-center gap-3 text-left cursor-pointer"
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {ownedExpansions.map((exp) => {
+                          const active = activeExpIds.includes(exp.id);
+                          const isInspected = inspectedExpId === exp.id;
+                          return (
+                            <div
+                              key={exp.id}
+                              className={cn(
+                                "group relative flex items-center gap-2.5 rounded-xl border p-2.5 text-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-8px_rgba(217,155,56,0.35)]",
+                                isInspected
+                                  ? "border-accent bg-accent-muted text-fg ring-1 ring-accent/60"
+                                  : active
+                                    ? "border-accent/70 bg-accent-muted/70 text-fg hover:border-accent hover:bg-accent-muted"
+                                    : "border-border bg-surface text-fg-muted hover:border-accent/60 hover:bg-surface-hover"
+                              )}
                             >
-                              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-border-strong bg-bg-subtle group-hover:border-accent/80 transition-colors shadow-sm">
-                                {exp.coverUrl ? (
-                                  // eslint-disable-next-line @next/next/no-img-element
-                                  <img
-                                    src={exp.coverUrl}
-                                    alt={exp.titleEn}
-                                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
-                                  />
-                                ) : (
-                                  <div className="flex h-full w-full items-center justify-center font-mono text-[10px] text-fg-subtle">
-                                    EXP
-                                  </div>
-                                )}
-                              </div>
-                              <div className="min-w-0 flex-1 space-y-0.5">
-                                <div className="flex items-center gap-1.5">
-                                  <span
-                                    className={cn(
-                                      "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border",
-                                      active
-                                        ? "border-accent bg-accent text-accent-fg"
-                                        : "border-border-strong"
-                                    )}
-                                  >
-                                    {active && <Check className="h-2.5 w-2.5" strokeWidth={2.75} />}
-                                  </span>
-                                  <span className="truncate font-medium text-fg">
-                                    {pick(exp.titleEn, exp.titleRu)}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-2 font-mono text-[10px] text-fg-subtle tabular-nums">
-                                  <span>{formatPlayers(exp.minPlayers, exp.maxPlayers)}P</span>
-                                  {exp.yearPublished && <span>· {exp.yearPublished}</span>}
-                                  <span className={active ? "text-accent" : "text-fg-subtle"}>
-                                    · {active ? (lang === "ru" ? "в игре" : "included") : (lang === "ru" ? "выкл." : "off")}
-                                  </span>
-                                </div>
-                              </div>
-                            </button>
-
-                            {isOwner && (
+                              {/* Checkbox toggles included/excluded in table stats */}
                               <button
                                 type="button"
-                                title={lang === "ru" ? "Убрать из коллекции" : "Mark unowned"}
-                                onClick={() => toggleExpansionOwned(exp.id, false)}
-                                className="shrink-0 rounded p-1 text-fg-subtle hover:text-danger cursor-pointer"
+                                onClick={() => toggleExpansionInSession(exp.id)}
+                                title={active ? (lang === "ru" ? "Исключить из партии" : "Exclude from play") : (lang === "ru" ? "Включить в партию" : "Include in play")}
+                                className={cn(
+                                  "flex h-4 w-4 shrink-0 items-center justify-center rounded border cursor-pointer transition-colors",
+                                  active
+                                    ? "border-accent bg-accent text-accent-fg"
+                                    : "border-border-strong hover:border-accent"
+                                )}
                               >
-                                <X className="h-3.5 w-3.5" />
+                                {active && <Check className="h-2.5 w-2.5" strokeWidth={2.75} />}
                               </button>
+
+                              {/* Clicking cover/title inspects the expansion */}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setInspectedExpId((prev) => (prev === exp.id ? null : exp.id))
+                                }
+                                className="flex flex-1 min-w-0 items-center gap-2.5 text-left cursor-pointer"
+                              >
+                                <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-border-strong bg-bg-subtle group-hover:border-accent/80 transition-colors shadow-sm">
+                                  {exp.coverUrl ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                      src={exp.coverUrl}
+                                      alt={exp.titleEn}
+                                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
+                                    />
+                                  ) : (
+                                    <div className="flex h-full w-full items-center justify-center font-mono text-[10px] text-fg-subtle">
+                                      EXP
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="truncate font-medium text-fg group-hover:text-accent transition-colors">
+                                    {pick(exp.titleEn, exp.titleRu)}
+                                  </div>
+                                  <div className="flex items-center gap-2 font-mono text-[10px] text-fg-subtle tabular-nums">
+                                    <span>{formatPlayers(exp.minPlayers, exp.maxPlayers)}P</span>
+                                    {exp.yearPublished && <span>· {exp.yearPublished}</span>}
+                                    <span className={active ? "text-accent" : "text-fg-subtle"}>
+                                      · {active ? (lang === "ru" ? "в игре" : "included") : (lang === "ru" ? "выкл." : "off")}
+                                    </span>
+                                  </div>
+                                </div>
+                              </button>
+
+                              {isOwner && (
+                                <button
+                                  type="button"
+                                  title={lang === "ru" ? "Убрать из коллекции" : "Mark unowned"}
+                                  onClick={() => toggleExpansionOwned(exp.id, false)}
+                                  className="shrink-0 rounded p-1 text-fg-subtle hover:text-danger cursor-pointer"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Inspected Expansion Detail Panel */}
+                      {(() => {
+                        const inspected = ownedExpansions.find((e) => e.id === inspectedExpId);
+                        if (!inspected) return null;
+                        return (
+                          <div className="rounded-xl border border-accent/60 bg-bg p-4 space-y-3">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex items-start gap-3.5 min-w-0">
+                                {inspected.coverUrl && (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={inspected.coverUrl}
+                                    alt={inspected.titleEn}
+                                    className="h-20 w-20 shrink-0 rounded-lg object-cover border border-border-strong shadow-md"
+                                  />
+                                )}
+                                <div className="space-y-1.5 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <h4 className="text-sm font-semibold text-fg">
+                                      {pick(inspected.titleEn, inspected.titleRu)}
+                                    </h4>
+                                    {inspected.yearPublished && (
+                                      <span className="font-mono text-[11px] text-fg-subtle">
+                                        {inspected.yearPublished}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap gap-2 font-mono text-[11px] text-fg-muted tabular-nums">
+                                    <span>{formatPlayers(inspected.minPlayers, inspected.maxPlayers)}P</span>
+                                    <span>· {inspected.playTimeMin}m</span>
+                                    {inspected.weight > 0 && (
+                                      <span>· W {formatWeight(inspected.weight)}</span>
+                                    )}
+                                  </div>
+                                  {pick(inspected.descEn, inspected.descRu) && (
+                                    <p className="text-xs text-fg-muted leading-relaxed line-clamp-4">
+                                      {pick(inspected.descEn, inspected.descRu)}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setInspectedExpId(null)}
+                                className="rounded p-1 text-fg-subtle hover:text-fg cursor-pointer shrink-0"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
+
+                            {inspected.rulebooks.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
+                                <span className="font-mono text-[10px] uppercase text-fg-subtle mr-1">
+                                  {lang === "ru" ? "Правила:" : "Rules:"}
+                                </span>
+                                {inspected.rulebooks.map((rb) => (
+                                  <button
+                                    key={rb.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setRuleTab("expansion");
+                                      setSelectedRuleId(rb.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[11px] text-accent hover:border-accent cursor-pointer"
+                                  >
+                                    <BookOpen className="h-3 w-3" />
+                                    <span>{rb.title}</span>
+                                  </button>
+                                ))}
+                              </div>
                             )}
                           </div>
                         );
-                      })}
+                      })()}
                     </div>
                   )}
 
@@ -1047,9 +1135,14 @@ export function GameDetailDrawer({
                   ) : currentRule.urlOrPath ? (
                     (() => {
                       const url = currentRule.urlOrPath;
+                      const isExternalHtmlPage =
+                        /ultraboardgames\.com|google\.com\/search|boardgamegeek\.com\/boardgame|tesera\.ru\/game/i.test(
+                          url
+                        );
                       const isDirectPdf =
                         url.startsWith("/api/rulebooks/files/") ||
-                        /\.pdf(\?.*)?$/i.test(url);
+                        /\.pdf([?#].*)?$/i.test(url) ||
+                        (currentRule.type === "pdf" && !isExternalHtmlPage);
                       let hostLabel = "PDF";
                       try {
                         hostLabel = url.startsWith("/")

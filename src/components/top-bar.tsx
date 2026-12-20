@@ -114,8 +114,8 @@ export function TopBar({
         {/* Brand + Friend Library Switcher */}
         <div className="flex items-center gap-3 overflow-x-auto no-scrollbar">
           <Link
-            href="/"
-            className="flex items-center gap-2 text-sm font-semibold tracking-tight text-fg shrink-0"
+            href={currentUser ? `/u/${currentUser.username}` : "/"}
+            className="flex items-center gap-2 text-sm font-semibold tracking-tight text-fg shrink-0 hover:opacity-90 transition-opacity"
           >
             <span className="h-2.5 w-2.5 rounded-xs bg-accent" />
             <span className="font-mono tracking-widest uppercase text-xs font-semibold">
@@ -123,43 +123,50 @@ export function TopBar({
             </span>
           </Link>
 
-          {shelves.length > 0 && (
-            <div className="hidden sm:flex items-center gap-1 pl-2 border-l border-border">
-              {shelves.map((s) => {
-                const isActive = activeOwner?.username === s.username;
-                return (
-                  <Link
-                    key={s.id}
-                    href={`/u/${s.username}`}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition-colors",
-                      isActive
-                        ? "bg-surface-active text-fg font-medium border border-border-strong"
-                        : "text-fg-muted hover:text-fg hover:bg-surface"
-                    )}
-                  >
-                    {s.avatarUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={s.avatarUrl}
-                        alt={s.displayName}
-                        className="h-4 w-4 rounded-full object-cover"
-                      />
-                    ) : (
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: s.avatarColor }}
-                      />
-                    )}
-                    <span>@{s.username}</span>
-                    <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
-                      {s.gameCount}
-                    </span>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
+          {(() => {
+            const friendShelves = shelves.filter((s) => s.id !== currentUser?.id);
+            if (friendShelves.length === 0) return null;
+            return (
+              <div className="hidden sm:flex items-center gap-1.5 ml-2 pl-3 border-l border-border">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle mr-1">
+                  {lang === "ru" ? "Друзья" : "Friends"}
+                </span>
+                {friendShelves.map((s) => {
+                  const isActive = activeOwner?.username === s.username;
+                  return (
+                    <Link
+                      key={s.id}
+                      href={`/u/${s.username}`}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition-colors",
+                        isActive
+                          ? "bg-surface-active text-fg font-medium border border-border-strong"
+                          : "text-fg-muted hover:text-fg hover:bg-surface"
+                      )}
+                    >
+                      {s.avatarUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={s.avatarUrl}
+                          alt={s.displayName}
+                          className="h-4 w-4 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: s.avatarColor }}
+                        />
+                      )}
+                      <span>@{s.username}</span>
+                      <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
+                        {s.gameCount}
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Right Controls */}
@@ -254,21 +261,16 @@ export function TopBar({
                     className="fixed inset-0 z-40"
                     onClick={() => setMenuOpen(false)}
                   />
-                  <div className="absolute right-0 mt-2 z-50 w-68 rounded-xl border border-border-strong bg-surface p-2 shadow-2xl space-y-1">
-                    <div className="px-2.5 py-1.5 border-b border-border">
+                  <div className="absolute right-0 mt-2 z-50 w-64 rounded-xl border border-border-strong bg-surface p-2 shadow-2xl space-y-1">
+                    <Link
+                      href={`/u/${currentUser.username}`}
+                      onClick={() => setMenuOpen(false)}
+                      className="block rounded-lg px-2.5 py-1.5 border-b border-border hover:bg-surface-hover transition-colors"
+                    >
                       <p className="text-xs font-medium text-fg">{currentUser.displayName}</p>
                       <p className="font-mono text-[11px] text-fg-subtle">
                         @{currentUser.username}
                       </p>
-                    </div>
-
-                    <Link
-                      href={`/u/${currentUser.username}`}
-                      onClick={() => setMenuOpen(false)}
-                      className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg"
-                    >
-                      <Boxes className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      <span>{t("myShelf")}</span>
                     </Link>
 
                     <Link
@@ -277,37 +279,8 @@ export function TopBar({
                       className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg"
                     >
                       <Settings className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      <span>{lang === "ru" ? "Аккаунт и Passkey" : "Account & Passkeys"}</span>
+                      <span>{lang === "ru" ? "Аккаунт" : "Account"}</span>
                     </Link>
-
-                    <input
-                      ref={avatarInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/gif"
-                      onChange={handleAvatarUpload}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      disabled={avatarBusy}
-                      onClick={() => avatarInputRef.current?.click()}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer disabled:opacity-50"
-                    >
-                      <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      <span>
-                        {avatarBusy
-                          ? lang === "ru"
-                            ? "Загрузка…"
-                            : "Uploading…"
-                          : currentUser.avatarUrl
-                            ? lang === "ru"
-                              ? "Сменить аватар"
-                              : "Change avatar"
-                            : lang === "ru"
-                              ? "Добавить аватар"
-                              : "Upload avatar"}
-                      </span>
-                    </button>
 
                     <button
                       type="button"

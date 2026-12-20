@@ -1127,7 +1127,9 @@ export function GameDetailDrawer({
                 <div className="p-4">
                   {!currentRule ? (
                     <div className="py-8 text-center space-y-1">
-                      <p className="text-xs text-fg-muted">{t("noRulesYet")}</p>
+                      <p className="text-xs text-fg-muted">
+                        {game.rulesScannedAt ? t("noRulesYet") : t("rulesSearching")}
+                      </p>
                       <p className="text-[11px] text-fg-subtle">{t("switchLangHint")}</p>
                     </div>
                   ) : currentRule.type === "markdown" && currentRule.content ? (

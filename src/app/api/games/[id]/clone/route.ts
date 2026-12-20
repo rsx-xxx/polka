@@ -3,6 +3,7 @@ import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { games, rulebooks } from "@/db/schema";
+import { scanGameRules } from "@/lib/rules-scan";
 import { getCurrentUser } from "@/lib/auth";
 import { slugify } from "@/lib/utils";
 
@@ -130,6 +131,9 @@ export async function POST(
       )
       .run();
   }
+
+  // Fill in any rules the source did not have (fire-and-forget; duplicates are skipped)
+  scanGameRules(created.id).catch((err) => console.error("[clone] rules scan failed", err));
 
   return NextResponse.json({ game: created }, { status: 201 });
 }

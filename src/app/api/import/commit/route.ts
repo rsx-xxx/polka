@@ -155,6 +155,7 @@ export async function POST(req: Request) {
       mechanics: bundle.mechanics,
       isExpansion: Boolean(bundle.isExpansion && parentGameId),
       isOwned: body.wishlist ? false : true,
+      rulesScannedAt: new Date(),
       parentGameId,
       scoreTemplateKey: detectScoreTemplate(bundle.titleEn, bundle.bggId),
     })

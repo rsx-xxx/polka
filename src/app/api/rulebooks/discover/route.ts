@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { games, rulebooks } from "@/db/schema";
+import { games } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
-import { discoverRulebooksMultiSource } from "@/lib/importers/rulebooks";
+import { scanGameRules } from "@/lib/rules-scan";
 
 const discoverSchema = z.object({
   gameId: z.number().int().positive(),
@@ -42,50 +42,9 @@ export async function POST(req: Request) {
   }
 
   let addedCount = 0;
-
-  await Promise.all(
-    targets.map(async (target) => {
-      const existingUrls = new Set(
-        db
-          .select({ urlOrPath: rulebooks.urlOrPath })
-          .from(rulebooks)
-          .where(eq(rulebooks.gameId, target.id))
-          .all()
-          .map((r) => r.urlOrPath)
-          .filter(Boolean)
-      );
-
-      const discovered = await discoverRulebooksMultiSource({
-        titleEn: target.titleEn,
-        titleRu: target.titleRu,
-        bggId: target.bggId,
-        teseraAlias: target.teseraAlias,
-        isExpansion: target.isExpansion,
-      });
-
-      const toInsert = discovered.filter(
-        (r) => r.urlOrPath && !existingUrls.has(r.urlOrPath)
-      );
-      if (toInsert.length > 0) {
-        db.insert(rulebooks)
-          .values(
-            toInsert.map((rb) => ({
-              gameId: target.id,
-              language: rb.language,
-              category: target.isExpansion ? "expansion" : rb.category,
-              title: target.isExpansion
-                ? `[${target.titleRu || target.titleEn}] ${rb.title}`
-                : rb.title,
-              urlOrPath: rb.urlOrPath,
-              type: rb.type,
-              content: rb.content,
-            }))
-          )
-          .run();
-        addedCount += toInsert.length;
-      }
-    })
-  );
+  for (const target of targets) {
+    addedCount += await scanGameRules(target.id);
+  }
 
   return NextResponse.json({ discovered: addedCount });
 }

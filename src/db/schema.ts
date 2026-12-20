@@ -113,6 +113,7 @@ export const games = sqliteTable(
     scoreTemplateKey: text("score_template_key"),
     hostNotesEn: text("host_notes_en"),
     hostNotesRu: text("host_notes_ru"),
+    rulesScannedAt: integer("rules_scanned_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),

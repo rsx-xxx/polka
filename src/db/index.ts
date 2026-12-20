@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS games (
   score_template_key TEXT,
   host_notes_en TEXT,
   host_notes_ru TEXT,
+  rules_scanned_at INTEGER,
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
 );
 
@@ -208,6 +209,9 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   const gameCols = (sqlite.prepare("PRAGMA table_info(games)").all() as Array<{ name: string }>).map(
     (c) => c.name
   );
+  if (!gameCols.includes("rules_scanned_at")) {
+    sqlite.exec("ALTER TABLE games ADD COLUMN rules_scanned_at INTEGER;");
+  }
   if (!gameCols.includes("tags")) {
     sqlite.exec("ALTER TABLE games ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';");
   }

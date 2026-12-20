@@ -10,16 +10,30 @@ import {
   events,
   eventRsvps,
   eventVotes,
+  gameLikes,
   type Game,
   type Rulebook,
 } from "@/db/schema";
-import { toPublicUser, type PublicUser } from "@/lib/auth";
+import { toPublicUser } from "@/lib/auth";
 import { seedDatabase } from "@/db/seed";
+
+export interface FriendGameStatus {
+  userId: number;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  avatarColor: string;
+  status: "owns" | "wishlist";
+}
 
 export interface ShelfGameDTO extends Game {
   expansions: Array<Game & { rulebooks: Rulebook[] }>;
   rulebooks: Rulebook[];
   playsCount: number;
+  likesCount: number;
+  likedByMe: boolean;
+  friendsStatus: FriendGameStatus[];
+  myStatus: "owns" | "wishlist" | null;
 }
 
 let autoSeeded = false;
@@ -53,7 +67,10 @@ export async function getAllPublicShelves() {
   });
 }
 
-export async function getShelfDataByUsername(username?: string) {
+export async function getShelfDataByUsername(
+  username?: string,
+  viewerUserId?: number | null
+) {
   await ensureInitialized();
   const targetUsername = (
     username ||
@@ -112,6 +129,80 @@ export async function getShelfDataByUsername(username?: string) {
     }
   }
 
+  const allLikes =
+    gameIds.length > 0
+      ? db.select().from(gameLikes).where(inArray(gameLikes.gameId, gameIds)).all()
+      : [];
+  const likesByGame = new Map<number, number[]>();
+  for (const lk of allLikes) {
+    const arr = likesByGame.get(lk.gameId) || [];
+    arr.push(lk.userId);
+    likesByGame.set(lk.gameId, arr);
+  }
+
+  // Cross-user ownership & wishlist index (matched by bggId, teseraAlias, or normalized title)
+  const normKey = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, " ").trim();
+  const allUsersMap = new Map(
+    db
+      .select()
+      .from(users)
+      .all()
+      .map((u) => [u.id, u])
+  );
+  const otherBaseGames = db
+    .select({
+      ownerId: games.ownerId,
+      bggId: games.bggId,
+      teseraAlias: games.teseraAlias,
+      titleEn: games.titleEn,
+      isOwned: games.isOwned,
+    })
+    .from(games)
+    .where(eq(games.isExpansion, false))
+    .all()
+    .filter((g) => g.ownerId !== owner.id);
+
+  const computeSocial = (g: Game) => {
+    const gTitle = normKey(g.titleEn);
+    const friends: FriendGameStatus[] = [];
+    const seenUser = new Set<number>();
+    let myStatus: "owns" | "wishlist" | null = null;
+
+    for (const og of otherBaseGames) {
+      const matched =
+        (g.bggId && og.bggId === g.bggId) ||
+        (g.teseraAlias && og.teseraAlias === g.teseraAlias) ||
+        (gTitle && normKey(og.titleEn) === gTitle);
+      if (!matched) continue;
+
+      const status: "owns" | "wishlist" = og.isOwned ? "owns" : "wishlist";
+      if (viewerUserId && og.ownerId === viewerUserId) {
+        myStatus = status;
+      }
+      if (seenUser.has(og.ownerId)) continue;
+      seenUser.add(og.ownerId);
+      const u = allUsersMap.get(og.ownerId);
+      if (!u) continue;
+      friends.push({
+        userId: u.id,
+        username: u.username,
+        displayName: u.displayName,
+        avatarUrl: u.avatarUrl ?? null,
+        avatarColor: u.avatarColor,
+        status,
+      });
+    }
+
+    const likers = likesByGame.get(g.id) || [];
+    return {
+      likesCount: likers.length,
+      likedByMe: Boolean(viewerUserId && likers.includes(viewerUserId)),
+      friendsStatus: friends,
+      myStatus,
+    };
+  };
+
   const shelfGames: ShelfGameDTO[] = ownerGames
     .filter((g) => !g.isExpansion && g.isOwned)
     .map((g) => ({
@@ -119,6 +210,7 @@ export async function getShelfDataByUsername(username?: string) {
       expansions: expansionsByParent.get(g.id) || [],
       rulebooks: rulebooksByGame.get(g.id) || [],
       playsCount: playCounts.get(g.id) || 0,
+      ...computeSocial(g),
     }));
 
   const wishlistGames: ShelfGameDTO[] = ownerGames
@@ -128,6 +220,7 @@ export async function getShelfDataByUsername(username?: string) {
       expansions: expansionsByParent.get(g.id) || [],
       rulebooks: rulebooksByGame.get(g.id) || [],
       playsCount: playCounts.get(g.id) || 0,
+      ...computeSocial(g),
     }));
 
   // Enrich plays + results + player leaderboard

@@ -74,6 +74,8 @@ export async function POST(req: Request) {
         username: body.username,
         displayName: body.displayName,
         passwordHash,
+        bioEn: "сыс",
+        bioRu: null,
         avatarColor,
         isAdmin: isFirstUser,
       })

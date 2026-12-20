@@ -111,24 +111,19 @@ export default function JoinInvitePage({
                 >
                   {lang === "ru" ? "Логин" : "Username"}
                 </label>
-                <div className="flex items-center rounded-md border border-border bg-bg px-3 py-2 focus-within:border-border-strong transition-colors">
-                  <span className="shrink-0 whitespace-nowrap select-none font-mono text-xs text-fg-subtle mr-1">
-                    /u/
-                  </span>
-                  <input
-                    id="join-username"
-                    name="username"
-                    autoComplete="username"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    required
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
-                    placeholder="dima"
-                    className="min-w-0 flex-1 bg-transparent font-mono text-sm text-fg placeholder:text-fg-subtle outline-none"
-                  />
-                </div>
+                <input
+                  id="join-username"
+                  name="username"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
+                  placeholder="dima"
+                  className="w-full rounded-md border border-border bg-bg px-3 py-2 font-mono text-sm text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong transition-colors"
+                />
               </div>
 
               <div className="space-y-1.5">

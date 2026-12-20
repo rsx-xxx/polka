@@ -171,6 +171,15 @@ CREATE TABLE IF NOT EXISTS event_votes (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS event_votes_unique_idx ON event_votes(event_id, game_id, guest_token);
+
+CREATE TABLE IF NOT EXISTS game_likes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS game_likes_game_user_idx ON game_likes(game_id, user_id);
 `;
 
 declare global {

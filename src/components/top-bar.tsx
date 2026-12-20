@@ -258,7 +258,7 @@ export function TopBar({
                     <div className="px-2.5 py-1.5 border-b border-border">
                       <p className="text-xs font-medium text-fg">{currentUser.displayName}</p>
                       <p className="font-mono text-[11px] text-fg-subtle">
-                        /u/{currentUser.username}
+                        @{currentUser.username}
                       </p>
                     </div>
 
@@ -306,20 +306,6 @@ export function TopBar({
                             : lang === "ru"
                               ? "Добавить аватар"
                               : "Upload avatar"}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleRegisterPasskey}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Fingerprint className="h-3.5 w-3.5 text-accent" strokeWidth={1.5} />
-                        <span>
-                          {passkeyStatus ||
-                            (lang === "ru" ? "Привязать Passkey (FaceID)" : "Add Passkey (FaceID)")}
-                        </span>
                       </span>
                     </button>
 

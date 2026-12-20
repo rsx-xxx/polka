@@ -13,7 +13,7 @@ export const users = sqliteTable("users", {
   username: text("username").notNull().unique(),
   displayName: text("display_name").notNull(),
   passwordHash: text("password_hash"),
-  bioEn: text("bio_en"),
+  bioEn: text("bio_en").default("сыс"),
   bioRu: text("bio_ru"),
   avatarColor: text("avatar_color").notNull().default("#E5A94C"),
   avatarUrl: text("avatar_url"),
@@ -135,6 +135,23 @@ export const rulebooks = sqliteTable("rulebooks", {
     .notNull()
     .default(sql`(unixepoch() * 1000)`),
 });
+
+export const gameLikes = sqliteTable(
+  "game_likes",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    gameId: integer("game_id")
+      .notNull()
+      .references(() => games.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [uniqueIndex("game_likes_game_user_idx").on(table.gameId, table.userId)]
+);
 
 export const players = sqliteTable("players", {
   id: integer("id").primaryKey({ autoIncrement: true }),

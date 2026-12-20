@@ -31,8 +31,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
   // Profile / Username state
   const [username, setUsername] = useState(user.username);
   const [displayName, setDisplayName] = useState(user.displayName);
-  const [bioEn, setBioEn] = useState(user.bioEn || "");
-  const [bioRu, setBioRu] = useState(user.bioRu || "");
+  const [bio, setBio] = useState(user.bioEn || user.bioRu || "сыс");
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -78,8 +77,8 @@ export function AccountSettings({ user }: { user: PublicUser }) {
         body: JSON.stringify({
           username,
           displayName,
-          bioEn: bioEn.trim() || null,
-          bioRu: bioRu.trim() || null,
+          bioEn: bio.trim() || "сыс",
+          bioRu: null,
         }),
       });
       const data = await res.json();
@@ -296,21 +295,16 @@ export function AccountSettings({ user }: { user: PublicUser }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-fg-muted">
-                {lang === "ru" ? "Логин (@username)" : "Username"}
+                {lang === "ru" ? "Логин" : "Username"}
               </label>
-              <div className="flex items-center rounded-md border border-border bg-bg px-3 py-2 focus-within:border-border-strong">
-                <span className="shrink-0 whitespace-nowrap select-none font-mono text-xs text-fg-subtle mr-1">
-                  /u/
-                </span>
-                <input
-                  required
-                  value={username}
-                  onChange={(e) =>
-                    setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))
-                  }
-                  className="min-w-0 flex-1 bg-transparent font-mono text-sm text-fg outline-none"
-                />
-              </div>
+              <input
+                required
+                value={username}
+                onChange={(e) =>
+                  setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))
+                }
+                className="w-full rounded-md border border-border bg-bg px-3 py-2 font-mono text-sm text-fg outline-none focus:border-border-strong"
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -326,25 +320,16 @@ export function AccountSettings({ user }: { user: PublicUser }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-fg-muted">Bio (EN)</label>
-              <input
-                value={bioEn}
-                onChange={(e) => setBioEn(e.target.value)}
-                placeholder="Board game shelf..."
-                className="w-full rounded-md border border-border bg-bg px-3 py-2 text-xs text-fg outline-none focus:border-border-strong"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-fg-muted">Описание (RU)</label>
-              <input
-                value={bioRu}
-                onChange={(e) => setBioRu(e.target.value)}
-                placeholder="Личная полка настолок..."
-                className="w-full rounded-md border border-border bg-bg px-3 py-2 text-xs text-fg outline-none focus:border-border-strong"
-              />
-            </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-fg-muted">
+              {lang === "ru" ? "Био" : "Bio"}
+            </label>
+            <input
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="сыс"
+              className="w-full rounded-md border border-border bg-bg px-3 py-2 text-xs text-fg outline-none focus:border-border-strong"
+            />
           </div>
 
           <div className="flex items-center justify-between gap-3">

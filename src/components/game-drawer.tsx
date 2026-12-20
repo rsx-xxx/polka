@@ -676,10 +676,10 @@ export function GameDetailDrawer({
                           <div
                             key={exp.id}
                             className={cn(
-                              "flex items-center gap-3 rounded-xl border p-2.5 text-xs transition-colors",
+                              "group relative flex items-center gap-3 rounded-xl border p-2.5 text-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-8px_rgba(217,155,56,0.35)]",
                               active
-                                ? "border-accent/70 bg-accent-muted/70 text-fg"
-                                : "border-border bg-surface text-fg-muted hover:border-border-strong"
+                                ? "border-accent/70 bg-accent-muted/70 text-fg hover:border-accent hover:bg-accent-muted"
+                                : "border-border bg-surface text-fg-muted hover:border-accent/60 hover:bg-surface-hover"
                             )}
                           >
                             <button
@@ -687,13 +687,13 @@ export function GameDetailDrawer({
                               onClick={() => toggleExpansionInSession(exp.id)}
                               className="flex flex-1 min-w-0 items-center gap-3 text-left cursor-pointer"
                             >
-                              <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-border-strong bg-bg-subtle">
+                              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-border-strong bg-bg-subtle group-hover:border-accent/80 transition-colors shadow-sm">
                                 {exp.coverUrl ? (
                                   // eslint-disable-next-line @next/next/no-img-element
                                   <img
                                     src={exp.coverUrl}
                                     alt={exp.titleEn}
-                                    className="h-full w-full object-cover"
+                                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
                                   />
                                 ) : (
                                   <div className="flex h-full w-full items-center justify-center font-mono text-[10px] text-fg-subtle">

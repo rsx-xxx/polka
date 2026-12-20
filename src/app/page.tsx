@@ -7,10 +7,10 @@ import { ShelfExplorer } from "@/components/shelf-explorer";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [currentUser, shelves, shelfData] = await Promise.all([
-    getCurrentUser(),
+  const currentUser = await getCurrentUser();
+  const [shelves, shelfData] = await Promise.all([
     getAllPublicShelves(),
-    getShelfDataByUsername(),
+    getShelfDataByUsername(undefined, currentUser?.id ?? null),
   ]);
 
   if (!shelfData) notFound();

@@ -20,6 +20,7 @@ import {
   Pencil,
   Trash2,
   Clock,
+  Heart,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -110,6 +111,62 @@ export function ShelfExplorer({
   const [copiedShelf, setCopiedShelf] = useState(false);
   const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
   const [pickingPlayGame, setPickingPlayGame] = useState(false);
+  const [cloningKey, setCloningKey] = useState<string | null>(null);
+  const [clonedStatus, setClonedStatus] = useState<Record<number, "owns" | "wishlist">>({});
+  const [likeOverrides, setLikeOverrides] = useState<
+    Record<number, { liked: boolean; count: number }>
+  >({});
+
+  const handleToggleLike = async (e: React.MouseEvent, game: ShelfGameDTO) => {
+    e.stopPropagation();
+    if (!currentUser) return;
+    const prev = likeOverrides[game.id] ?? {
+      liked: game.likedByMe,
+      count: game.likesCount,
+    };
+    setLikeOverrides((m) => ({
+      ...m,
+      [game.id]: {
+        liked: !prev.liked,
+        count: Math.max(0, prev.count + (prev.liked ? -1 : 1)),
+      },
+    }));
+    const res = await fetch(`/api/games/${game.id}/like`, { method: "POST" });
+    if (res.ok) {
+      const data = await res.json();
+      setLikeOverrides((m) => ({
+        ...m,
+        [game.id]: { liked: data.liked, count: data.likesCount },
+      }));
+    }
+  };
+
+  const handleCloneGame = async (
+    e: React.MouseEvent,
+    gameId: number,
+    asWishlist: boolean
+  ) => {
+    e.stopPropagation();
+    if (!currentUser) return;
+    const key = `${gameId}-${asWishlist ? "w" : "s"}`;
+    setCloningKey(key);
+    try {
+      const res = await fetch(`/api/games/${gameId}/clone`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wishlist: asWishlist }),
+      });
+      if (res.ok) {
+        setClonedStatus((m) => ({
+          ...m,
+          [gameId]: asWishlist ? "wishlist" : "owns",
+        }));
+        router.refresh();
+      }
+    } finally {
+      setCloningKey(null);
+    }
+  };
 
   const handleDeletePlay = async (playId: number) => {
     const res = await fetch(`/api/plays/${playId}`, { method: "DELETE" });
@@ -612,11 +669,9 @@ export function ShelfExplorer({
                 </button>
               </div>
 
-              {pick(owner.bioEn, owner.bioRu) && (
-                <p className="text-sm text-fg-muted max-w-2xl leading-relaxed">
-                  {pick(owner.bioEn, owner.bioRu)}
-                </p>
-              )}
+              <p className="text-sm text-fg-muted max-w-2xl leading-relaxed">
+                {owner.bioEn || owner.bioRu || "сыс"}
+              </p>
 
               {/* Crisp Tabular Shelf Metrics Strip */}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 font-mono text-xs text-fg-subtle tabular-nums">
@@ -1160,13 +1215,128 @@ export function ShelfExplorer({
                           )}
                         </div>
 
+                        {/* Friends who own or wishlisted this game */}
+                        {game.friendsStatus && game.friendsStatus.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {game.friendsStatus.slice(0, 2).map((fr) => (
+                              <Link
+                                key={fr.userId}
+                                href={`/u/${fr.username}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
+                              >
+                                {fr.avatarUrl ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={fr.avatarUrl}
+                                    alt={fr.displayName}
+                                    className="h-3.5 w-3.5 rounded-full object-cover"
+                                  />
+                                ) : (
+                                  <span
+                                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: fr.avatarColor }}
+                                  />
+                                )}
+                                <span className="truncate max-w-[140px]">
+                                  {fr.status === "owns"
+                                    ? lang === "ru"
+                                      ? `у @${fr.username}`
+                                      : `@${fr.username} owns`
+                                    : lang === "ru"
+                                      ? `в вишлисте @${fr.username}`
+                                      : `in @${fr.username}'s wishlist`}
+                                </span>
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+
                         <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5 font-mono text-[11px] text-fg-muted tabular-nums">
-                          <span>{formatPlayers(minWithExps, maxWithExps)}P</span>
-                          <span className="text-fg-subtle">·</span>
-                          <span>{game.playTimeMin}m</span>
-                          <span className="text-fg-subtle">·</span>
-                          <span>{formatWeight(game.weight)}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span>{formatPlayers(minWithExps, maxWithExps)}P</span>
+                            <span className="text-fg-subtle">·</span>
+                            <span>{game.playTimeMin}m</span>
+                            <span className="text-fg-subtle">·</span>
+                            <span>{formatWeight(game.weight)}</span>
+                          </div>
+                          {(() => {
+                            const lk = likeOverrides[game.id] ?? {
+                              liked: game.likedByMe,
+                              count: game.likesCount,
+                            };
+                            return (
+                              <button
+                                type="button"
+                                disabled={!currentUser}
+                                onClick={(e) => handleToggleLike(e, game)}
+                                title={
+                                  currentUser
+                                    ? lang === "ru"
+                                      ? "Нравится"
+                                      : "Like"
+                                    : lang === "ru"
+                                      ? "Войдите, чтобы оценить"
+                                      : "Sign in to like"
+                                }
+                                className={cn(
+                                  "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors",
+                                  lk.liked
+                                    ? "text-rose-400"
+                                    : "text-fg-subtle hover:text-rose-400",
+                                  currentUser ? "cursor-pointer" : "cursor-default"
+                                )}
+                              >
+                                <Heart
+                                  className={cn("h-3.5 w-3.5", lk.liked && "fill-current")}
+                                  strokeWidth={1.75}
+                                />
+                                {lk.count > 0 && <span>{lk.count}</span>}
+                              </button>
+                            );
+                          })()}
                         </div>
+
+                        {/* Add from friend's shelf to your own shelf or wishlist */}
+                        {currentUser && !isOwner && (() => {
+                          const status = clonedStatus[game.id] ?? game.myStatus;
+                          if (status === "owns") {
+                            return (
+                              <div className="flex items-center gap-1 text-[11px] text-success font-medium">
+                                <Check className="h-3 w-3" />
+                                <span>{lang === "ru" ? "На вашей полке" : "On your shelf"}</span>
+                              </div>
+                            );
+                          }
+                          return (
+                            <div className="flex items-center gap-1.5 pt-0.5">
+                              <button
+                                type="button"
+                                disabled={cloningKey === `${game.id}-s`}
+                                onClick={(e) => handleCloneGame(e, game.id, false)}
+                                className="flex-1 inline-flex items-center justify-center gap-1 rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+                              >
+                                <Plus className="h-3 w-3" />
+                                <span>{lang === "ru" ? "На полку" : "My Shelf"}</span>
+                              </button>
+                              {status === "wishlist" ? (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[10px] text-fg-muted">
+                                  <Check className="h-2.5 w-2.5 text-accent" />
+                                  {lang === "ru" ? "В вишлисте" : "Wishlisted"}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={cloningKey === `${game.id}-w`}
+                                  onClick={(e) => handleCloneGame(e, game.id, true)}
+                                  className="inline-flex items-center justify-center gap-1 rounded-md border border-border-strong bg-bg px-2 py-1 text-[11px] text-fg-muted hover:border-accent hover:text-accent cursor-pointer disabled:opacity-50"
+                                >
+                                  <span>{lang === "ru" ? "Хочу" : "Wishlist"}</span>
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </article>
                   );
@@ -1265,12 +1435,75 @@ export function ShelfExplorer({
                       >
                         {pick(game.titleEn, game.titleRu)}
                       </button>
-                      <div className="font-mono text-[11px] text-fg-subtle tabular-nums">
-                        {formatPlayers(game.minPlayers, game.maxPlayers)}P · {game.playTimeMin}m · {formatWeight(game.weight)}
+                      <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-fg-subtle tabular-nums">
+                        <span>
+                          {formatPlayers(game.minPlayers, game.maxPlayers)}P · {game.playTimeMin}m · {formatWeight(game.weight)}
+                        </span>
+                        {(() => {
+                          const lk = likeOverrides[game.id] ?? {
+                            liked: game.likedByMe,
+                            count: game.likesCount,
+                          };
+                          return (
+                            <button
+                              type="button"
+                              disabled={!currentUser}
+                              onClick={(e) => handleToggleLike(e, game)}
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors",
+                                lk.liked
+                                  ? "text-rose-400"
+                                  : "text-fg-subtle hover:text-rose-400",
+                                currentUser ? "cursor-pointer" : "cursor-default"
+                              )}
+                            >
+                              <Heart
+                                className={cn("h-3.5 w-3.5", lk.liked && "fill-current")}
+                                strokeWidth={1.75}
+                              />
+                              {lk.count > 0 && <span>{lk.count}</span>}
+                            </button>
+                          );
+                        })()}
                       </div>
+
+                      {game.friendsStatus && game.friendsStatus.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {game.friendsStatus.slice(0, 2).map((fr) => (
+                            <Link
+                              key={fr.userId}
+                              href={`/u/${fr.username}`}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
+                            >
+                              {fr.avatarUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={fr.avatarUrl}
+                                  alt={fr.displayName}
+                                  className="h-3.5 w-3.5 rounded-full object-cover"
+                                />
+                              ) : (
+                                <span
+                                  className="h-2.5 w-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: fr.avatarColor }}
+                                />
+                              )}
+                              <span className="truncate max-w-[140px]">
+                                {fr.status === "owns"
+                                  ? lang === "ru"
+                                    ? `у @${fr.username}`
+                                    : `@${fr.username} owns`
+                                  : lang === "ru"
+                                    ? `в вишлисте @${fr.username}`
+                                    : `in @${fr.username}'s wishlist`}
+                              </span>
+                            </Link>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
-                    {isOwner && (
+                    {isOwner ? (
                       <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5">
                         <button
                           type="button"
@@ -1287,7 +1520,45 @@ export function ShelfExplorer({
                           {lang === "ru" ? "Убрать" : "Remove"}
                         </button>
                       </div>
-                    )}
+                    ) : currentUser ? (() => {
+                      const status = clonedStatus[game.id] ?? game.myStatus;
+                      if (status === "owns") {
+                        return (
+                          <div className="flex items-center gap-1 border-t border-border pt-2.5 text-[11px] text-success font-medium">
+                            <Check className="h-3 w-3" />
+                            <span>{lang === "ru" ? "На вашей полке" : "On your shelf"}</span>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="flex items-center gap-1.5 border-t border-border pt-2.5">
+                          <button
+                            type="button"
+                            disabled={cloningKey === `${game.id}-s`}
+                            onClick={(e) => handleCloneGame(e, game.id, false)}
+                            className="flex-1 inline-flex items-center justify-center gap-1 rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>{lang === "ru" ? "На полку" : "My Shelf"}</span>
+                          </button>
+                          {status === "wishlist" ? (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[10px] text-fg-muted">
+                              <Check className="h-2.5 w-2.5 text-accent" />
+                              {lang === "ru" ? "В вишлисте" : "Wishlisted"}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={cloningKey === `${game.id}-w`}
+                              onClick={(e) => handleCloneGame(e, game.id, true)}
+                              className="inline-flex items-center justify-center gap-1 rounded-md border border-border-strong bg-bg px-2 py-1 text-[11px] text-fg-muted hover:border-accent hover:text-accent cursor-pointer disabled:opacity-50"
+                            >
+                              <span>{lang === "ru" ? "Хочу" : "Wishlist"}</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })() : null}
                   </div>
                 </article>
               ))}

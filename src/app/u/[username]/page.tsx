@@ -12,10 +12,10 @@ export default async function UserShelfPage({
   params: Promise<{ username: string }>;
 }) {
   const { username } = await params;
-  const [currentUser, shelves, shelfData] = await Promise.all([
-    getCurrentUser(),
+  const currentUser = await getCurrentUser();
+  const [shelves, shelfData] = await Promise.all([
     getAllPublicShelves(),
-    getShelfDataByUsername(username),
+    getShelfDataByUsername(username, currentUser?.id ?? null),
   ]);
 
   if (!shelfData) notFound();

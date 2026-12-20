@@ -32,12 +32,14 @@ import { MarkdownView } from "./markdown-view";
 export function GameDetailDrawer({
   game,
   allBaseGames = [],
+  onSelectGame,
   ownerUsername,
   isOwner,
   onClose,
 }: {
   game: ShelfGameDTO | null;
   allBaseGames?: ShelfGameDTO[];
+  onSelectGame?: (slug: string) => void;
   ownerUsername: string;
   isOwner: boolean;
   onClose: () => void;
@@ -115,11 +117,34 @@ export function GameDetailDrawer({
   const [playCountLocal, setPlayCountLocal] = useState<number>(game?.playsCount ?? 0);
   const [editingPlays, setEditingPlays] = useState(false);
   const [playsDraft, setPlaysDraft] = useState("");
+  const [showSimilar, setShowSimilar] = useState(false);
 
   useEffect(() => {
     setPlayCountLocal(game?.playsCount ?? 0);
     setEditingPlays(false);
+    setShowSimilar(false);
   }, [game?.id, game?.playsCount]);
+
+  const similarGames = useMemo(() => {
+    if (!game || allBaseGames.length <= 1) return [];
+    const mechSet = new Set(game.mechanics);
+    return allBaseGames
+      .filter((other) => other.id !== game.id)
+      .map((other) => {
+        const sharedMechs = other.mechanics.filter((m) => mechSet.has(m));
+        const weightDiff =
+          game.weight > 0 && other.weight > 0 ? Math.abs(game.weight - other.weight) : 1.5;
+        const timeDiff = Math.abs(game.playTimeMin - other.playTimeMin) / 60;
+        const overlapPlayers =
+          Math.min(game.maxPlayers, other.maxPlayers) >= Math.max(game.minPlayers, other.minPlayers)
+            ? 1
+            : 0;
+        const score = sharedMechs.length * 3 + Math.max(0, 2 - weightDiff) + Math.max(0, 1.5 - timeDiff) + overlapPlayers;
+        return { game: other, sharedMechs, score };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4);
+  }, [game, allBaseGames]);
 
   const handleUpdatePlayCount = async (nextCount: number) => {
     if (!game || !isOwner) return;
@@ -567,7 +592,29 @@ export function GameDetailDrawer({
                         </a>
                       )}
 
-                      {isOwner && allBaseGames.length > 1 && (
+                      {allBaseGames.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowSimilar((v) => !v)}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors",
+                            showSimilar
+                              ? "border-accent bg-accent-muted text-accent"
+                              : "border-border bg-bg text-fg-muted hover:border-border-strong hover:text-fg"
+                          )}
+                        >
+                          <Sparkles className="h-3 w-3 text-accent" strokeWidth={1.75} />
+                          <span>{lang === "ru" ? "Похожие игры" : "Find similar"}</span>
+                        </button>
+                      )}
+
+                      {isOwner &&
+                        allBaseGames.length > 1 &&
+                        game.expansions.length === 0 &&
+                        (game.isExpansion ||
+                          /:|–|-|expansion|дополнен|promo|pack/i.test(
+                            `${game.titleEn} ${game.titleRu || ""}`
+                          )) && (
                         <div className="flex items-center gap-1.5">
                           <select
                             value={nestingParentId}
@@ -597,38 +644,91 @@ export function GameDetailDrawer({
                         </div>
                       )}
 
-                      <div className="ml-auto flex items-center gap-1.5">
-                        {confirmDelete ? (
-                          <>
-                            <span className="text-[11px] text-danger">
-                              {lang === "ru" ? "Удалить с полки?" : "Remove game?"}
-                            </span>
+                      {isOwner && (
+                        <div className="ml-auto flex items-center gap-1.5">
+                          {confirmDelete ? (
+                            <>
+                              <span className="text-[11px] text-danger">
+                                {lang === "ru" ? "Удалить с полки?" : "Remove game?"}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={deletingGame}
+                                onClick={handleDeleteGame}
+                                className="rounded-md bg-danger px-2 py-1 text-[11px] font-medium text-white hover:opacity-90 cursor-pointer disabled:opacity-50"
+                              >
+                                {lang === "ru" ? "Да, удалить" : "Remove"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDelete(false)}
+                                className="rounded-md border border-border px-2 py-1 text-[11px] text-fg-muted hover:text-fg cursor-pointer"
+                              >
+                                {lang === "ru" ? "Отмена" : "Cancel"}
+                              </button>
+                            </>
+                          ) : (
                             <button
                               type="button"
-                              disabled={deletingGame}
-                              onClick={handleDeleteGame}
-                              className="rounded-md bg-danger px-2 py-1 text-[11px] font-medium text-white hover:opacity-90 cursor-pointer disabled:opacity-50"
+                              onClick={() => setConfirmDelete(true)}
+                              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] text-fg-subtle hover:border-danger/60 hover:text-danger transition-colors cursor-pointer"
                             >
-                              {lang === "ru" ? "Да, удалить" : "Remove"}
+                              <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                              <span>{lang === "ru" ? "Удалить" : "Remove"}</span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDelete(false)}
-                              className="rounded-md border border-border px-2 py-1 text-[11px] text-fg-muted hover:text-fg cursor-pointer"
-                            >
-                              {lang === "ru" ? "Отмена" : "Cancel"}
-                            </button>
-                          </>
-                        ) : (
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {showSimilar && similarGames.length > 0 && (
+                    <div className="rounded-lg border border-border bg-bg p-3 space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-medium text-fg-muted">
+                        <span>
+                          {lang === "ru" ? "Похожие игры на этой полке" : "Similar games on this shelf"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowSimilar(false)}
+                          className="text-fg-subtle hover:text-fg cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {similarGames.map(({ game: sim, sharedMechs }) => (
                           <button
+                            key={sim.id}
                             type="button"
-                            onClick={() => setConfirmDelete(true)}
-                            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] text-fg-subtle hover:border-danger/60 hover:text-danger transition-colors cursor-pointer"
+                            onClick={() => {
+                              setShowSimilar(false);
+                              onSelectGame?.(sim.slug);
+                            }}
+                            className="flex items-center gap-2.5 rounded-md border border-border bg-surface p-2 text-left hover:border-accent transition-colors cursor-pointer"
                           >
-                            <Trash2 className="h-3 w-3" strokeWidth={1.75} />
-                            <span>{lang === "ru" ? "Удалить" : "Remove"}</span>
+                            {sim.coverUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={sim.coverUrl}
+                                alt=""
+                                className="h-10 w-10 rounded object-cover shrink-0 border border-border"
+                              />
+                            ) : (
+                              <div className="h-10 w-10 rounded bg-bg shrink-0 border border-border" />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-medium text-fg">
+                                {pick(sim.titleEn, sim.titleRu)}
+                              </p>
+                              <p className="truncate font-mono text-[10px] text-fg-subtle">
+                                {sharedMechs.length > 0
+                                  ? sharedMechs.slice(0, 2).join(" · ")
+                                  : `${sim.playTimeMin}m · ${formatWeight(sim.weight)}`}
+                              </p>
+                            </div>
                           </button>
-                        )}
+                        ))}
                       </div>
                     </div>
                   )}

@@ -119,7 +119,9 @@ export function ShelfExplorer({
   const [playerCount, setPlayerCount] = useState<number | null>(null);
   const [maxTime, setMaxTime] = useState<number | null>(null);
   const [weightBand, setWeightBand] = useState<"all" | "light" | "medium" | "heavy">("all");
-  const [mechanic, setMechanic] = useState<string>("");
+  const [includedMechanics, setIncludedMechanics] = useState<string[]>([]);
+  const [excludedMechanics, setExcludedMechanics] = useState<string[]>([]);
+  const [showMechanicsPicker, setShowMechanicsPicker] = useState(false);
   const [onlyRuRules, setOnlyRuRules] = useState(false);
   const [onlyWithExpansions, setOnlyWithExpansions] = useState(false);
   const [sortBy, setSortBy] = useState<
@@ -408,7 +410,18 @@ export function ShelfExplorer({
       if (weightBand === "medium" && (g.weight < 2.2 || g.weight > 3.3)) return false;
       if (weightBand === "heavy" && g.weight <= 3.3) return false;
 
-      if (mechanic && !g.mechanics.includes(mechanic)) return false;
+      if (
+        includedMechanics.length > 0 &&
+        !includedMechanics.every((m) => g.mechanics.includes(m))
+      ) {
+        return false;
+      }
+      if (
+        excludedMechanics.length > 0 &&
+        excludedMechanics.some((m) => g.mechanics.includes(m))
+      ) {
+        return false;
+      }
 
       if (onlyRuRules) {
         const hasRu =
@@ -447,7 +460,8 @@ export function ShelfExplorer({
     playerCount,
     maxTime,
     weightBand,
-    mechanic,
+    includedMechanics,
+    excludedMechanics,
     onlyRuRules,
     onlyWithExpansions,
     sortBy,
@@ -526,7 +540,8 @@ export function ShelfExplorer({
     playerCount !== null ||
     maxTime !== null ||
     weightBand !== "all" ||
-    Boolean(mechanic) ||
+    includedMechanics.length > 0 ||
+    excludedMechanics.length > 0 ||
     onlyRuRules ||
     onlyWithExpansions;
 
@@ -535,9 +550,21 @@ export function ShelfExplorer({
     setPlayerCount(null);
     setMaxTime(null);
     setWeightBand("all");
-    setMechanic("");
+    setIncludedMechanics([]);
+    setExcludedMechanics([]);
     setOnlyRuRules(false);
     setOnlyWithExpansions(false);
+  };
+
+  const cycleMechanic = (m: string) => {
+    if (includedMechanics.includes(m)) {
+      setIncludedMechanics((prev) => prev.filter((x) => x !== m));
+      setExcludedMechanics((prev) => [...prev, m]);
+    } else if (excludedMechanics.includes(m)) {
+      setExcludedMechanics((prev) => prev.filter((x) => x !== m));
+    } else {
+      setIncludedMechanics((prev) => [...prev, m]);
+    }
   };
 
   const handlePickRandom = () => {
@@ -877,20 +904,20 @@ export function ShelfExplorer({
                 </select>
 
                 {allMechanics.length > 0 && (
-                  <select
-                    value={mechanic}
-                    onChange={(e) => setMechanic(e.target.value)}
-                    className="max-w-[170px] rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-fg-muted outline-none hover:text-fg hover:border-border-strong"
+                  <button
+                    type="button"
+                    onClick={() => setShowMechanicsPicker((v) => !v)}
+                    className={cn(
+                      "rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
+                      includedMechanics.length > 0 || excludedMechanics.length > 0
+                        ? "border-accent bg-accent-muted text-accent font-medium"
+                        : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
+                    )}
                   >
-                    <option value="">
-                      {lang === "ru" ? "Все механики" : "All mechanics"}
-                    </option>
-                    {allMechanics.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
+                    {lang === "ru" ? "Механики" : "Mechanics"}
+                    {(includedMechanics.length > 0 || excludedMechanics.length > 0) &&
+                      ` (${includedMechanics.length > 0 ? `+${includedMechanics.length}` : ""}${includedMechanics.length > 0 && excludedMechanics.length > 0 ? " / " : ""}${excludedMechanics.length > 0 ? `−${excludedMechanics.length}` : ""})`}
+                  </button>
                 )}
 
                 <button
@@ -950,6 +977,49 @@ export function ShelfExplorer({
                   </button>
                 )}
               </div>
+
+              {showMechanicsPicker && allMechanics.length > 0 && (
+                <div className="w-full rounded-lg border border-border bg-bg p-3 space-y-2 mt-1">
+                  <div className="flex items-center justify-between text-[11px] text-fg-subtle">
+                    <span>
+                      {lang === "ru"
+                        ? "1 клик — включить (+), 2 клик — исключить (−), 3 клик — сбросить"
+                        : "1st click: include (+) · 2nd click: exclude (−) · 3rd click: clear"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMechanicsPicker(false)}
+                      className="text-fg-muted hover:text-fg cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                    {allMechanics.map((m) => {
+                      const inc = includedMechanics.includes(m);
+                      const exc = excludedMechanics.includes(m);
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => cycleMechanic(m)}
+                          className={cn(
+                            "rounded-md border px-2 py-0.5 text-[11px] cursor-pointer transition-colors",
+                            inc
+                              ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300 font-medium"
+                              : exc
+                                ? "border-rose-500/60 bg-rose-500/15 text-rose-300 font-medium line-through"
+                                : "border-border bg-surface text-fg-muted hover:text-fg hover:border-border-strong"
+                          )}
+                        >
+                          {inc ? "+ " : exc ? "− " : ""}
+                          {m}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="flex items-center gap-3">
                 {filteredGames.length > 1 && (
@@ -1225,15 +1295,12 @@ export function ShelfExplorer({
                         </div>
                       </div>
 
-                      {/* Highlighted Expansion Strip when owned expansions exist */}
+                      {/* Compact Expansion Count Strip when owned expansions exist */}
                       {hasExpansions && (
                         <div className="flex items-center gap-1.5 border-y border-accent/25 bg-accent-muted px-3.5 py-1.5 text-accent">
                           <Layers className="h-3 w-3 shrink-0" strokeWidth={2} />
                           <span className="font-mono text-[11px] font-semibold shrink-0 tabular-nums">
                             +{ownedExps.length} {lang === "ru" ? "ДОП." : ownedExps.length === 1 ? "EXP" : "EXPS"}
-                          </span>
-                          <span className="truncate text-[11px] text-fg-muted">
-                            · {ownedExps.map((e) => pick(e.titleEn, e.titleRu)).join(", ")}
                           </span>
                         </div>
                       )}
@@ -1289,30 +1356,70 @@ export function ShelfExplorer({
                         )}
 
                         <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5 font-mono text-[11px] text-fg-muted tabular-nums">
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <span className="inline-flex items-center gap-1" title={lang === "ru" ? "Игроки" : "Players"}>
-                              {maxWithExps <= 2 ? (
-                                <Swords className="h-3 w-3 text-accent shrink-0" strokeWidth={1.75} />
-                              ) : (
-                                <Users className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
-                              )}
-                              <span>{formatPlayers(minWithExps, maxWithExps, lang)}</span>
-                            </span>
-                            <span className="inline-flex items-center gap-1" title={lang === "ru" ? "Время партии" : "Play time"}>
-                              <Clock className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
-                              <span>{game.playTimeMin}m</span>
-                            </span>
-                            <span className="inline-flex items-center gap-1" title={lang === "ru" ? "Сложность" : "Weight"}>
-                              <Gauge className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
-                              <span>{formatWeight(game.weight)}</span>
-                            </span>
-                            {game.playsCount > 0 && (
-                              <span className="inline-flex items-center gap-1 text-fg" title={lang === "ru" ? "Сыграно партий" : "Plays"}>
-                                <Dices className="h-3 w-3 text-accent shrink-0" strokeWidth={1.75} />
-                                <span>{game.playsCount}</span>
-                              </span>
-                            )}
-                          </div>
+                          {(() => {
+                            const timeColor =
+                              game.playTimeMin <= 30
+                                ? "text-emerald-400"
+                                : game.playTimeMin <= 75
+                                  ? "text-sky-400"
+                                  : game.playTimeMin <= 120
+                                    ? "text-amber-400"
+                                    : "text-rose-400";
+                            const weightColor =
+                              !game.weight || game.weight <= 0
+                                ? "text-fg-subtle"
+                                : game.weight < 2.0
+                                  ? "text-emerald-400"
+                                  : game.weight < 3.0
+                                    ? "text-sky-400"
+                                    : game.weight < 3.8
+                                      ? "text-amber-400"
+                                      : "text-rose-400";
+                            return (
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <span
+                                  className={cn(
+                                    "inline-flex items-center gap-1",
+                                    maxWithExps <= 2 && "text-accent"
+                                  )}
+                                  title={lang === "ru" ? "Игроки" : "Players"}
+                                >
+                                  {maxWithExps <= 2 ? (
+                                    <Swords className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                                  ) : (
+                                    <Users className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                                  )}
+                                  <span>{formatPlayers(minWithExps, maxWithExps, lang)}</span>
+                                </span>
+                                <span
+                                  className={cn("inline-flex items-center gap-1", timeColor)}
+                                  title={lang === "ru" ? "Время партии" : "Play time"}
+                                >
+                                  <Clock className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                                  <span>{game.playTimeMin}m</span>
+                                </span>
+                                <span
+                                  className={cn("inline-flex items-center gap-1", weightColor)}
+                                  title={lang === "ru" ? "Сложность" : "Weight"}
+                                >
+                                  <Gauge className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                                  <span>{formatWeight(game.weight)}</span>
+                                </span>
+                                {game.playsCount > 0 && (
+                                  <span
+                                    className={cn(
+                                      "inline-flex items-center gap-1",
+                                      game.playsCount >= 5 ? "text-accent" : "text-fg"
+                                    )}
+                                    title={lang === "ru" ? "Сыграно партий" : "Plays"}
+                                  >
+                                    <Dices className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                                    <span>{game.playsCount}</span>
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                           {(() => {
                             const lk = likeOverrides[game.id] ?? {
                               liked: game.likedByMe,
@@ -2357,6 +2464,7 @@ export function ShelfExplorer({
       <GameDetailDrawer
         game={activeGame}
         allBaseGames={games}
+        onSelectGame={(slug) => setSelectedGameSlug(slug)}
         ownerUsername={owner.username}
         isOwner={isOwner}
         onClose={() => setSelectedGameSlug(null)}

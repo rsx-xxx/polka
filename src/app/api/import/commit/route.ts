@@ -120,7 +120,7 @@ export async function POST(req: Request) {
           lowerRu.startsWith(`${bRu} -`));
       return enStarts || ruStarts;
     });
-    if (prefixMatch && (bundle.isExpansion || /expansion|дополнен|promo|pack|cult of chrome|cosmic storm/i.test(lowerEn + " " + lowerRu))) {
+    if (prefixMatch) {
       parentGameId = prefixMatch.id;
     }
   }
@@ -153,7 +153,7 @@ export async function POST(req: Request) {
       weight: bundle.weight,
       bggRating: bundle.bggRating,
       mechanics: bundle.mechanics,
-      isExpansion: Boolean(bundle.isExpansion && parentGameId),
+      isExpansion: Boolean(parentGameId || bundle.isExpansion),
       isOwned: body.wishlist ? false : true,
       rulesScannedAt: new Date(),
       parentGameId,
@@ -162,10 +162,18 @@ export async function POST(req: Request) {
     .returning()
     .all();
 
-  // Save discovered expansions (default isOwned = false so owner can toggle Owned in 1 click!)
+  // Save discovered expansions (default isOwned = false so owner can pick which ones they own)
+  const insertedExpansions: Array<{
+    id: number;
+    titleEn: string;
+    titleRu: string | null;
+    coverUrl: string | null;
+    yearPublished: number | null;
+  }> = [];
   for (const exp of bundle.expansions) {
     const expSlug = uniqueOwnerSlug(user.id, exp.titleEn || exp.titleRu || "expansion");
-    db.insert(games)
+    const [insertedExp] = db
+      .insert(games)
       .values({
         ownerId: user.id,
         bggId: exp.bggId,
@@ -186,7 +194,15 @@ export async function POST(req: Request) {
         isOwned: false,
         parentGameId: insertedGame.id,
       })
-      .run();
+      .returning({
+        id: games.id,
+        titleEn: games.titleEn,
+        titleRu: games.titleRu,
+        coverUrl: games.coverUrl,
+        yearPublished: games.yearPublished,
+      })
+      .all();
+    if (insertedExp) insertedExpansions.push(insertedExp);
   }
 
   // Save auto-discovered rulebooks + generated Markdown quick cards
@@ -209,6 +225,7 @@ export async function POST(req: Request) {
   return NextResponse.json(
     {
       game: insertedGame,
+      expansions: insertedExpansions,
       expansionsImported: bundle.expansions.length,
       rulebooksImported: bundle.rulebooks.length,
     },

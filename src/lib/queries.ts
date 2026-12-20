@@ -209,7 +209,7 @@ export async function getShelfDataByUsername(
       ...g,
       expansions: expansionsByParent.get(g.id) || [],
       rulebooks: rulebooksByGame.get(g.id) || [],
-      playsCount: playCounts.get(g.id) || 0,
+      playsCount: Math.max(g.playCount ?? 0, playCounts.get(g.id) || 0),
       ...computeSocial(g),
     }));
 
@@ -219,7 +219,7 @@ export async function getShelfDataByUsername(
       ...g,
       expansions: expansionsByParent.get(g.id) || [],
       rulebooks: rulebooksByGame.get(g.id) || [],
-      playsCount: playCounts.get(g.id) || 0,
+      playsCount: Math.max(g.playCount ?? 0, playCounts.get(g.id) || 0),
       ...computeSocial(g),
     }));
 

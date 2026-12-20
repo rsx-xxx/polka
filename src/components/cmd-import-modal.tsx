@@ -19,6 +19,12 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
   const [loading, setLoading] = useState(false);
   const [importingKey, setImportingKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [offeredExpansions, setOfferedExpansions] = useState<{
+    baseTitle: string;
+    items: Array<{ id: number; titleEn: string; titleRu: string | null; coverUrl: string | null; yearPublished: number | null }>;
+  } | null>(null);
+  const [selectedExpIds, setSelectedExpIds] = useState<number[]>([]);
+  const [addingExps, setAddingExps] = useState(false);
 
   useEffect(() => {
     if (!cmdOpen || !enabled) return;
@@ -94,10 +100,51 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
             ? `Добавлено: ${data.expansionsImported ?? 0} доп. · ${data.rulebooksImported ?? 0} правил`
             : `Added · ${data.expansionsImported ?? 0} expansions · ${data.rulebooksImported ?? 0} rulebooks`
         );
+        if (Array.isArray(data.expansions) && data.expansions.length > 0) {
+          setOfferedExpansions({
+            baseTitle: lang === "ru" && item.titleRu ? item.titleRu : item.titleEn,
+            items: data.expansions,
+          });
+          setSelectedExpIds([]);
+        }
       }
       router.refresh();
     } finally {
       setImportingKey(null);
+    }
+  };
+
+  const handleAddSelectedExpansions = async () => {
+    if (!offeredExpansions || selectedExpIds.length === 0) {
+      setOfferedExpansions(null);
+      return;
+    }
+    setAddingExps(true);
+    try {
+      await Promise.all(
+        selectedExpIds.map(async (expId) => {
+          await fetch(`/api/games/${expId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ isOwned: true }),
+          });
+          await fetch("/api/rulebooks/discover", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ gameId: expId, includeOwnedExpansions: false }),
+          }).catch(() => {});
+        })
+      );
+      setFeedback(
+        lang === "ru"
+          ? `Добавлено дополнений на полку: ${selectedExpIds.length}`
+          : `Added ${selectedExpIds.length} expansion(s) to your shelf`
+      );
+      setOfferedExpansions(null);
+      setSelectedExpIds([]);
+      router.refresh();
+    } finally {
+      setAddingExps(false);
     }
   };
 
@@ -163,6 +210,87 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
             {feedback && (
               <div className="border-b border-border bg-accent-muted px-4 py-2 font-mono text-xs text-accent">
                 {feedback}
+              </div>
+            )}
+
+            {offeredExpansions && offeredExpansions.items.length > 0 && (
+              <div className="border-b border-border bg-surface px-4 py-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-fg">
+                    <Layers className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+                    <span>
+                      {lang === "ru"
+                        ? `Добавить дополнения для «${offeredExpansions.baseTitle}»?`
+                        : `Also own expansions for “${offeredExpansions.baseTitle}”?`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOfferedExpansions(null)}
+                    className="text-[11px] text-fg-subtle hover:text-fg cursor-pointer"
+                  >
+                    {lang === "ru" ? "Пропустить" : "Skip"}
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1">
+                  {offeredExpansions.items.map((exp) => {
+                    const checked = selectedExpIds.includes(exp.id);
+                    return (
+                      <label
+                        key={exp.id}
+                        className={cn(
+                          "flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer transition-colors",
+                          checked
+                            ? "border-accent bg-accent-muted text-fg"
+                            : "border-border bg-bg text-fg-muted hover:border-border-strong"
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedExpIds((prev) =>
+                              prev.includes(exp.id)
+                                ? prev.filter((x) => x !== exp.id)
+                                : [...prev, exp.id]
+                            )
+                          }
+                          className="accent-accent"
+                        />
+                        {exp.coverUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={exp.coverUrl}
+                            alt=""
+                            className="h-7 w-7 rounded object-cover shrink-0 border border-border"
+                          />
+                        )}
+                        <span className="truncate">
+                          {lang === "ru" && exp.titleRu ? exp.titleRu : exp.titleEn}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={addingExps || selectedExpIds.length === 0}
+                    onClick={handleAddSelectedExpansions}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                  >
+                    {addingExps ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Plus className="h-3 w-3" />
+                    )}
+                    <span>
+                      {lang === "ru"
+                        ? `Добавить выбранные (${selectedExpIds.length})`
+                        : `Add selected (${selectedExpIds.length})`}
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
 

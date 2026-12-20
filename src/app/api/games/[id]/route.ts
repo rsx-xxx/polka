@@ -17,6 +17,7 @@ const patchGameSchema = z.object({
   minPlayers: z.number().int().min(1).max(30).optional(),
   maxPlayers: z.number().int().min(1).max(30).optional(),
   playTimeMin: z.number().int().min(5).max(1200).optional(),
+  playCount: z.number().int().min(0).max(10000).optional(),
   scoreTemplateKey: z.string().max(40).optional(),
   syncBggId: z.number().int().positive().optional(),
 });

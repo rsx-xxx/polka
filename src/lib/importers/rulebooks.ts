@@ -500,6 +500,49 @@ async function probeOfficialRulebookSearch(
   return out;
 }
 
+/** 11. YouTube "How to Play" video rules (EN + RU) */
+async function probeYouTubeVideo(query: string): Promise<string | null> {
+  const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+  const html = await fetchHtml(searchUrl, 4500);
+  if (!html) return null;
+  const match = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
+  return match?.[1] ? `https://www.youtube.com/watch?v=${match[1]}` : null;
+}
+
+async function probeYouTubeRules(
+  titleEn: string,
+  titleRu: string | null | undefined,
+  isExpansion: boolean
+): Promise<DiscoveredRulebook[]> {
+  const out: DiscoveredRulebook[] = [];
+  const enQuery = `${titleEn} how to play board game rules`;
+  const ruBase = titleRu && hasCyrillic(titleRu) ? titleRu : titleEn;
+  const ruQuery = `${ruBase} правила настольной игры как играть`;
+
+  const [enVideo, ruVideo] = await Promise.all([
+    probeYouTubeVideo(enQuery),
+    probeYouTubeVideo(ruQuery),
+  ]);
+
+  out.push({
+    language: "en",
+    category: isExpansion ? "expansion" : "base",
+    title: `${titleEn} — How to Play (YouTube EN)`,
+    urlOrPath: enVideo || `https://www.youtube.com/results?search_query=${encodeURIComponent(enQuery)}`,
+    type: "pdf",
+  });
+
+  out.push({
+    language: "ru",
+    category: isExpansion ? "expansion" : "base",
+    title: `${ruBase} — Видеоправила (YouTube RU)`,
+    urlOrPath: ruVideo || `https://www.youtube.com/results?search_query=${encodeURIComponent(ruQuery)}`,
+    type: "pdf",
+  });
+
+  return out;
+}
+
 /**
  * Multi-source automatic rulebook & player-aid discovery across:
  * EN PDFs & Aids: BGHub, Esoteric Order of Gamers (aids), OfficialGameRules, BoardGameCapital, Publisher Sites
@@ -580,6 +623,7 @@ export async function discoverRulebooksMultiSource(opts: {
     teseraRules,
     rulesPalRule,
     ultraRule,
+    youtubeRules,
     officialRules,
   ] = await Promise.all([
     !isExp ? probeBgHubPdf(opts.titleEn) : Promise.resolve(null),
@@ -592,6 +636,7 @@ export async function discoverRulebooksMultiSource(opts: {
     teseraPromise,
     !isExp ? probeRulesPal(opts.titleEn) : Promise.resolve(null),
     !isExp ? probeUltraBoardGames(opts.titleEn) : Promise.resolve(null),
+    probeYouTubeRules(opts.titleEn, opts.titleRu, isExp),
     probeOfficialRulebookSearch(opts.titleEn, opts.titleRu, opts.bggId, isExp),
   ]);
 
@@ -607,6 +652,7 @@ export async function discoverRulebooksMultiSource(opts: {
     ...teseraRules,
     ...(rulesPalRule ? [rulesPalRule] : []),
     ...(ultraRule ? [ultraRule] : []),
+    ...youtubeRules,
     ...officialRules,
   ];
 

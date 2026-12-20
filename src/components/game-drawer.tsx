@@ -108,21 +108,23 @@ export function GameDetailDrawer({
     }
   };
 
-  const PRESET_TAGS: Array<{ id: string; en: string; ru: string }> = [
-    { id: "favourite", en: "Favourite", ru: "Избранное" },
-    { id: "unplayed", en: "Unplayed", ru: "Не играно" },
-  ];
+  const [playCountLocal, setPlayCountLocal] = useState<number>(game?.playsCount ?? 0);
+  const [editingPlays, setEditingPlays] = useState(false);
+  const [playsDraft, setPlaysDraft] = useState("");
 
-  const handleToggleTag = async (tagId: string) => {
+  useEffect(() => {
+    setPlayCountLocal(game?.playsCount ?? 0);
+    setEditingPlays(false);
+  }, [game?.id, game?.playsCount]);
+
+  const handleUpdatePlayCount = async (nextCount: number) => {
     if (!game || !isOwner) return;
-    const current = Array.isArray(game.tags) ? game.tags : [];
-    const next = current.includes(tagId)
-      ? current.filter((t) => t !== tagId)
-      : [...current, tagId];
+    const clamped = Math.max(0, Math.min(10000, Math.floor(nextCount)));
+    setPlayCountLocal(clamped);
     await fetch(`/api/games/${game.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tags: next }),
+      body: JSON.stringify({ playCount: clamped }),
     });
     router.refresh();
   };
@@ -463,35 +465,74 @@ export function GameDetailDrawer({
                     </div>
                   )}
 
-                  {/* Game Tags (Favourite, Unplayed, etc.) */}
-                  {(isOwner || (Array.isArray(game.tags) && game.tags.length > 0)) && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      {PRESET_TAGS.map((tag) => {
-                        const active = Array.isArray(game.tags) && game.tags.includes(tag.id);
-                        if (!isOwner && !active) return null;
-                        return (
+                  {/* Plays Count (quick increment / inline edit for owner) */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="text-xs text-fg-subtle">
+                      {lang === "ru" ? "Партий:" : "Plays:"}
+                    </span>
+                    {isOwner ? (
+                      <div className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-1 py-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdatePlayCount(playCountLocal - 1)}
+                          disabled={playCountLocal <= 0}
+                          className="h-5 w-5 rounded text-xs font-mono text-fg-muted hover:bg-surface-hover hover:text-fg disabled:opacity-30 cursor-pointer"
+                          title={lang === "ru" ? "Уменьшить" : "Decrease"}
+                        >
+                          −
+                        </button>
+                        {editingPlays ? (
+                          <input
+                            type="number"
+                            min={0}
+                            max={10000}
+                            autoFocus
+                            value={playsDraft}
+                            onChange={(e) => setPlaysDraft(e.target.value)}
+                            onBlur={() => {
+                              setEditingPlays(false);
+                              const n = Number(playsDraft);
+                              if (Number.isFinite(n) && n >= 0) handleUpdatePlayCount(n);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                setEditingPlays(false);
+                                const n = Number(playsDraft);
+                                if (Number.isFinite(n) && n >= 0) handleUpdatePlayCount(n);
+                              } else if (e.key === "Escape") {
+                                setEditingPlays(false);
+                              }
+                            }}
+                            className="w-12 bg-transparent text-center font-mono text-xs text-fg outline-none"
+                          />
+                        ) : (
                           <button
-                            key={tag.id}
                             type="button"
-                            disabled={!isOwner}
-                            onClick={() => handleToggleTag(tag.id)}
-                            className={cn(
-                              "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors",
-                              active
-                                ? "border-accent bg-accent-muted text-accent font-medium"
-                                : "border-border bg-bg text-fg-subtle hover:text-fg",
-                              isOwner ? "cursor-pointer" : "cursor-default"
-                            )}
+                            onClick={() => {
+                              setPlaysDraft(String(playCountLocal));
+                              setEditingPlays(true);
+                            }}
+                            className="min-w-[1.75rem] px-1 text-center font-mono text-xs font-medium text-fg hover:text-accent cursor-pointer"
+                            title={lang === "ru" ? "Нажмите, чтобы ввести число" : "Click to edit count"}
                           >
-                            {tag.id === "favourite" && (
-                              <Star className={cn("h-2.5 w-2.5", active && "fill-current")} />
-                            )}
-                            <span>{lang === "ru" ? tag.ru : tag.en}</span>
+                            {playCountLocal}
                           </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleUpdatePlayCount(playCountLocal + 1)}
+                          className="h-5 w-5 rounded text-xs font-mono text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer"
+                          title={lang === "ru" ? "Добавить партию" : "Increment plays"}
+                        >
+                          +
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="font-mono text-xs font-medium text-fg">
+                        {playCountLocal}
+                      </span>
+                    )}
+                  </div>
 
                   {/* Owner quick tools: Sync BGG ID / Nest as expansion */}
                   {isOwner && (
@@ -1132,6 +1173,10 @@ export function GameDetailDrawer({
                   ) : currentRule.urlOrPath ? (
                     (() => {
                       const url = currentRule.urlOrPath;
+                      const ytMatch = url.match(
+                        /(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/i
+                      );
+                      const ytVideoId = ytMatch?.[1] || null;
                       const isDirectPdf =
                         url.startsWith("/api/rulebooks/files/") ||
                         (/^https:\/\//i.test(url) && /\.pdf([?#].*)?$/i.test(url));
@@ -1177,7 +1222,15 @@ export function GameDetailDrawer({
                             </div>
                           </div>
 
-                          {isDirectPdf ? (
+                          {ytVideoId ? (
+                            <iframe
+                              src={`https://www.youtube-nocookie.com/embed/${ytVideoId}`}
+                              title={currentRule.title}
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                              className="aspect-video w-full rounded-lg border border-border bg-bg"
+                            />
+                          ) : isDirectPdf ? (
                             <iframe
                               src={url}
                               title={currentRule.title}

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { verifyPassword, hashPassword } from "@/lib/password";
@@ -17,6 +17,18 @@ const loginSchema = z.object({
   password: z.string().min(6).max(128),
 });
 
+const RESERVED_USERNAMES = new Set([
+  "login",
+  "join",
+  "api",
+  "night",
+  "games",
+  "u",
+  "plays",
+  "admin",
+  "settings",
+]);
+
 export async function GET() {
   const user = await getCurrentUser();
   return NextResponse.json({ user });
@@ -31,7 +43,7 @@ export async function POST(req: Request) {
     const valid = await verifyPassword(body.password, user?.passwordHash);
     if (!user || !valid) {
       return NextResponse.json(
-        { error: "Invalid username or passphrase" },
+        { error: "Invalid username or password" },
         { status: 401 }
       );
     }
@@ -48,15 +60,75 @@ export async function POST(req: Request) {
   }
 }
 
-export async function PATCH(req: Request) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+const patchAccountSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9_-]{1,23}$/, "Username must be 2–24 lowercase letters, digits, - or _")
+    .optional(),
+  displayName: z.string().trim().min(1).max(40).optional(),
+  bioEn: z.string().trim().max(240).nullable().optional(),
+  bioRu: z.string().trim().max(240).nullable().optional(),
+  currentPassword: z.string().min(1).max(128).optional(),
+  newPassword: z.string().min(8, "Password must be at least 8 characters").max(128).optional(),
+});
 
-  const schema = z.object({ newPassword: z.string().min(8).max(128) });
-  const body = schema.parse(await req.json());
-  const passwordHash = await hashPassword(body.newPassword);
-  db.update(users).set({ passwordHash }).where(eq(users.id, user.id)).run();
-  return NextResponse.json({ ok: true });
+export async function PATCH(req: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const body = patchAccountSchema.parse(await req.json());
+    const fullUser = db.select().from(users).where(eq(users.id, user.id)).get();
+    if (!fullUser) return NextResponse.json({ error: "Account not found" }, { status: 404 });
+
+    const updates: Partial<typeof users.$inferInsert> = {};
+
+    if (body.username && body.username !== fullUser.username) {
+      if (RESERVED_USERNAMES.has(body.username)) {
+        return NextResponse.json({ error: "This username is reserved" }, { status: 400 });
+      }
+      const conflict = db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.username, body.username), ne(users.id, user.id)))
+        .get();
+      if (conflict) {
+        return NextResponse.json({ error: "Username is already taken" }, { status: 409 });
+      }
+      updates.username = body.username;
+    }
+
+    if (body.displayName !== undefined) updates.displayName = body.displayName;
+    if (body.bioEn !== undefined) updates.bioEn = body.bioEn;
+    if (body.bioRu !== undefined) updates.bioRu = body.bioRu;
+
+    if (body.newPassword) {
+      if (body.currentPassword && fullUser.passwordHash) {
+        const ok = await verifyPassword(body.currentPassword, fullUser.passwordHash);
+        if (!ok) {
+          return NextResponse.json({ error: "Current password is incorrect" }, { status: 400 });
+        }
+      }
+      updates.passwordHash = await hashPassword(body.newPassword);
+    }
+
+    if (Object.keys(updates).length > 0) {
+      db.update(users).set(updates).where(eq(users.id, user.id)).run();
+    }
+
+    const refreshed = db.select().from(users).where(eq(users.id, user.id)).get()!;
+    return NextResponse.json({ ok: true, user: toPublicUser(refreshed) });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      return NextResponse.json(
+        { error: err.issues[0]?.message || "Invalid input" },
+        { status: 400 }
+      );
+    }
+    return NextResponse.json({ error: "Could not update account" }, { status: 500 });
+  }
 }
 
 export async function DELETE() {

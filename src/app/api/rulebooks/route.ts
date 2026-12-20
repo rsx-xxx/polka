@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { games, rulebooks } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { verifyResourceUrl } from "@/lib/importers/rulebooks";
 
 const createRulebookSchema = z.object({
   gameId: z.number().int().positive(),
@@ -89,6 +90,17 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Game not owned by you" }, { status: 403 });
   }
 
+  if (body.type === "pdf" && body.urlOrPath && /^https?:\/\//i.test(body.urlOrPath)) {
+    const check = await verifyResourceUrl(body.urlOrPath, false);
+    if (!check.ok) {
+      return NextResponse.json(
+        { error: "That resource URL is unreachable (404 / blocked). Please check the link or upload the PDF directly." },
+        { status: 400 }
+      );
+    }
+    body.urlOrPath = check.finalUrl;
+  }
+
   const [created] = db
     .insert(rulebooks)
     .values({
@@ -104,4 +116,33 @@ export async function POST(req: Request) {
     .all();
 
   return NextResponse.json({ rulebook: created }, { status: 201 });
+}
+
+export async function DELETE(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const id = Number(new URL(req.url).searchParams.get("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return NextResponse.json({ error: "Invalid rulebook id" }, { status: 400 });
+  }
+
+  const row = db
+    .select({ id: rulebooks.id, gameId: rulebooks.gameId })
+    .from(rulebooks)
+    .where(eq(rulebooks.id, id))
+    .get();
+  if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  const ownedGame = db
+    .select({ id: games.id })
+    .from(games)
+    .where(and(eq(games.id, row.gameId), eq(games.ownerId, user.id)))
+    .get();
+  if (!ownedGame) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  db.delete(rulebooks).where(eq(rulebooks.id, id)).run();
+  return NextResponse.json({ deleted: true });
 }

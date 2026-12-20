@@ -49,6 +49,7 @@ export function ShelfExplorer({
   owner,
   currentUser,
   games,
+  wishlist = [],
   plays,
   events,
   existingUsers = [],
@@ -56,6 +57,7 @@ export function ShelfExplorer({
   owner: PublicUser;
   currentUser: PublicUser | null;
   games: ShelfGameDTO[];
+  wishlist?: ShelfGameDTO[];
   plays: PlayHistoryItem[];
   events: GameNightEvent[];
   existingUsers?: PublicUser[];
@@ -64,7 +66,7 @@ export function ShelfExplorer({
   const router = useRouter();
   const isOwner = currentUser?.id === owner.id;
 
-  const [activeTab, setActiveTab] = useState<"shelf" | "plays" | "nights">("shelf");
+  const [activeTab, setActiveTab] = useState<"shelf" | "wishlist" | "plays" | "nights">("shelf");
   const [selectedGameSlug, setSelectedGameSlug] = useState<string | null>(null);
 
   // Instant Shelf Filter State
@@ -337,9 +339,39 @@ export function ShelfExplorer({
   }, [plays]);
 
   const activeGame = useMemo(
-    () => games.find((g) => g.slug === selectedGameSlug) || null,
-    [games, selectedGameSlug]
+    () =>
+      games.find((g) => g.slug === selectedGameSlug) ||
+      wishlist.find((g) => g.slug === selectedGameSlug) ||
+      null,
+    [games, wishlist, selectedGameSlug]
   );
+
+  const shelfStats = useMemo(() => {
+    const expCount = games.reduce(
+      (sum, g) => sum + g.expansions.filter((e) => e.isOwned).length,
+      0
+    );
+    const weighted = games.filter((g) => g.weight > 0);
+    const avgWeight =
+      weighted.length > 0
+        ? (weighted.reduce((s, g) => s + g.weight, 0) / weighted.length).toFixed(1)
+        : "—";
+    return { expCount, avgWeight };
+  }, [games]);
+
+  const handleMoveWishlistToShelf = async (gameId: number) => {
+    const res = await fetch(`/api/games/${gameId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isOwned: true }),
+    });
+    if (res.ok) router.refresh();
+  };
+
+  const handleDeleteWishlistItem = async (gameId: number) => {
+    const res = await fetch(`/api/games/${gameId}`, { method: "DELETE" });
+    if (res.ok) router.refresh();
+  };
 
   const handleCreateNight = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -362,81 +394,118 @@ export function ShelfExplorer({
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 py-7 sm:py-10 space-y-7">
-      {/* Editorial Shelf Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5 border-b border-border pb-5">
-        <div className="flex items-center gap-4">
-          {owner.avatarUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={owner.avatarUrl}
-              alt={owner.displayName}
-              className="h-12 w-12 rounded-full object-cover border border-border-strong shrink-0"
-            />
-          )}
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-fg">
-                {owner.displayName}
-              </h1>
-              <span className="font-mono text-xs text-fg-subtle">@{owner.username}</span>
-              <button
-                type="button"
-                onClick={handleShareShelf}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 text-xs text-fg-muted hover:text-fg hover:border-border-strong transition-colors cursor-pointer"
-              >
-                {copiedShelf ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-success" />
-                    <span>{lang === "ru" ? "Ссылка скопирована" : "Link copied"}</span>
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    <span>{lang === "ru" ? "Поделиться полкой" : "Share shelf"}</span>
-                  </>
-                )}
-              </button>
-            </div>
-            {pick(owner.bioEn, owner.bioRu) && (
-              <p className="text-sm text-fg-muted max-w-2xl leading-relaxed">
-                {pick(owner.bioEn, owner.bioRu)}
-              </p>
-            )}
-          </div>
-        </div>
+    <div className="relative">
+      {/* Subtle studio-lit warm editorial atmosphere */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_65%_70%_at_18%_0%,rgba(217,155,56,0.10),transparent_70%)]" />
 
-        {/* Clean Underline Navigation Tabs */}
-        <nav className="flex items-center gap-6 self-start sm:self-auto -mb-[21px]">
-          {(
-            [
-              { id: "shelf", label: t("shelf"), count: games.length },
-              { id: "plays", label: t("plays"), count: plays.length },
-              { id: "nights", label: t("nights"), count: events.length },
-            ] as const
-          ).map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  "inline-flex items-baseline gap-2 border-b-2 pb-3 text-sm transition-colors cursor-pointer",
-                  active
-                    ? "border-accent text-fg font-medium"
-                    : "border-transparent text-fg-muted hover:text-fg"
-                )}
+      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 py-8 sm:py-11 space-y-8">
+        {/* Editorial Shelf Hero Header */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-border pb-6">
+          <div className="flex items-start sm:items-center gap-4 sm:gap-5">
+            {owner.avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={owner.avatarUrl}
+                alt={owner.displayName}
+                className="h-14 w-14 sm:h-16 sm:w-16 rounded-full object-cover border border-border-strong shrink-0"
+              />
+            ) : (
+              <div
+                className="flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-full font-mono text-xl font-semibold text-bg shrink-0"
+                style={{ backgroundColor: owner.avatarColor }}
               >
-                <span>{tab.label}</span>
-                <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
-                  {tab.count}
+                {owner.displayName.slice(0, 1).toUpperCase()}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-fg leading-none">
+                  {owner.displayName}
+                </h1>
+                <span className="font-mono text-xs text-fg-subtle">@{owner.username}</span>
+                <button
+                  type="button"
+                  onClick={handleShareShelf}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg hover:border-accent hover:text-accent transition-colors cursor-pointer"
+                >
+                  {copiedShelf ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-success" />
+                      <span>{lang === "ru" ? "Ссылка скопирована" : "Link copied"}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>{lang === "ru" ? "Поделиться полкой" : "Share shelf"}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {pick(owner.bioEn, owner.bioRu) && (
+                <p className="text-sm text-fg-muted max-w-2xl leading-relaxed">
+                  {pick(owner.bioEn, owner.bioRu)}
+                </p>
+              )}
+
+              {/* Crisp Tabular Shelf Metrics Strip */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 font-mono text-xs text-fg-subtle tabular-nums">
+                <span>
+                  <strong className="text-fg font-semibold">{games.length}</strong>{" "}
+                  {t("gamesCount")}
                 </span>
-              </button>
-            );
-          })}
-        </nav>
-      </div>
+                <span>·</span>
+                <span>
+                  <strong className="text-accent font-semibold">{shelfStats.expCount}</strong>{" "}
+                  {lang === "ru" ? "доп." : "expansions"}
+                </span>
+                <span>·</span>
+                <span>
+                  <strong className="text-fg font-semibold">{shelfStats.avgWeight}</strong>{" "}
+                  {lang === "ru" ? "ср. сложность" : "avg weight"}
+                </span>
+                <span>·</span>
+                <span>
+                  <strong className="text-fg font-semibold">{plays.length}</strong>{" "}
+                  {lang === "ru" ? "партий" : "plays"}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Clean Underline Navigation Tabs */}
+          <nav className="flex items-center gap-6 self-start lg:self-auto overflow-x-auto -mb-[25px]">
+            {(
+              [
+                { id: "shelf", label: t("shelf"), count: games.length },
+                { id: "wishlist", label: lang === "ru" ? "Вишлист" : "Wishlist", count: wishlist.length },
+                { id: "plays", label: t("plays"), count: plays.length },
+                { id: "nights", label: t("nights"), count: events.length },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(
+                    "inline-flex items-baseline gap-2 border-b-2 pb-3.5 text-sm transition-colors cursor-pointer shrink-0",
+                    active
+                      ? "border-accent text-fg font-semibold"
+                      : "border-transparent text-fg-muted hover:text-fg"
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
 
       {/* TAB 1: PUBLIC SHELF GALLERY */}
       {activeTab === "shelf" && (
@@ -844,27 +913,28 @@ export function ShelfExplorer({
                       key={game.id}
                       onClick={() => setSelectedGameSlug(game.slug)}
                       className={cn(
-                        "group flex flex-col overflow-hidden rounded-lg border bg-surface transition-colors cursor-pointer",
+                        "group flex flex-col overflow-hidden rounded-xl border bg-surface transition-all duration-150 hover:-translate-y-0.5 cursor-pointer",
                         hasExpansions
-                          ? "border-accent/55 border-t-2 border-t-accent hover:border-accent"
+                          ? "border-accent/60 border-t-2 border-t-accent hover:border-accent"
                           : "border-border hover:border-border-strong"
                       )}
                     >
                       {/* Box Cover Container */}
-                      <div className="relative aspect-[4/4.1] w-full overflow-hidden bg-bg-subtle">
+                      <div className="relative aspect-[3/3.35] w-full overflow-hidden bg-bg-subtle">
                         {game.coverUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
                             src={game.coverUrl}
                             alt={game.titleEn}
                             loading="lazy"
-                            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                           />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center px-3 text-center font-mono text-xs text-fg-subtle">
                             {game.titleEn}
                           </div>
                         )}
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/55 to-transparent" />
 
                         {/* Minimal High-Contrast Corner Markers */}
                         <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-1.5 pointer-events-none">
@@ -951,6 +1021,107 @@ export function ShelfExplorer({
                   </button>
                 </div>
               )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 1.5: DEDICATED WISHLIST SECTION */}
+      {activeTab === "wishlist" && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-fg-muted">
+              {lang === "ru"
+                ? "Коробки, которые хочется купить или попробовать."
+                : "Boxes on your radar to buy or try next."}
+            </p>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => openCmdWithQuery("")}
+                className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                <span>{lang === "ru" ? "Добавить в вишлист" : "Add to Wishlist"}</span>
+              </button>
+            )}
+          </div>
+
+          {wishlist.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-surface/50 py-14 text-center space-y-2">
+              <p className="text-sm text-fg-muted">
+                {lang === "ru" ? "Вишлист пока пуст." : "Your wishlist is empty."}
+              </p>
+              {isOwner && (
+                <p className="text-xs text-fg-subtle">
+                  {lang === "ru"
+                    ? "Нажмите ⌘K и выберите «Хочу» рядом с любой найденной игрой."
+                    : "Press ⌘K and click Wishlist on any game you find."}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5">
+              {wishlist.map((game) => (
+                <article
+                  key={game.id}
+                  className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface hover:border-border-strong transition-all"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedGameSlug(game.slug)}
+                    className="relative aspect-[3/3.35] w-full overflow-hidden bg-bg-subtle cursor-pointer text-left"
+                  >
+                    {game.coverUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={game.coverUrl}
+                        alt={game.titleEn}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center px-3 font-mono text-xs text-fg-subtle">
+                        {game.titleEn}
+                      </div>
+                    )}
+                  </button>
+
+                  <div className="flex flex-1 flex-col justify-between p-3.5 space-y-3">
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedGameSlug(game.slug)}
+                        className="text-left text-[15px] font-semibold tracking-tight text-fg leading-snug line-clamp-1 hover:text-accent cursor-pointer"
+                      >
+                        {pick(game.titleEn, game.titleRu)}
+                      </button>
+                      <div className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                        {formatPlayers(game.minPlayers, game.maxPlayers)}P · {game.playTimeMin}m · {formatWeight(game.weight)}
+                      </div>
+                    </div>
+
+                    {isOwner && (
+                      <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleMoveWishlistToShelf(game.id)}
+                          className="rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer"
+                        >
+                          {lang === "ru" ? "На полку" : "Move to Shelf"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteWishlistItem(game.id)}
+                          className="rounded-md px-2 py-1 text-xs text-fg-subtle hover:text-danger cursor-pointer"
+                        >
+                          {lang === "ru" ? "Убрать" : "Remove"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              ))}
             </div>
           )}
         </div>
@@ -1387,6 +1558,7 @@ export function ShelfExplorer({
 
       {/* Cmd+K One-Click Importer — strictly only enabled when viewing your own shelf */}
       <CmdImportModal enabled={isOwner} />
+      </div>
     </div>
   );
 }

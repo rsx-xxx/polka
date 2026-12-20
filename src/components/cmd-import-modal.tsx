@@ -54,7 +54,7 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
 
   if (!enabled) return null;
 
-  const handleImport = async (item: CandidateWithStatus) => {
+  const handleImport = async (item: CandidateWithStatus, wishlist = false) => {
     setImportingKey(item.key);
     setFeedback(null);
     try {
@@ -64,6 +64,7 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
         body: JSON.stringify({
           bggId: item.bggId,
           teseraAlias: item.teseraAlias,
+          wishlist,
         }),
       });
       const data = await res.json();
@@ -75,7 +76,13 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       setResults((prev) =>
         prev.map((r) => (r.key === item.key ? { ...r, alreadyOnShelf: true } : r))
       );
-      if (data.markedOwned) {
+      if (wishlist) {
+        setFeedback(
+          lang === "ru"
+            ? `Добавлено в вишлист: ${item.titleRu || item.titleEn}`
+            : `Added to Wishlist: ${item.titleEn}`
+        );
+      } else if (data.markedOwned) {
         setFeedback(
           lang === "ru"
             ? `Отмечено как «Есть на полке»: ${item.titleRu || item.titleEn}`
@@ -279,34 +286,46 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
                             {item.bggId ? ` · #${item.bggId}` : ""}
                           </span>
 
-                          <button
-                            type="button"
-                            disabled={Boolean(item.alreadyOnShelf) || isBusy}
-                            onClick={() => handleImport(item)}
-                            className={cn(
-                              "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors shrink-0",
-                              item.alreadyOnShelf
-                                ? "border border-border bg-bg text-fg-muted"
-                                : "bg-accent text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!item.alreadyOnShelf && !item.isExpansion && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleImport(item, true)}
+                                className="rounded-md border border-border px-2.5 py-1.5 text-xs text-fg-muted hover:border-border-strong hover:text-fg transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {lang === "ru" ? "Хочу" : "Wishlist"}
+                              </button>
                             )}
-                          >
-                            {isBusy ? (
-                              <>
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                <span>{t("importing")}</span>
-                              </>
-                            ) : item.alreadyOnShelf ? (
-                              <>
-                                <Check className="h-3.5 w-3.5 text-success" />
-                                <span>{t("alreadyOnShelf")}</span>
-                              </>
-                            ) : (
-                              <>
-                                <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-                                <span>{t("importOneClick")}</span>
-                              </>
-                            )}
-                          </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(item.alreadyOnShelf) || isBusy}
+                              onClick={() => handleImport(item, false)}
+                              className={cn(
+                                "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors shrink-0",
+                                item.alreadyOnShelf
+                                  ? "border border-border bg-bg text-fg-muted"
+                                  : "bg-accent text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+                              )}
+                            >
+                              {isBusy ? (
+                                <>
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  <span>{t("importing")}</span>
+                                </>
+                              ) : item.alreadyOnShelf ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5 text-success" />
+                                  <span>{t("alreadyOnShelf")}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                                  <span>{t("importOneClick")}</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );

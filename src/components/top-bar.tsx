@@ -16,6 +16,7 @@ import {
   Boxes,
   Fingerprint,
   ImagePlus,
+  Settings,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -268,6 +269,15 @@ export function TopBar({
                     >
                       <Boxes className="h-3.5 w-3.5" strokeWidth={1.5} />
                       <span>{t("myShelf")}</span>
+                    </Link>
+
+                    <Link
+                      href="/settings"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg"
+                    >
+                      <Settings className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      <span>{lang === "ru" ? "Аккаунт и Passkey" : "Account & Passkeys"}</span>
                     </Link>
 
                     <input

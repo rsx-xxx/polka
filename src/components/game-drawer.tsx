@@ -55,6 +55,7 @@ export function GameDetailDrawer({
   const [ruleMd, setRuleMd] = useState("");
   const [ruleFile, setRuleFile] = useState<File | null>(null);
   const [savingRule, setSavingRule] = useState(false);
+  const [ruleError, setRuleError] = useState<string | null>(null);
 
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState("");
@@ -91,9 +92,6 @@ export function GameDetailDrawer({
   const PRESET_TAGS: Array<{ id: string; en: string; ru: string }> = [
     { id: "favourite", en: "Favourite", ru: "Избранное" },
     { id: "unplayed", en: "Unplayed", ru: "Не играно" },
-    { id: "wishlist", en: "Wishlist", ru: "Хочу" },
-    { id: "solo", en: "Solo", ru: "Соло" },
-    { id: "party", en: "Party", ru: "Пати" },
   ];
 
   const handleToggleTag = async (tagId: string) => {
@@ -257,7 +255,9 @@ export function GameDetailDrawer({
     e.preventDefault();
     if (!game || !ruleTitle.trim()) return;
     setSavingRule(true);
+    setRuleError(null);
     try {
+      let res: Response;
       if (ruleMode === "pdf-upload" && ruleFile) {
         const fd = new FormData();
         fd.set("gameId", String(game.id));
@@ -265,9 +265,9 @@ export function GameDetailDrawer({
         fd.set("category", ruleCat);
         fd.set("title", ruleTitle.trim());
         fd.set("file", ruleFile);
-        await fetch("/api/rulebooks", { method: "POST", body: fd });
+        res = await fetch("/api/rulebooks", { method: "POST", body: fd });
       } else {
-        await fetch("/api/rulebooks", {
+        res = await fetch("/api/rulebooks", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -281,6 +281,11 @@ export function GameDetailDrawer({
           }),
         });
       }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setRuleError(data.error || "Could not save rulebook");
+        return;
+      }
       setShowAddRule(false);
       setRuleTitle("");
       setRuleUrl("");
@@ -289,6 +294,15 @@ export function GameDetailDrawer({
       router.refresh();
     } finally {
       setSavingRule(false);
+    }
+  };
+
+  const handleDeleteRulebook = async (rbId: number) => {
+    if (!isOwner) return;
+    const res = await fetch(`/api/rulebooks?id=${rbId}`, { method: "DELETE" });
+    if (res.ok) {
+      setSelectedRuleId(null);
+      router.refresh();
     }
   };
 
@@ -895,6 +909,8 @@ export function GameDetailDrawer({
                       />
                     )}
 
+                    {ruleError && <p className="text-xs text-danger">{ruleError}</p>}
+
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
@@ -945,27 +961,79 @@ export function GameDetailDrawer({
                   ) : currentRule.type === "markdown" && currentRule.content ? (
                     <MarkdownView content={currentRule.content} />
                   ) : currentRule.urlOrPath ? (
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-fg truncate">
-                          {currentRule.title}
-                        </span>
-                        <a
-                          href={currentRule.urlOrPath}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg border border-border-strong bg-bg px-2.5 py-1 text-xs text-accent hover:bg-surface-hover shrink-0"
-                        >
-                          <span>{t("openPdf")}</span>
-                          <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
-                        </a>
-                      </div>
-                      <iframe
-                        src={currentRule.urlOrPath}
-                        title={currentRule.title}
-                        className="h-[460px] w-full rounded-lg border border-border bg-bg"
-                      />
-                    </div>
+                    (() => {
+                      const url = currentRule.urlOrPath;
+                      const isDirectPdf =
+                        url.startsWith("/api/rulebooks/files/") ||
+                        /\.pdf(\?.*)?$/i.test(url);
+                      let hostLabel = "PDF";
+                      try {
+                        hostLabel = url.startsWith("/")
+                          ? "Polka PDF"
+                          : new URL(url).hostname.replace(/^www\./, "");
+                      } catch {
+                        // ignore
+                      }
+                      return (
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xs font-medium text-fg truncate">
+                                {currentRule.title}
+                              </span>
+                              <span className="rounded bg-bg px-1.5 py-0.5 font-mono text-[10px] text-fg-subtle shrink-0">
+                                {hostLabel}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-md border border-border-strong bg-bg px-2.5 py-1 text-xs text-accent hover:bg-surface-hover"
+                              >
+                                <span>{isDirectPdf ? t("openPdf") : lang === "ru" ? "Открыть" : "Open"}</span>
+                                <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
+                              </a>
+                              {isOwner && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteRulebook(currentRule.id)}
+                                  className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-danger hover:text-danger cursor-pointer"
+                                  title="Delete rulebook"
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isDirectPdf ? (
+                            <iframe
+                              src={url}
+                              title={currentRule.title}
+                              className="h-[460px] w-full rounded-lg border border-border bg-bg"
+                            />
+                          ) : (
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border bg-bg p-4">
+                              <div className="space-y-1 min-w-0">
+                                <p className="text-xs font-medium text-fg">{currentRule.title}</p>
+                                <p className="font-mono text-[11px] text-fg-subtle truncate">{url}</p>
+                              </div>
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg hover:opacity-90 shrink-0"
+                              >
+                                <span>{lang === "ru" ? "Открыть правила" : "Open Rules"}</span>
+                                <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()
                   ) : (
                     <div className="flex items-center gap-2 text-xs text-fg-subtle">
                       <Sparkles className="h-3.5 w-3.5" />

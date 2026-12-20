@@ -10,6 +10,7 @@ import { slugify } from "@/lib/utils";
 const commitSchema = z.object({
   bggId: z.number().int().positive().optional(),
   teseraAlias: z.string().trim().min(1).optional(),
+  wishlist: z.boolean().optional(),
 });
 
 function detectScoreTemplate(titleEn: string, bggId?: number): string {
@@ -153,7 +154,7 @@ export async function POST(req: Request) {
       bggRating: bundle.bggRating,
       mechanics: bundle.mechanics,
       isExpansion: Boolean(bundle.isExpansion && parentGameId),
-      isOwned: true,
+      isOwned: body.wishlist ? false : true,
       parentGameId,
       scoreTemplateKey: detectScoreTemplate(bundle.titleEn, bundle.bggId),
     })

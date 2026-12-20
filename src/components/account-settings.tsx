@@ -1,0 +1,520 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { startRegistration } from "@simplewebauthn/browser";
+import {
+  ArrowLeft,
+  Fingerprint,
+  KeyRound,
+  Trash2,
+  User as UserIcon,
+  ImagePlus,
+  Loader2,
+  Check,
+} from "lucide-react";
+import { useUI } from "@/lib/i18n";
+import type { PublicUser } from "@/lib/auth";
+
+interface PasskeyItem {
+  id: string;
+  deviceName: string;
+  createdAt: string;
+}
+
+export function AccountSettings({ user }: { user: PublicUser }) {
+  const { lang } = useUI();
+  const router = useRouter();
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Profile / Username state
+  const [username, setUsername] = useState(user.username);
+  const [displayName, setDisplayName] = useState(user.displayName);
+  const [bioEn, setBioEn] = useState(user.bioEn || "");
+  const [bioRu, setBioRu] = useState(user.bioRu || "");
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileMsg, setProfileMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+
+  // Password state
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Passkeys state
+  const [passkeys, setPasskeys] = useState<PasskeyItem[]>([]);
+  const [loadingKeys, setLoadingKeys] = useState(true);
+  const [addingKey, setAddingKey] = useState(false);
+  const [keyMsg, setKeyMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const loadPasskeys = async () => {
+    setLoadingKeys(true);
+    try {
+      const res = await fetch("/api/auth/passkey");
+      if (res.ok) {
+        const data = await res.json();
+        setPasskeys(data.passkeys || []);
+      }
+    } finally {
+      setLoadingKeys(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPasskeys();
+  }, []);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileBusy(true);
+    setProfileMsg(null);
+    try {
+      const res = await fetch("/api/auth/session", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username,
+          displayName,
+          bioEn: bioEn.trim() || null,
+          bioRu: bioRu.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setProfileMsg({ ok: false, text: data.error || "Could not save profile" });
+        return;
+      }
+      setProfileMsg({
+        ok: true,
+        text: lang === "ru" ? "Профиль сохранён" : "Profile saved",
+      });
+      router.refresh();
+    } finally {
+      setProfileBusy(false);
+    }
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAvatarBusy(true);
+    try {
+      const fd = new FormData();
+      fd.set("file", file);
+      const res = await fetch("/api/auth/avatar", { method: "POST", body: fd });
+      if (res.ok) router.refresh();
+    } finally {
+      setAvatarBusy(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarBusy(true);
+    try {
+      const res = await fetch("/api/auth/avatar", { method: "DELETE" });
+      if (res.ok) router.refresh();
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwMsg(null);
+    if (newPassword !== confirmPassword) {
+      setPwMsg({
+        ok: false,
+        text: lang === "ru" ? "Пароли не совпадают" : "Passwords do not match",
+      });
+      return;
+    }
+    setPwBusy(true);
+    try {
+      const res = await fetch("/api/auth/session", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: currentPassword || undefined,
+          newPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPwMsg({ ok: false, text: data.error || "Could not update password" });
+        return;
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPwMsg({
+        ok: true,
+        text: lang === "ru" ? "Пароль обновлён" : "Password updated",
+      });
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
+  const handleAddPasskey = async () => {
+    setAddingKey(true);
+    setKeyMsg(null);
+    try {
+      const optRes = await fetch("/api/auth/passkey/register-options", { method: "POST" });
+      if (!optRes.ok) throw new Error("Failed to start passkey registration");
+      const { options, challengeId } = await optRes.json();
+      const attResp = await startRegistration({ optionsJSON: options });
+      const verRes = await fetch("/api/auth/passkey/register-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          response: attResp,
+          challengeId,
+          deviceName: navigator.platform || "Device Passkey",
+        }),
+      });
+      if (!verRes.ok) throw new Error("Passkey verification failed");
+      setKeyMsg({
+        ok: true,
+        text: lang === "ru" ? "Passkey добавлен" : "Passkey added",
+      });
+      await loadPasskeys();
+    } catch (err) {
+      setKeyMsg({
+        ok: false,
+        text:
+          err instanceof Error
+            ? err.message
+            : lang === "ru"
+              ? "Отменено"
+              : "Cancelled",
+      });
+    } finally {
+      setAddingKey(false);
+    }
+  };
+
+  const handleDeletePasskey = async (id: string) => {
+    const res = await fetch(`/api/auth/passkey?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      setPasskeys((prev) => prev.filter((k) => k.id !== id));
+      setKeyMsg({
+        ok: true,
+        text: lang === "ru" ? "Passkey удалён" : "Passkey removed",
+      });
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 sm:px-6 py-8 sm:py-12 space-y-8">
+      <div className="flex items-center justify-between border-b border-border pb-5">
+        <div className="space-y-1">
+          <Link
+            href={`/u/${user.username}`}
+            className="inline-flex items-center gap-1.5 text-xs text-fg-muted hover:text-fg transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>{lang === "ru" ? "Назад к полке" : "Back to shelf"}</span>
+          </Link>
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">
+            {lang === "ru" ? "Аккаунт и безопасность" : "Account & Security"}
+          </h1>
+        </div>
+      </div>
+
+      {/* Section 1: Username, Profile & Avatar */}
+      <section className="rounded-xl border border-border bg-surface p-5 sm:p-6 space-y-5">
+        <div className="flex items-center gap-2">
+          <UserIcon className="h-4 w-4 text-accent" strokeWidth={1.75} />
+          <h2 className="text-sm font-semibold text-fg">
+            {lang === "ru" ? "Профиль и логин" : "Profile & Username"}
+          </h2>
+        </div>
+
+        {/* Avatar row */}
+        <div className="flex items-center gap-4 pb-4 border-b border-border">
+          {user.avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={user.avatarUrl}
+              alt={user.displayName}
+              className="h-14 w-14 rounded-full object-cover border border-border-strong"
+            />
+          ) : (
+            <div
+              className="flex h-14 w-14 items-center justify-center rounded-full font-mono text-lg font-semibold text-bg"
+              style={{ backgroundColor: user.avatarColor }}
+            >
+              {user.displayName.slice(0, 1).toUpperCase()}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              onChange={handleAvatarUpload}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={avatarBusy}
+              onClick={() => avatarInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
+            >
+              <ImagePlus className="h-3.5 w-3.5 text-accent" />
+              <span>
+                {avatarBusy
+                  ? lang === "ru"
+                    ? "Загрузка…"
+                    : "Uploading…"
+                  : lang === "ru"
+                    ? "Загрузить аватар"
+                    : "Upload avatar"}
+              </span>
+            </button>
+            {user.avatarUrl && (
+              <button
+                type="button"
+                disabled={avatarBusy}
+                onClick={handleRemoveAvatar}
+                className="rounded-md px-2.5 py-1.5 text-xs text-fg-subtle hover:text-danger cursor-pointer"
+              >
+                {lang === "ru" ? "Удалить" : "Remove"}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveProfile} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-fg-muted">
+                {lang === "ru" ? "Логин (@username)" : "Username"}
+              </label>
+              <div className="flex items-center rounded-md border border-border bg-bg px-3 py-2 focus-within:border-border-strong">
+                <span className="shrink-0 whitespace-nowrap select-none font-mono text-xs text-fg-subtle mr-1">
+                  /u/
+                </span>
+                <input
+                  required
+                  value={username}
+                  onChange={(e) =>
+                    setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))
+                  }
+                  className="min-w-0 flex-1 bg-transparent font-mono text-sm text-fg outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-fg-muted">
+                {lang === "ru" ? "Имя" : "Display name"}
+              </label>
+              <input
+                required
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-fg-muted">Bio (EN)</label>
+              <input
+                value={bioEn}
+                onChange={(e) => setBioEn(e.target.value)}
+                placeholder="Board game shelf..."
+                className="w-full rounded-md border border-border bg-bg px-3 py-2 text-xs text-fg outline-none focus:border-border-strong"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-fg-muted">Описание (RU)</label>
+              <input
+                value={bioRu}
+                onChange={(e) => setBioRu(e.target.value)}
+                placeholder="Личная полка настолок..."
+                className="w-full rounded-md border border-border bg-bg px-3 py-2 text-xs text-fg outline-none focus:border-border-strong"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            {profileMsg ? (
+              <span className={profileMsg.ok ? "text-xs text-success" : "text-xs text-danger"}>
+                {profileMsg.text}
+              </span>
+            ) : (
+              <span />
+            )}
+            <button
+              type="submit"
+              disabled={profileBusy}
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-4 py-2 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+            >
+              {profileBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+              <span>{lang === "ru" ? "Сохранить профиль" : "Save profile"}</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Section 2: Passkeys (Touch ID / Face ID) */}
+      <section className="rounded-xl border border-border bg-surface p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Fingerprint className="h-4 w-4 text-accent" strokeWidth={1.75} />
+            <h2 className="text-sm font-semibold text-fg">
+              {lang === "ru" ? "Passkeys (Touch ID / Face ID)" : "Passkeys (Touch ID / Face ID)"}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            disabled={addingKey}
+            onClick={handleAddPasskey}
+            className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+          >
+            {addingKey ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Fingerprint className="h-3.5 w-3.5" />
+            )}
+            <span>{lang === "ru" ? "Добавить Passkey" : "Add Passkey"}</span>
+          </button>
+        </div>
+
+        {keyMsg && (
+          <p className={keyMsg.ok ? "text-xs text-success" : "text-xs text-danger"}>
+            {keyMsg.text}
+          </p>
+        )}
+
+        {loadingKeys ? (
+          <p className="text-xs text-fg-subtle py-2">Loading…</p>
+        ) : passkeys.length === 0 ? (
+          <p className="text-xs text-fg-muted py-2">
+            {lang === "ru"
+              ? "Пока нет привязанных Passkey. Добавьте Touch ID или Face ID для быстрого входа без пароля."
+              : "No passkeys registered yet. Add Touch ID or Face ID for instant one-tap sign-in."}
+          </p>
+        ) : (
+          <div className="divide-y divide-border rounded-lg border border-border bg-bg">
+            {passkeys.map((pk) => (
+              <div
+                key={pk.id}
+                className="flex items-center justify-between gap-3 px-3.5 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-fg truncate">{pk.deviceName}</p>
+                  <p className="font-mono text-[11px] text-fg-subtle">
+                    {new Date(pk.createdAt).toLocaleDateString(
+                      lang === "ru" ? "ru-RU" : "en-US",
+                      { month: "short", day: "numeric", year: "numeric" }
+                    )}
+                    {" · "}
+                    {pk.id.slice(0, 12)}…
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDeletePasskey(pk.id)}
+                  className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs text-fg-muted hover:border-danger hover:text-danger cursor-pointer transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{lang === "ru" ? "Удалить" : "Delete"}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Section 3: Change Password */}
+      <section className="rounded-xl border border-border bg-surface p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-4 w-4 text-accent" strokeWidth={1.75} />
+          <h2 className="text-sm font-semibold text-fg">
+            {lang === "ru" ? "Сменить пароль" : "Change Password"}
+          </h2>
+        </div>
+
+        <form onSubmit={handleChangePassword} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-fg-muted">
+              {lang === "ru" ? "Текущий пароль" : "Current password"}
+            </label>
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="••••••••"
+              className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-fg-muted">
+                {lang === "ru" ? "Новый пароль (от 8 символов)" : "New password (8+ chars)"}
+              </label>
+              <input
+                required
+                minLength={8}
+                type="password"
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-fg-muted">
+                {lang === "ru" ? "Повторите пароль" : "Confirm new password"}
+              </label>
+              <input
+                required
+                minLength={8}
+                type="password"
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            {pwMsg ? (
+              <span className={pwMsg.ok ? "text-xs text-success" : "text-xs text-danger"}>
+                {pwMsg.text}
+              </span>
+            ) : (
+              <span />
+            )}
+            <button
+              type="submit"
+              disabled={pwBusy}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-4 py-2 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
+            >
+              {pwBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>{lang === "ru" ? "Обновить пароль" : "Update password"}</span>
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}

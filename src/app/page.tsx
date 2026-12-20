@@ -26,6 +26,7 @@ export default async function HomePage() {
         owner={shelfData.owner}
         currentUser={currentUser}
         games={shelfData.games}
+        wishlist={shelfData.wishlist}
         plays={shelfData.plays}
         events={shelfData.events}
         existingUsers={shelves}

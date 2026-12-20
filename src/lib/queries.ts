@@ -121,6 +121,15 @@ export async function getShelfDataByUsername(username?: string) {
       playsCount: playCounts.get(g.id) || 0,
     }));
 
+  const wishlistGames: ShelfGameDTO[] = ownerGames
+    .filter((g) => !g.isExpansion && !g.isOwned)
+    .map((g) => ({
+      ...g,
+      expansions: expansionsByParent.get(g.id) || [],
+      rulebooks: rulebooksByGame.get(g.id) || [],
+      playsCount: playCounts.get(g.id) || 0,
+    }));
+
   // Enrich plays + results + player leaderboard
   const ownerPlayers = db
     .select()
@@ -169,6 +178,7 @@ export async function getShelfDataByUsername(username?: string) {
   return {
     owner,
     games: shelfGames,
+    wishlist: wishlistGames,
     players: ownerPlayers,
     plays: playHistory,
     events: ownerEvents,

@@ -26,11 +26,13 @@ import { MarkdownView } from "./markdown-view";
 
 export function GameDetailDrawer({
   game,
+  allBaseGames = [],
   ownerUsername,
   isOwner,
   onClose,
 }: {
   game: ShelfGameDTO | null;
+  allBaseGames?: ShelfGameDTO[];
   ownerUsername: string;
   isOwner: boolean;
   onClose: () => void;
@@ -56,6 +58,74 @@ export function GameDetailDrawer({
 
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState("");
+  const [bggSyncInput, setBggSyncInput] = useState("");
+  const [bggSyncStatus, setBggSyncStatus] = useState<string | null>(null);
+  const [nestingParentId, setNestingParentId] = useState<string>("");
+
+  const PRESET_TAGS: Array<{ id: string; en: string; ru: string }> = [
+    { id: "favourite", en: "Favourite", ru: "Избранное" },
+    { id: "unplayed", en: "Unplayed", ru: "Не играно" },
+    { id: "wishlist", en: "Wishlist", ru: "Хочу" },
+    { id: "solo", en: "Solo", ru: "Соло" },
+    { id: "party", en: "Party", ru: "Пати" },
+  ];
+
+  const handleToggleTag = async (tagId: string) => {
+    if (!game || !isOwner) return;
+    const current = Array.isArray(game.tags) ? game.tags : [];
+    const next = current.includes(tagId)
+      ? current.filter((t) => t !== tagId)
+      : [...current, tagId];
+    await fetch(`/api/games/${game.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tags: next }),
+    });
+    router.refresh();
+  };
+
+  const handleSyncBgg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!game) return;
+    const m = bggSyncInput.trim().match(/(\d{2,8})/);
+    if (!m) return;
+    setBggSyncStatus(lang === "ru" ? "Синхронизация…" : "Syncing…");
+    const res = await fetch(`/api/games/${game.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ syncBggId: Number(m[1]) }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setBggSyncStatus(
+        lang === "ru"
+          ? `Готово: +${data.syncedExpansions ?? 0} доп.`
+          : `Synced +${data.syncedExpansions ?? 0} expansions`
+      );
+      setBggSyncInput("");
+      router.refresh();
+    } else {
+      setBggSyncStatus(data.error || "Failed");
+    }
+  };
+
+  const handleNestIntoBase = async () => {
+    if (!game || !nestingParentId) return;
+    const res = await fetch(`/api/games/${game.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        isExpansion: true,
+        parentGameId: Number(nestingParentId),
+        isOwned: true,
+      }),
+    });
+    if (res.ok) {
+      setNestingParentId("");
+      onClose();
+      router.refresh();
+    }
+  };
 
   useEffect(() => {
     if (!game) return;
@@ -321,6 +391,95 @@ export function GameDetailDrawer({
                           {m}
                         </span>
                       ))}
+                    </div>
+                  )}
+
+                  {/* Game Tags (Favourite, Unplayed, etc.) */}
+                  {(isOwner || (Array.isArray(game.tags) && game.tags.length > 0)) && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {PRESET_TAGS.map((tag) => {
+                        const active = Array.isArray(game.tags) && game.tags.includes(tag.id);
+                        if (!isOwner && !active) return null;
+                        return (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            disabled={!isOwner}
+                            onClick={() => handleToggleTag(tag.id)}
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors",
+                              active
+                                ? "border-accent bg-accent-muted text-accent font-medium"
+                                : "border-border bg-bg text-fg-subtle hover:text-fg",
+                              isOwner ? "cursor-pointer" : "cursor-default"
+                            )}
+                          >
+                            {tag.id === "favourite" && (
+                              <Star className={cn("h-2.5 w-2.5", active && "fill-current")} />
+                            )}
+                            <span>{lang === "ru" ? tag.ru : tag.en}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Owner quick tools: Sync BGG ID / Nest as expansion */}
+                  {isOwner && (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
+                      <form onSubmit={handleSyncBgg} className="flex items-center gap-1.5">
+                        <input
+                          value={bggSyncInput}
+                          onChange={(e) => setBggSyncInput(e.target.value)}
+                          placeholder={
+                            game.bggId
+                              ? `BGG #${game.bggId}`
+                              : lang === "ru"
+                                ? "BGG ID / ссылка для допов"
+                                : "BGG ID / URL to sync exps"
+                          }
+                          className="w-44 rounded-md border border-border bg-bg px-2 py-1 font-mono text-[11px] text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong"
+                        />
+                        <button
+                          type="submit"
+                          className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] text-fg-muted hover:text-fg cursor-pointer"
+                        >
+                          {lang === "ru" ? "Синхр." : "Sync"}
+                        </button>
+                        {bggSyncStatus && (
+                          <span className="font-mono text-[10px] text-accent">{bggSyncStatus}</span>
+                        )}
+                      </form>
+
+                      {allBaseGames.length > 1 && (
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={nestingParentId}
+                            onChange={(e) => setNestingParentId(e.target.value)}
+                            className="max-w-[170px] rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg-muted outline-none"
+                          >
+                            <option value="">
+                              {lang === "ru" ? "Сделать допом к…" : "Nest under base…"}
+                            </option>
+                            {allBaseGames
+                              .filter((b) => b.id !== game.id)
+                              .map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {pick(b.titleEn, b.titleRu)}
+                                </option>
+                              ))}
+                          </select>
+                          {nestingParentId && (
+                            <button
+                              type="button"
+                              onClick={handleNestIntoBase}
+                              className="rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-accent-fg cursor-pointer"
+                            >
+                              {lang === "ru" ? "Вложить" : "Nest"}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

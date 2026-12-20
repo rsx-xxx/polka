@@ -53,25 +53,33 @@ export async function POST(req: Request) {
     );
   }
 
-  // Check if this game/expansion already exists on the user's shelf
-  const existing = bundle.bggId
-    ? db
-        .select()
-        .from(games)
-        .where(and(eq(games.ownerId, user.id), eq(games.bggId, bundle.bggId)))
-        .get()
-    : bundle.teseraAlias
-      ? db
-          .select()
-          .from(games)
-          .where(and(eq(games.ownerId, user.id), eq(games.teseraAlias, bundle.teseraAlias)))
-          .get()
-      : undefined;
+  const normTitle = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, " ").trim();
+  const bundleTitleNorm = normTitle(bundle.titleEn);
+
+  const ownerGames = db
+    .select()
+    .from(games)
+    .where(eq(games.ownerId, user.id))
+    .all();
+
+  // Check if this game/expansion already exists on the user's shelf (by bggId, teseraAlias, or normalized title)
+  const existing = ownerGames.find(
+    (g) =>
+      (bundle.bggId && g.bggId === bundle.bggId) ||
+      (bundle.teseraAlias && g.teseraAlias === bundle.teseraAlias) ||
+      (bundleTitleNorm && normTitle(g.titleEn) === bundleTitleNorm)
+  );
 
   if (existing) {
     if (!existing.isOwned) {
       db.update(games)
-        .set({ isOwned: true, coverUrl: existing.coverUrl || bundle.coverUrl })
+        .set({
+          isOwned: true,
+          bggId: existing.bggId || bundle.bggId,
+          teseraAlias: existing.teseraAlias || bundle.teseraAlias,
+          coverUrl: existing.coverUrl || bundle.coverUrl,
+        })
         .where(eq(games.id, existing.id))
         .run();
       return NextResponse.json({
@@ -84,21 +92,36 @@ export async function POST(req: Request) {
     return NextResponse.json({ game: existing, duplicate: true });
   }
 
-  // If importing an expansion directly, attach to the matching base game on the user's shelf if present
+  // If importing an expansion directly, attach to the matching base game on the user's shelf
+  // Match by parentBggId OR by title prefix (e.g. "Radlands: Cult of Chrome" -> "Radlands")
   let parentGameId: number | null = null;
-  if (bundle.isExpansion && bundle.parentBggId) {
-    const parent = db
-      .select({ id: games.id })
-      .from(games)
-      .where(
-        and(
-          eq(games.ownerId, user.id),
-          eq(games.bggId, bundle.parentBggId),
-          eq(games.isExpansion, false)
-        )
-      )
-      .get();
-    if (parent) parentGameId = parent.id;
+  const baseGames = ownerGames.filter((g) => !g.isExpansion && g.isOwned);
+  if (bundle.parentBggId) {
+    const byBgg = baseGames.find((g) => g.bggId === bundle.parentBggId);
+    if (byBgg) parentGameId = byBgg.id;
+  }
+  if (!parentGameId) {
+    const lowerEn = bundle.titleEn.toLowerCase();
+    const lowerRu = (bundle.titleRu || "").toLowerCase();
+    const prefixMatch = baseGames.find((base) => {
+      const bEn = base.titleEn.toLowerCase().trim();
+      const bRu = (base.titleRu || "").toLowerCase().trim();
+      const enStarts =
+        bEn.length >= 4 &&
+        (lowerEn.startsWith(`${bEn}:`) ||
+          lowerEn.startsWith(`${bEn} –`) ||
+          lowerEn.startsWith(`${bEn} -`));
+      const ruStarts =
+        bRu.length >= 4 &&
+        (lowerRu.startsWith(`${bRu}:`) ||
+          lowerRu.startsWith(`${bRu}.`) ||
+          lowerRu.startsWith(`${bRu} –`) ||
+          lowerRu.startsWith(`${bRu} -`));
+      return enStarts || ruStarts;
+    });
+    if (prefixMatch && (bundle.isExpansion || /expansion|дополнен|promo|pack|cult of chrome|cosmic storm/i.test(lowerEn + " " + lowerRu))) {
+      parentGameId = prefixMatch.id;
+    }
   }
 
   const slug = uniqueOwnerSlug(user.id, bundle.titleEn || bundle.titleRu || "game");

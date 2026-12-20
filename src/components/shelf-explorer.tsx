@@ -14,6 +14,7 @@ import {
   Loader2,
   Check,
   ExternalLink,
+  Dices,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -70,6 +71,8 @@ export function ShelfExplorer({
   const [mechanic, setMechanic] = useState<string>("");
   const [onlyRuRules, setOnlyRuRules] = useState(false);
   const [onlyWithExpansions, setOnlyWithExpansions] = useState(false);
+  const [onlyFavourite, setOnlyFavourite] = useState(false);
+  const [onlyUnplayed, setOnlyUnplayed] = useState(false);
 
   // Inline quick-import suggestions when typing on main page with no shelf matches
   const [inlineCandidates, setInlineCandidates] = useState<CandidateWithStatus[]>([]);
@@ -135,6 +138,10 @@ export function ShelfExplorer({
 
       if (onlyWithExpansions && ownedExps.length === 0) return false;
 
+      const gameTags = Array.isArray(g.tags) ? g.tags : [];
+      if (onlyFavourite && !gameTags.includes("favourite")) return false;
+      if (onlyUnplayed && !(gameTags.includes("unplayed") || g.playsCount === 0)) return false;
+
       return true;
     });
   }, [
@@ -146,6 +153,8 @@ export function ShelfExplorer({
     mechanic,
     onlyRuRules,
     onlyWithExpansions,
+    onlyFavourite,
+    onlyUnplayed,
   ]);
 
   const trimmedSearch = search.trim();
@@ -222,7 +231,9 @@ export function ShelfExplorer({
     weightBand !== "all" ||
     Boolean(mechanic) ||
     onlyRuRules ||
-    onlyWithExpansions;
+    onlyWithExpansions ||
+    onlyFavourite ||
+    onlyUnplayed;
 
   const resetFilters = () => {
     setSearch("");
@@ -232,6 +243,14 @@ export function ShelfExplorer({
     setMechanic("");
     setOnlyRuRules(false);
     setOnlyWithExpansions(false);
+    setOnlyFavourite(false);
+    setOnlyUnplayed(false);
+  };
+
+  const handlePickRandom = () => {
+    if (filteredGames.length === 0) return;
+    const choice = filteredGames[Math.floor(Math.random() * filteredGames.length)];
+    setSelectedGameSlug(choice.slug);
   };
 
   // Player Leaderboard & Game Stats computed cleanly from Play Log
@@ -307,18 +326,28 @@ export function ShelfExplorer({
     <div className="mx-auto max-w-7xl px-4 sm:px-6 py-7 sm:py-10 space-y-7">
       {/* Editorial Shelf Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5 border-b border-border pb-5">
-        <div className="space-y-1.5">
-          <div className="flex items-baseline gap-3">
-            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-fg">
-              {owner.displayName}
-            </h1>
-            <span className="font-mono text-xs text-fg-subtle">@{owner.username}</span>
-          </div>
-          {pick(owner.bioEn, owner.bioRu) && (
-            <p className="text-sm text-fg-muted max-w-2xl leading-relaxed">
-              {pick(owner.bioEn, owner.bioRu)}
-            </p>
+        <div className="flex items-center gap-4">
+          {owner.avatarUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={owner.avatarUrl}
+              alt={owner.displayName}
+              className="h-12 w-12 rounded-full object-cover border border-border-strong shrink-0"
+            />
           )}
+          <div className="space-y-1.5">
+            <div className="flex items-baseline gap-3">
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-fg">
+                {owner.displayName}
+              </h1>
+              <span className="font-mono text-xs text-fg-subtle">@{owner.username}</span>
+            </div>
+            {pick(owner.bioEn, owner.bioRu) && (
+              <p className="text-sm text-fg-muted max-w-2xl leading-relaxed">
+                {pick(owner.bioEn, owner.bioRu)}
+              </p>
+            )}
+          </div>
         </div>
 
         {/* Clean Underline Navigation Tabs */}
@@ -485,6 +514,33 @@ export function ShelfExplorer({
                   <span>{t("hasExpansions")}</span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => setOnlyFavourite((v) => !v)}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
+                    onlyFavourite
+                      ? "border-accent bg-accent-muted text-accent font-medium"
+                      : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
+                  )}
+                >
+                  <Star className={cn("h-3 w-3", onlyFavourite && "fill-current")} strokeWidth={1.75} />
+                  <span>{lang === "ru" ? "Избранное" : "Favourite"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setOnlyUnplayed((v) => !v)}
+                  className={cn(
+                    "rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
+                    onlyUnplayed
+                      ? "border-accent bg-accent-muted text-accent font-medium"
+                      : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
+                  )}
+                >
+                  {lang === "ru" ? "Не играно" : "Unplayed"}
+                </button>
+
                 {hasActiveFilters && (
                   <button
                     type="button"
@@ -497,9 +553,22 @@ export function ShelfExplorer({
                 )}
               </div>
 
-              <span className="font-mono text-xs text-fg-subtle tabular-nums">
-                {filteredGames.length} {t("gamesCount")}
-              </span>
+              <div className="flex items-center gap-3">
+                {filteredGames.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={handlePickRandom}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-xs text-fg-muted hover:text-accent hover:border-border-strong cursor-pointer transition-colors"
+                    title={lang === "ru" ? "Случайная игра из отфильтрованных" : "Pick a random game from filtered results"}
+                  >
+                    <Dices className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>{lang === "ru" ? "Случайная" : "Pick"}</span>
+                  </button>
+                )}
+                <span className="font-mono text-xs text-fg-subtle tabular-nums">
+                  {filteredGames.length} {t("gamesCount")}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -707,6 +776,9 @@ export function ShelfExplorer({
                   );
                   const isBestAtFilteredCount =
                     playerCount !== null && game.bestPlayers.includes(playerCount);
+                  const gameTags = Array.isArray(game.tags) ? game.tags : [];
+                  const isFavourite = gameTags.includes("favourite");
+                  const isTaggedUnplayed = gameTags.includes("unplayed");
                   const hasRu =
                     game.rulebooks.some((r) => r.language === "ru") ||
                     ownedExps.some((e) => e.rulebooks.some((r) => r.language === "ru"));
@@ -741,10 +813,20 @@ export function ShelfExplorer({
                         {/* Minimal High-Contrast Corner Markers */}
                         <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-1.5 pointer-events-none">
                           <div className="flex flex-wrap gap-1.5">
+                            {isFavourite && (
+                              <span className="inline-flex items-center gap-1 rounded bg-accent px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">
+                                <Star className="h-2.5 w-2.5 fill-current" />
+                              </span>
+                            )}
                             {isBestAtFilteredCount && (
                               <span className="inline-flex items-center gap-1 rounded bg-accent px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">
                                 <Star className="h-2.5 w-2.5 fill-current" />
                                 {t("bestAt")} {playerCount}
+                              </span>
+                            )}
+                            {isTaggedUnplayed && (
+                              <span className="rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-200">
+                                {lang === "ru" ? "Новое" : "Unplayed"}
                               </span>
                             )}
                           </div>
@@ -1111,6 +1193,7 @@ export function ShelfExplorer({
       {/* Slide-over Game Detail Drawer */}
       <GameDetailDrawer
         game={activeGame}
+        allBaseGames={games}
         ownerUsername={owner.username}
         isOwner={isOwner}
         onClose={() => setSelectedGameSlug(null)}

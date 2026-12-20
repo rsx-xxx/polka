@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startRegistration } from "@simplewebauthn/browser";
@@ -15,6 +15,7 @@ import {
   Copy,
   Boxes,
   Fingerprint,
+  ImagePlus,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -39,6 +40,25 @@ export function TopBar({
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [passkeyStatus, setPasskeyStatus] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAvatarBusy(true);
+    try {
+      const fd = new FormData();
+      fd.set("file", file);
+      const res = await fetch("/api/auth/avatar", { method: "POST", body: fd });
+      if (res.ok) {
+        router.refresh();
+      }
+    } finally {
+      setAvatarBusy(false);
+      e.target.value = "";
+    }
+  };
 
   const handleSignOut = async () => {
     await fetch("/api/auth/session", { method: "DELETE" });
@@ -117,10 +137,19 @@ export function TopBar({
                         : "text-fg-muted hover:text-fg hover:bg-surface"
                     )}
                   >
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ backgroundColor: s.avatarColor }}
-                    />
+                    {s.avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={s.avatarUrl}
+                        alt={s.displayName}
+                        className="h-4 w-4 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: s.avatarColor }}
+                      />
+                    )}
                     <span>@{s.username}</span>
                     <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
                       {s.gameCount}
@@ -202,10 +231,19 @@ export function TopBar({
                 onClick={() => setMenuOpen((v) => !v)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer"
               >
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ backgroundColor: currentUser.avatarColor }}
-                />
+                {currentUser.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.displayName}
+                    className="h-4 w-4 rounded-full object-cover"
+                  />
+                ) : (
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: currentUser.avatarColor }}
+                  />
+                )}
                 <span className="max-w-[96px] truncate">@{currentUser.username}</span>
               </button>
 
@@ -231,6 +269,35 @@ export function TopBar({
                       <Boxes className="h-3.5 w-3.5" strokeWidth={1.5} />
                       <span>{t("myShelf")}</span>
                     </Link>
+
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={handleAvatarUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={avatarBusy}
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer disabled:opacity-50"
+                    >
+                      <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      <span>
+                        {avatarBusy
+                          ? lang === "ru"
+                            ? "Загрузка…"
+                            : "Uploading…"
+                          : currentUser.avatarUrl
+                            ? lang === "ru"
+                              ? "Сменить аватар"
+                              : "Change avatar"
+                            : lang === "ru"
+                              ? "Добавить аватар"
+                              : "Upload avatar"}
+                      </span>
+                    </button>
 
                     <button
                       type="button"

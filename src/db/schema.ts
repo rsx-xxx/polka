@@ -16,6 +16,7 @@ export const users = sqliteTable("users", {
   bioEn: text("bio_en"),
   bioRu: text("bio_ru"),
   avatarColor: text("avatar_color").notNull().default("#E5A94C"),
+  avatarUrl: text("avatar_url"),
   isAdmin: integer("is_admin", { mode: "boolean" }).notNull().default(false),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
@@ -103,6 +104,7 @@ export const games = sqliteTable(
     weight: real("weight").notNull().default(0),
     bggRating: real("bgg_rating"),
     mechanics: text("mechanics", { mode: "json" }).$type<string[]>().notNull().default([]),
+    tags: text("tags", { mode: "json" }).$type<string[]>().notNull().default([]),
     isExpansion: integer("is_expansion", { mode: "boolean" }).notNull().default(false),
     isOwned: integer("is_owned", { mode: "boolean" }).notNull().default(true),
     parentGameId: integer("parent_game_id").references((): AnySQLiteColumn => games.id, {

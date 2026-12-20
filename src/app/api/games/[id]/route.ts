@@ -4,16 +4,45 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { games } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { fetchBggById } from "@/lib/importers/bgg";
+import { slugify } from "@/lib/utils";
 
 const patchGameSchema = z.object({
   isOwned: z.boolean().optional(),
+  isExpansion: z.boolean().optional(),
+  parentGameId: z.number().int().positive().nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(24)).max(12).optional(),
   hostNotesEn: z.string().max(1000).nullable().optional(),
   hostNotesRu: z.string().max(1000).nullable().optional(),
   minPlayers: z.number().int().min(1).max(30).optional(),
   maxPlayers: z.number().int().min(1).max(30).optional(),
   playTimeMin: z.number().int().min(5).max(1200).optional(),
   scoreTemplateKey: z.string().max(40).optional(),
+  syncBggId: z.number().int().positive().optional(),
 });
+
+function normalizeTitleKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9а-яё]+/gi, " ")
+    .trim();
+}
+
+function uniqueOwnerSlug(ownerId: number, desired: string): string {
+  const base = slugify(desired);
+  let candidate = base;
+  let suffix = 2;
+  while (
+    db
+      .select({ id: games.id })
+      .from(games)
+      .where(and(eq(games.ownerId, ownerId), eq(games.slug, candidate)))
+      .get()
+  ) {
+    candidate = `${base}-${suffix++}`;
+  }
+  return candidate;
+}
 
 export async function PATCH(
   req: Request,
@@ -37,15 +66,101 @@ export async function PATCH(
     return NextResponse.json({ error: "Game not found on your shelf" }, { status: 404 });
   }
 
-  const patch = patchGameSchema.parse(await req.json());
-  const [updated] = db
-    .update(games)
-    .set(patch)
-    .where(eq(games.id, gameId))
-    .returning()
-    .all();
+  const { syncBggId, ...patch } = patchGameSchema.parse(await req.json());
 
-  return NextResponse.json({ game: updated });
+  // Validate parentGameId belongs to the same owner and isn't self
+  if (patch.parentGameId !== undefined && patch.parentGameId !== null) {
+    if (patch.parentGameId === gameId) {
+      return NextResponse.json({ error: "Cannot nest a game inside itself" }, { status: 400 });
+    }
+    const parent = db
+      .select({ id: games.id })
+      .from(games)
+      .where(and(eq(games.id, patch.parentGameId), eq(games.ownerId, user.id)))
+      .get();
+    if (!parent) {
+      return NextResponse.json({ error: "Parent game not found" }, { status: 404 });
+    }
+  }
+
+  // Optional 1-click BGG ID link + expansion sync for games whose Tesera entry lacked bggId
+  let syncedExpansions = 0;
+  if (syncBggId) {
+    const bgg = await fetchBggById(syncBggId);
+    if (!bgg) {
+      return NextResponse.json({ error: "Could not fetch BGG game" }, { status: 404 });
+    }
+    db.update(games)
+      .set({
+        bggId: bgg.bggId,
+        coverUrl: existing.coverUrl || bgg.coverUrl,
+        minPlayers: bgg.minPlayers || existing.minPlayers,
+        maxPlayers: bgg.maxPlayers || existing.maxPlayers,
+        bestPlayers: bgg.bestPlayers.length ? bgg.bestPlayers : existing.bestPlayers,
+        recommendedPlayers: bgg.recommendedPlayers.length
+          ? bgg.recommendedPlayers
+          : existing.recommendedPlayers,
+        minPlayTime: bgg.minPlayTime || existing.minPlayTime,
+        maxPlayTime: bgg.maxPlayTime || existing.maxPlayTime,
+        playTimeMin: bgg.maxPlayTime || existing.playTimeMin,
+        weight: bgg.weight || existing.weight,
+        bggRating: bgg.bggRating || existing.bggRating,
+        mechanics: bgg.mechanics.length ? bgg.mechanics : existing.mechanics,
+      })
+      .where(eq(games.id, gameId))
+      .run();
+
+    const existingChildren = db
+      .select({ bggId: games.bggId, titleEn: games.titleEn })
+      .from(games)
+      .where(and(eq(games.ownerId, user.id), eq(games.parentGameId, gameId)))
+      .all();
+    const seenBgg = new Set(existingChildren.map((c) => c.bggId).filter(Boolean));
+    const seenTitles = new Set(existingChildren.map((c) => normalizeTitleKey(c.titleEn)));
+
+    for (const exp of bgg.expansions) {
+      if (exp.bggId && seenBgg.has(exp.bggId)) continue;
+      const tKey = normalizeTitleKey(exp.titleEn);
+      if (seenTitles.has(tKey)) continue;
+      if (exp.bggId) seenBgg.add(exp.bggId);
+      seenTitles.add(tKey);
+
+      db.insert(games)
+        .values({
+          ownerId: user.id,
+          bggId: exp.bggId,
+          slug: uniqueOwnerSlug(user.id, exp.titleEn),
+          titleEn: exp.titleEn,
+          yearPublished: exp.yearPublished,
+          minPlayers: existing.minPlayers,
+          maxPlayers: existing.maxPlayers,
+          minPlayTime: existing.minPlayTime,
+          maxPlayTime: existing.maxPlayTime,
+          playTimeMin: existing.playTimeMin,
+          weight: existing.weight,
+          isExpansion: true,
+          isOwned: false,
+          parentGameId: gameId,
+        })
+        .run();
+      syncedExpansions++;
+    }
+  }
+
+  let updated = existing;
+  if (Object.keys(patch).length > 0) {
+    const [row] = db
+      .update(games)
+      .set(patch)
+      .where(eq(games.id, gameId))
+      .returning()
+      .all();
+    updated = row;
+  } else {
+    updated = db.select().from(games).where(eq(games.id, gameId)).get() || existing;
+  }
+
+  return NextResponse.json({ game: updated, syncedExpansions });
 }
 
 export async function DELETE(

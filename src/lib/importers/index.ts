@@ -1,5 +1,6 @@
 import { fetchBggById, fetchBggExpansions, searchBggXml } from "./bgg";
 import { fetchTeseraGameByAlias, searchTeseraGames } from "./tesera";
+import { searchWikidataBgg } from "./wikidata";
 import type {
   DiscoveredRulebook,
   ImportedExpansion,
@@ -109,10 +110,11 @@ export async function searchGamesCombined(rawQuery: string): Promise<ImportSearc
     }
   }
 
-  // 3. Parallel search across Tesera + BGG XML API2 (if token present)
-  const [teseraHits, bggHits] = await Promise.all([
+  // 3. Parallel search across Tesera + BGG XML API2 (if token present) + Wikidata P2339
+  const [teseraHits, bggHits, wikidataHits] = await Promise.all([
     searchTeseraGames(query),
     searchBggXml(query),
+    searchWikidataBgg(query),
   ]);
 
   // Enrich top 5 Tesera hits in parallel to surface exact bggId, English title & expansion lists
@@ -144,6 +146,14 @@ export async function searchGamesCombined(rawQuery: string): Promise<ImportSearc
   const seenAlias = new Set<string>(
     merged.map((m) => m.teseraAlias).filter((x): x is string => Boolean(x))
   );
+
+  // Merge Wikidata P2339 hits (tokenless BGG IDs)
+  for (const w of wikidataHits) {
+    if (w.bggId && !seenBgg.has(w.bggId)) {
+      seenBgg.add(w.bggId);
+      merged.push(w);
+    }
+  }
 
   // Merge BGG XML search hits (both base games & expansions)
   for (const b of bggHits) {
@@ -238,18 +248,24 @@ export async function fetchFullImportBundle(opts: {
 
   const isExpansion = Boolean(bgg?.isExpansion || tesera?.isExpansion);
 
-  // Merge expansions by bggId or normalized title
+  // Merge expansions by bggId OR normalized title so BGG + Tesera never duplicate
+  const normExpTitle = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, " ").trim();
   const expansionMap = new Map<string, ImportedExpansion>();
+  const bggKeyToNorm = new Map<number, string>();
   for (const exp of bgg?.expansions || []) {
-    const key = exp.bggId ? `bgg:${exp.bggId}` : exp.titleEn.toLowerCase();
+    const key = normExpTitle(exp.titleEn);
     expansionMap.set(key, { ...exp });
+    if (exp.bggId) bggKeyToNorm.set(exp.bggId, key);
   }
   for (const exp of tesera?.expansions || []) {
-    const key = exp.bggId ? `bgg:${exp.bggId}` : exp.titleEn.toLowerCase();
+    const normKey = normExpTitle(exp.titleEn);
+    const key = (exp.bggId && bggKeyToNorm.get(exp.bggId)) || normKey;
     const prev = expansionMap.get(key);
     if (prev) {
       expansionMap.set(key, {
         ...prev,
+        bggId: prev.bggId ?? exp.bggId,
         teseraId: exp.teseraId ?? prev.teseraId,
         teseraAlias: exp.teseraAlias ?? prev.teseraAlias,
         titleRu: exp.titleRu ?? prev.titleRu,

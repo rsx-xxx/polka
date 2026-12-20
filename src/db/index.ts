@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
   bio_en TEXT,
   bio_ru TEXT,
   avatar_color TEXT NOT NULL DEFAULT '#E5A94C',
+  avatar_url TEXT,
   is_admin INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
 );
@@ -79,6 +80,7 @@ CREATE TABLE IF NOT EXISTS games (
   weight REAL NOT NULL DEFAULT 0,
   bgg_rating REAL,
   mechanics TEXT NOT NULL DEFAULT '[]',
+  tags TEXT NOT NULL DEFAULT '[]',
   is_expansion INTEGER NOT NULL DEFAULT 0,
   is_owned INTEGER NOT NULL DEFAULT 1,
   parent_game_id INTEGER REFERENCES games(id) ON DELETE CASCADE,
@@ -184,6 +186,19 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   sqlite.pragma("foreign_keys = ON");
   sqlite.pragma("busy_timeout = 5000");
   sqlite.exec(BOOTSTRAP_SQL);
+  // Idempotent column migrations for existing production SQLite files
+  const userCols = (sqlite.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>).map(
+    (c) => c.name
+  );
+  if (!userCols.includes("avatar_url")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT;");
+  }
+  const gameCols = (sqlite.prepare("PRAGMA table_info(games)").all() as Array<{ name: string }>).map(
+    (c) => c.name
+  );
+  if (!gameCols.includes("tags")) {
+    sqlite.exec("ALTER TABLE games ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';");
+  }
   return drizzle(sqlite, { schema });
 }
 

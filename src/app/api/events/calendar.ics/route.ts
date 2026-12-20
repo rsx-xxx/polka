@@ -16,29 +16,45 @@ function escapeIcs(s: string): string {
 
 export async function GET(req: Request) {
   const { searchParams, origin } = new URL(req.url);
+  const slug = (searchParams.get("slug") || "").trim();
   const username = (searchParams.get("u") || "").trim().toLowerCase();
-  const owner = username
-    ? db.select().from(users).where(eq(users.username, username)).get()
-    : db.select().from(users).limit(1).get();
 
-  if (!owner) {
-    return new NextResponse("User not found", { status: 404 });
+  let rows: Array<typeof events.$inferSelect> = [];
+  let calName = "Polka Game Nights";
+  let filename = "polka-nights.ics";
+
+  if (slug) {
+    const single = db.select().from(events).where(eq(events.slug, slug)).get();
+    if (!single) return new NextResponse("Event not found", { status: 404 });
+    rows = [single];
+    calName = single.title;
+    filename = `${single.slug}.ics`;
+  } else {
+    const owner = username
+      ? db.select().from(users).where(eq(users.username, username)).get()
+      : db.select().from(users).limit(1).get();
+    if (!owner) {
+      return new NextResponse("User not found", { status: 404 });
+    }
+    rows = db
+      .select()
+      .from(events)
+      .where(eq(events.ownerId, owner.id))
+      .orderBy(desc(events.scheduledAt))
+      .all();
+    calName = `Polka Game Nights (@${owner.username})`;
+    filename = `polka-${owner.username}.ics`;
   }
 
-  const rows = db
-    .select()
-    .from(events)
-    .where(eq(events.ownerId, owner.id))
-    .orderBy(desc(events.scheduledAt))
-    .all();
-
+  const ownerIds = Array.from(new Set(rows.map((r) => r.ownerId)));
   const gameMap = new Map(
-    db
-      .select({ id: games.id, titleEn: games.titleEn, titleRu: games.titleRu })
-      .from(games)
-      .where(eq(games.ownerId, owner.id))
-      .all()
-      .map((g) => [g.id, g])
+    ownerIds.length > 0
+      ? db
+          .select({ id: games.id, titleEn: games.titleEn, titleRu: games.titleRu })
+          .from(games)
+          .all()
+          .map((g) => [g.id, g])
+      : []
   );
 
   const appOrigin = process.env.NEXT_PUBLIC_APP_URL || origin;
@@ -48,7 +64,7 @@ export async function GET(req: Request) {
     "PRODID:-//Polka//Game Nights//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    `X-WR-CALNAME:Polka Game Nights (@${owner.username})`,
+    `X-WR-CALNAME:${escapeIcs(calName)}`,
   ];
 
   for (const ev of rows) {
@@ -70,6 +86,7 @@ export async function GET(req: Request) {
       `DTSTART:${formatIcsDate(start)}`,
       `DTEND:${formatIcsDate(end)}`,
       `SUMMARY:${escapeIcs(ev.title)}`,
+      ...(ev.location ? [`LOCATION:${escapeIcs(ev.location)}`] : []),
       `DESCRIPTION:${escapeIcs(descParts.join("\n"))}`,
       `URL:${appOrigin}/night/${ev.slug}`,
       "END:VEVENT"
@@ -82,7 +99,7 @@ export async function GET(req: Request) {
     status: 200,
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": `inline; filename="polka-${owner.username}.ics"`,
+      "Content-Disposition": `${slug ? "attachment" : "inline"}; filename="${filename}"`,
       "Cache-Control": "public, max-age=300",
     },
   });

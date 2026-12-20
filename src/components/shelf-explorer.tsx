@@ -2641,13 +2641,11 @@ export function ShelfExplorer({
               .filter((ev) => isPastEvent(ev))
               .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
 
-            const buildGoogleCalUrl = (ev: GameNightEvent, gameTitle?: string) => {
-              const fmt = (d: Date) =>
-                d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-              const start = new Date(ev.scheduledAt);
-              const end = ev.endsAt
-                ? new Date(ev.endsAt)
-                : new Date(start.getTime() + (ev.maxDurationMin || 180) * 60 * 1000);
+            const handleAddEventToCalendar = (ev: GameNightEvent, gameTitle?: string) => {
+              const startMs = new Date(ev.scheduledAt).getTime();
+              const endMs = ev.endsAt
+                ? new Date(ev.endsAt).getTime()
+                : startMs + (ev.maxDurationMin || 180) * 60 * 1000;
               const details = [
                 gameTitle ? `Game: ${gameTitle}` : null,
                 ev.notes || null,
@@ -2655,9 +2653,32 @@ export function ShelfExplorer({
               ]
                 .filter(Boolean)
                 .join("\n");
-              return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(
-                ev.title
-              )}&dates=${fmt(start)}/${fmt(end)}&details=${encodeURIComponent(details)}`;
+
+              const androidBridge = (
+                window as unknown as {
+                  PolkaAndroid?: {
+                    addToCalendar?: (
+                      title: string,
+                      startMs: number,
+                      endMs: number,
+                      location: string,
+                      description: string
+                    ) => void;
+                  };
+                }
+              ).PolkaAndroid;
+
+              if (androidBridge?.addToCalendar) {
+                androidBridge.addToCalendar(
+                  ev.title,
+                  startMs,
+                  endMs,
+                  ev.location || "",
+                  details
+                );
+                return;
+              }
+              window.location.href = `/api/events/calendar.ics?slug=${encodeURIComponent(ev.slug)}`;
             };
 
             const renderEventCard = (ev: GameNightEvent, passed: boolean) => {
@@ -2720,18 +2741,19 @@ export function ShelfExplorer({
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     {!passed && (
-                      <a
-                        href={buildGoogleCalUrl(
-                          ev,
-                          linkedGame ? pick(linkedGame.titleEn, linkedGame.titleRu) : undefined
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={lang === "ru" ? "Добавить в Google Календарь" : "Add to Google Calendar"}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg text-fg-muted hover:border-accent hover:text-accent transition-colors"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleAddEventToCalendar(
+                            ev,
+                            linkedGame ? pick(linkedGame.titleEn, linkedGame.titleRu) : undefined
+                          )
+                        }
+                        title={lang === "ru" ? "Добавить в календарь" : "Add to Calendar"}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg text-fg-muted hover:border-accent hover:text-accent transition-colors cursor-pointer"
                       >
                         <CalendarDays className="h-3.5 w-3.5" strokeWidth={1.6} />
-                      </a>
+                      </button>
                     )}
                     {isOwner && (
                       <>

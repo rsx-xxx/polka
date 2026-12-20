@@ -21,6 +21,10 @@ import {
   Trash2,
   Clock,
   Heart,
+  Users,
+  Gauge,
+  Swords,
+  ArrowUpDown,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -118,6 +122,9 @@ export function ShelfExplorer({
   const [mechanic, setMechanic] = useState<string>("");
   const [onlyRuRules, setOnlyRuRules] = useState(false);
   const [onlyWithExpansions, setOnlyWithExpansions] = useState(false);
+  const [sortBy, setSortBy] = useState<
+    "title" | "plays" | "time_asc" | "time_desc" | "weight_asc" | "weight_desc" | "rating" | "newest"
+  >("title");
 
   // Inline quick-import suggestions when typing on main page with no shelf matches
   const [inlineCandidates, setInlineCandidates] = useState<CandidateWithStatus[]>([]);
@@ -413,6 +420,26 @@ export function ShelfExplorer({
       if (onlyWithExpansions && ownedExps.length === 0) return false;
 
       return true;
+    }).sort((a, b) => {
+      switch (sortBy) {
+        case "plays":
+          return b.playsCount - a.playsCount || a.titleEn.localeCompare(b.titleEn);
+        case "time_asc":
+          return a.playTimeMin - b.playTimeMin || a.titleEn.localeCompare(b.titleEn);
+        case "time_desc":
+          return b.playTimeMin - a.playTimeMin || a.titleEn.localeCompare(b.titleEn);
+        case "weight_asc":
+          return (a.weight || 99) - (b.weight || 99) || a.titleEn.localeCompare(b.titleEn);
+        case "weight_desc":
+          return (b.weight || 0) - (a.weight || 0) || a.titleEn.localeCompare(b.titleEn);
+        case "rating":
+          return (b.bggRating || 0) - (a.bggRating || 0) || a.titleEn.localeCompare(b.titleEn);
+        case "newest":
+          return b.id - a.id;
+        case "title":
+        default:
+          return pick(a.titleEn, a.titleRu).localeCompare(pick(b.titleEn, b.titleRu));
+      }
     });
   }, [
     games,
@@ -423,6 +450,8 @@ export function ShelfExplorer({
     mechanic,
     onlyRuRules,
     onlyWithExpansions,
+    sortBy,
+    pick,
   ]);
 
   const trimmedSearch = search.trim();
@@ -891,6 +920,25 @@ export function ShelfExplorer({
                   <span>{t("hasExpansions")}</span>
                 </button>
 
+                <div className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-xs text-fg-muted">
+                  <ArrowUpDown className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                    className="bg-transparent text-xs text-fg outline-none cursor-pointer"
+                    aria-label={lang === "ru" ? "Сортировка" : "Sort by"}
+                  >
+                    <option value="title">{lang === "ru" ? "По названию" : "Title A–Z"}</option>
+                    <option value="plays">{lang === "ru" ? "По партиям" : "Most played"}</option>
+                    <option value="time_asc">{lang === "ru" ? "Сначала быстрые" : "Shortest time"}</option>
+                    <option value="time_desc">{lang === "ru" ? "Сначала долгие" : "Longest time"}</option>
+                    <option value="weight_asc">{lang === "ru" ? "Сначала лёгкие" : "Lightest weight"}</option>
+                    <option value="weight_desc">{lang === "ru" ? "Сначала сложные" : "Heaviest weight"}</option>
+                    <option value="rating">{lang === "ru" ? "По рейтингу BGG" : "BGG Rating"}</option>
+                    <option value="newest">{lang === "ru" ? "Недавно добавленные" : "Recently added"}</option>
+                  </select>
+                </div>
+
                 {hasActiveFilters && (
                   <button
                     type="button"
@@ -1167,11 +1215,6 @@ export function ShelfExplorer({
                                 {t("bestAt")} {playerCount}
                               </span>
                             )}
-                            {game.playsCount > 0 && (
-                              <span className="rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200 tabular-nums">
-                                {game.playsCount} {lang === "ru" ? "парт." : game.playsCount === 1 ? "play" : "plays"}
-                              </span>
-                            )}
                           </div>
 
                           {hasRu && (
@@ -1246,12 +1289,29 @@ export function ShelfExplorer({
                         )}
 
                         <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5 font-mono text-[11px] text-fg-muted tabular-nums">
-                          <div className="flex items-center gap-1.5">
-                            <span>{formatPlayers(minWithExps, maxWithExps)}P</span>
-                            <span className="text-fg-subtle">·</span>
-                            <span>{game.playTimeMin}m</span>
-                            <span className="text-fg-subtle">·</span>
-                            <span>{formatWeight(game.weight)}</span>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="inline-flex items-center gap-1" title={lang === "ru" ? "Игроки" : "Players"}>
+                              {maxWithExps <= 2 ? (
+                                <Swords className="h-3 w-3 text-accent shrink-0" strokeWidth={1.75} />
+                              ) : (
+                                <Users className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                              )}
+                              <span>{formatPlayers(minWithExps, maxWithExps, lang)}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1" title={lang === "ru" ? "Время партии" : "Play time"}>
+                              <Clock className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                              <span>{game.playTimeMin}m</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1" title={lang === "ru" ? "Сложность" : "Weight"}>
+                              <Gauge className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                              <span>{formatWeight(game.weight)}</span>
+                            </span>
+                            {game.playsCount > 0 && (
+                              <span className="inline-flex items-center gap-1 text-fg" title={lang === "ru" ? "Сыграно партий" : "Plays"}>
+                                <Dices className="h-3 w-3 text-accent shrink-0" strokeWidth={1.75} />
+                                <span>{game.playsCount}</span>
+                              </span>
+                            )}
                           </div>
                           {(() => {
                             const lk = likeOverrides[game.id] ?? {

@@ -22,8 +22,11 @@ export function slugify(input: string): string {
     .slice(0, 64) || "game";
 }
 
-export function formatPlayers(min: number, max: number): string {
-  return min === max ? `${min}` : `${min}–${max}`;
+export function formatPlayers(min: number, max: number, lang?: "en" | "ru"): string {
+  const effMax = Math.max(2, max);
+  if (effMax <= 2) return lang === "ru" ? "Дуэль" : "Duel";
+  const effMin = Math.max(2, Math.min(min, effMax));
+  return effMin === effMax ? `${effMin}` : `${effMin}–${effMax}`;
 }
 
 export function formatWeight(weight: number | null | undefined): string {

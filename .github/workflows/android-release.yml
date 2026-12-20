@@ -28,6 +28,8 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
 
       - name: Compute version & validate URL
         id: ver
@@ -54,12 +56,13 @@ jobs:
           echo "app_url=${RESOLVED_URL}" >> "$GITHUB_OUTPUT"
 
       - name: Decode release keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/polka-release.jks"
-          echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/polka-release.jks" >> "$GITHUB_ENV"
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/polka-release.jks"
+            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/polka-release.jks" >> "$GITHUB_ENV"
+          fi
 
       - name: Build signed Android APK
         working-directory: android

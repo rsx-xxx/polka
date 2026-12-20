@@ -116,7 +116,8 @@ export function ShelfExplorer({
 
   // Instant Shelf Filter State
   const [search, setSearch] = useState("");
-  const [playerCount, setPlayerCount] = useState<number | null>(null);
+  const [playersFrom, setPlayersFrom] = useState<number | null>(null);
+  const [playersTo, setPlayersTo] = useState<number | null>(null);
   const [maxTime, setMaxTime] = useState<number | null>(null);
   const [weightBand, setWeightBand] = useState<"all" | "light" | "medium" | "heavy">("all");
   const [includedMechanics, setIncludedMechanics] = useState<string[]>([]);
@@ -394,12 +395,18 @@ export function ShelfExplorer({
         if (!hay.includes(q)) return false;
       }
 
-      if (playerCount !== null) {
-        if (playerCount === 9) {
-          if (effectiveMaxP < 9) return false;
-        } else if (playerCount < effectiveMinP || playerCount > effectiveMaxP) {
-          return false;
-        }
+      if (playersFrom !== null && effectiveMaxP < playersFrom) {
+        return false;
+      }
+      if (playersTo !== null && effectiveMinP > playersTo) {
+        return false;
+      }
+      if (
+        playersFrom !== null &&
+        playersTo !== null &&
+        (effectiveMinP > playersFrom || effectiveMaxP < playersTo)
+      ) {
+        return false;
       }
 
       if (maxTime !== null && g.minPlayTime > maxTime) {
@@ -463,7 +470,8 @@ export function ShelfExplorer({
   }, [
     games,
     search,
-    playerCount,
+    playersFrom,
+    playersTo,
     maxTime,
     weightBand,
     includedMechanics,
@@ -543,7 +551,8 @@ export function ShelfExplorer({
 
   const hasActiveFilters =
     Boolean(search) ||
-    playerCount !== null ||
+    playersFrom !== null ||
+    playersTo !== null ||
     maxTime !== null ||
     weightBand !== "all" ||
     includedMechanics.length > 0 ||
@@ -553,7 +562,8 @@ export function ShelfExplorer({
 
   const resetFilters = () => {
     setSearch("");
-    setPlayerCount(null);
+    setPlayersFrom(null);
+    setPlayersTo(null);
     setMaxTime(null);
     setWeightBand("all");
     setIncludedMechanics([]);
@@ -841,35 +851,49 @@ export function ShelfExplorer({
                 />
               </div>
 
-              {/* Exact Player Count Segmented Bar */}
-              <div className="flex items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-surface p-1 font-mono text-xs tabular-nums">
-                <button
-                  type="button"
-                  onClick={() => setPlayerCount(null)}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 text-xs font-sans cursor-pointer shrink-0 transition-colors",
-                    playerCount === null
-                      ? "bg-surface-active text-fg font-medium"
-                      : "text-fg-muted hover:text-fg"
-                  )}
+              {/* Players Range Scale (From / To) */}
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 font-mono text-xs tabular-nums shrink-0">
+                <Users className="h-3.5 w-3.5 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                <span className="font-sans text-fg-muted">
+                  {lang === "ru" ? "от" : "from"}
+                </span>
+                <select
+                  value={playersFrom ?? ""}
+                  onChange={(e) => {
+                    const v = e.target.value ? Number(e.target.value) : null;
+                    setPlayersFrom(v);
+                    if (v !== null && playersTo !== null && playersTo < v) setPlayersTo(v);
+                  }}
+                  className="rounded bg-bg px-1.5 py-0.5 text-xs text-fg border border-border outline-none cursor-pointer"
+                  aria-label={lang === "ru" ? "Игроков от" : "Players from"}
                 >
-                  {t("playersAny")}
-                </button>
-                {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setPlayerCount(playerCount === n ? null : n)}
-                    className={cn(
-                      "rounded-md px-2.5 py-1 text-xs cursor-pointer shrink-0 transition-colors",
-                      playerCount === n
-                        ? "bg-accent text-accent-fg font-semibold"
-                        : "text-fg-muted hover:text-fg"
-                    )}
-                  >
-                    {n === 9 ? "9+" : `${n}P`}
-                  </button>
-                ))}
+                  <option value="">{lang === "ru" ? "любое" : "any"}</option>
+                  {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+                    <option key={n} value={n}>
+                      {n === 9 ? "9+" : n}
+                    </option>
+                  ))}
+                </select>
+                <span className="font-sans text-fg-muted">
+                  {lang === "ru" ? "до" : "to"}
+                </span>
+                <select
+                  value={playersTo ?? ""}
+                  onChange={(e) => {
+                    const v = e.target.value ? Number(e.target.value) : null;
+                    setPlayersTo(v);
+                    if (v !== null && playersFrom !== null && playersFrom > v) setPlayersFrom(v);
+                  }}
+                  className="rounded bg-bg px-1.5 py-0.5 text-xs text-fg border border-border outline-none cursor-pointer"
+                  aria-label={lang === "ru" ? "Игроков до" : "Players to"}
+                >
+                  <option value="">{lang === "ru" ? "любое" : "any"}</option>
+                  {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+                    <option key={n} value={n}>
+                      {n === 9 ? "9+" : n}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -1029,17 +1053,6 @@ export function ShelfExplorer({
               )}
 
               <div className="flex items-center gap-3">
-                {filteredGames.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={handlePickRandom}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-xs text-fg-muted hover:text-accent hover:border-border-strong cursor-pointer transition-colors"
-                    title={lang === "ru" ? "Случайная игра из отфильтрованных" : "Pick a random game from filtered results"}
-                  >
-                    <Dices className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    <span>{lang === "ru" ? "Случайная" : "Pick"}</span>
-                  </button>
-                )}
                 <span className="font-mono text-xs text-fg-subtle tabular-nums">
                   {filteredGames.length} {t("gamesCount")}
                 </span>
@@ -1249,8 +1262,10 @@ export function ShelfExplorer({
                     game.minPlayers,
                     ...ownedExps.map((e) => e.minPlayers)
                   );
+                  const exactPlayerTarget =
+                    playersFrom !== null && playersFrom === playersTo ? playersFrom : null;
                   const isBestAtFilteredCount =
-                    playerCount !== null && game.bestPlayers.includes(playerCount);
+                    exactPlayerTarget !== null && game.bestPlayers.includes(exactPlayerTarget);
                   const hasRu =
                     game.rulebooks.some((r) => r.language === "ru") ||
                     ownedExps.some((e) => e.rulebooks.some((r) => r.language === "ru"));
@@ -1289,7 +1304,7 @@ export function ShelfExplorer({
                             {isBestAtFilteredCount && (
                               <span className="inline-flex items-center gap-1 rounded bg-accent px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-fg">
                                 <Star className="h-2.5 w-2.5 fill-current" />
-                                {t("bestAt")} {playerCount}
+                                {t("bestAt")} {exactPlayerTarget}
                               </span>
                             )}
                           </div>
@@ -1412,16 +1427,15 @@ export function ShelfExplorer({
                                   <Gauge className="h-3 w-3 shrink-0" strokeWidth={1.75} />
                                   <span>{formatWeight(game.weight)}</span>
                                 </span>
-                                {game.bggRating && game.bggRating > 0 && (
+                                {sortBy === "rating" && game.bggRating && game.bggRating > 0 && (
                                   <span
                                     className={cn(
-                                      "inline-flex items-center gap-1",
+                                      "inline-flex items-center gap-1 font-semibold",
                                       game.bggRating >= 8.0
                                         ? "text-emerald-400"
                                         : game.bggRating >= 7.0
                                           ? "text-sky-400"
-                                          : "text-amber-400",
-                                      sortBy === "rating" && "font-semibold"
+                                          : "text-amber-400"
                                     )}
                                     title={lang === "ru" ? "Рейтинг BGG" : "BGG Rating"}
                                   >

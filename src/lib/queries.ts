@@ -117,12 +117,24 @@ export async function getShelfDataByUsername(
     rulebooksByGame.set(rb.gameId, arr);
   }
 
+  // Proxy external cover images (BGG CloudFront / Tesera) via same-origin /api/img
+  // so users in Russia never hit RKN/CDN blocks on cf.geekdo-images.com.
+  const proxyCover = (url: string | null | undefined): string | null => {
+    if (!url) return null;
+    if (url.startsWith("/")) return url;
+    if (/^https?:\/\/(cf\.geekdo-images\.com|s\.tesera\.ru|teseraru\.com|images\.unsplash\.com)\//i.test(url)) {
+      return `/api/img?u=${encodeURIComponent(url)}`;
+    }
+    return url;
+  };
+
   const expansionsByParent = new Map<number, Array<Game & { rulebooks: Rulebook[] }>>();
   for (const g of ownerGames) {
     if (g.isExpansion && g.parentGameId) {
       const list = expansionsByParent.get(g.parentGameId) || [];
       list.push({
         ...g,
+        coverUrl: proxyCover(g.coverUrl),
         rulebooks: rulebooksByGame.get(g.id) || [],
       });
       expansionsByParent.set(g.parentGameId, list);
@@ -207,6 +219,7 @@ export async function getShelfDataByUsername(
     .filter((g) => !g.isExpansion && g.isOwned)
     .map((g) => ({
       ...g,
+      coverUrl: proxyCover(g.coverUrl),
       expansions: expansionsByParent.get(g.id) || [],
       rulebooks: rulebooksByGame.get(g.id) || [],
       playsCount: Math.max(g.playCount ?? 0, playCounts.get(g.id) || 0),
@@ -217,6 +230,7 @@ export async function getShelfDataByUsername(
     .filter((g) => !g.isExpansion && !g.isOwned)
     .map((g) => ({
       ...g,
+      coverUrl: proxyCover(g.coverUrl),
       expansions: expansionsByParent.get(g.id) || [],
       rulebooks: rulebooksByGame.get(g.id) || [],
       playsCount: Math.max(g.playCount ?? 0, playCounts.get(g.id) || 0),
@@ -274,7 +288,7 @@ export async function getShelfDataByUsername(
       gameSlug: g?.slug || "",
       gameTitleEn: g?.titleEn || "Unknown",
       gameTitleRu: g?.titleRu || null,
-      gameCoverUrl: g?.coverUrl || null,
+      gameCoverUrl: proxyCover(g?.coverUrl),
       results,
     };
   });

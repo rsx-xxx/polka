@@ -115,7 +115,7 @@ export function TopBar({
     <header className="sticky top-0 z-30 border-b border-border bg-bg">
       <div className="mx-auto flex h-13 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
         {/* Brand + Friend Library Switcher */}
-        <div className="flex items-center gap-3 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-3">
           <Link
             href={currentUser ? `/u/${currentUser.username}` : "/"}
             className="flex items-center gap-2 text-sm font-semibold tracking-tight text-fg shrink-0 hover:opacity-90 transition-opacity"

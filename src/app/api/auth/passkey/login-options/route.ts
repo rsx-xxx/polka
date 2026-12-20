@@ -32,7 +32,7 @@ export async function POST(req: Request) {
 
   const options = await generateAuthenticationOptions({
     rpID,
-    userVerification: "preferred",
+    userVerification: "required",
     allowCredentials,
   });
 

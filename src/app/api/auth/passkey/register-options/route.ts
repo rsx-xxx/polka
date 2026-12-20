@@ -27,8 +27,8 @@ export async function POST() {
       transports: (cred.transports || []) as AuthenticatorTransportFuture[],
     })),
     authenticatorSelection: {
-      residentKey: "preferred",
-      userVerification: "preferred",
+      residentKey: "required",
+      userVerification: "required",
     },
   });
 

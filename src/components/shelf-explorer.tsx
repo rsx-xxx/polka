@@ -30,11 +30,16 @@ import {
   SlidersHorizontal,
   Globe,
   ChevronDown,
+  Library,
+  Bookmark,
+  Trophy,
+  CalendarDays,
+  Sparkles,
 } from "lucide-react";
 import { BggLogo } from "./brand-icons";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
-import type { ShelfGameDTO } from "@/lib/queries";
+import type { ShelfGameDTO, WishlistRecommendationDTO } from "@/lib/queries";
 import type { GameNightEvent, PlayResult } from "@/db/schema";
 import { cn, formatPlayers, formatWeight } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
@@ -101,6 +106,7 @@ export function ShelfExplorer({
   currentUser,
   games,
   wishlist = [],
+  recommendations = [],
   plays,
   events,
   existingUsers = [],
@@ -109,6 +115,7 @@ export function ShelfExplorer({
   currentUser: PublicUser | null;
   games: ShelfGameDTO[];
   wishlist?: ShelfGameDTO[];
+  recommendations?: WishlistRecommendationDTO[];
   plays: PlayHistoryItem[];
   events: GameNightEvent[];
   existingUsers?: PublicUser[];
@@ -836,12 +843,16 @@ export function ShelfExplorer({
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
-                    "inline-flex items-baseline gap-2 border-b-2 pb-3.5 text-sm transition-colors cursor-pointer shrink-0",
+                    "inline-flex items-center gap-1.5 border-b-2 pb-3.5 text-sm transition-colors cursor-pointer shrink-0",
                     active
                       ? "border-accent text-fg font-semibold"
                       : "border-transparent text-fg-muted hover:text-fg"
                   )}
                 >
+                  {tab.id === "shelf" && <Library className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />}
+                  {tab.id === "wishlist" && <Bookmark className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />}
+                  {tab.id === "plays" && <Trophy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />}
+                  {tab.id === "nights" && <CalendarDays className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />}
                   <span>{tab.label}</span>
                   <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
                     {tab.count}
@@ -951,18 +962,21 @@ export function ShelfExplorer({
                   </button>
                 ))}
 
-                <select
-                  value={weightBand}
-                  onChange={(e) =>
-                    setWeightBand(e.target.value as "all" | "light" | "medium" | "heavy")
-                  }
-                  className="rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-fg-muted outline-none hover:text-fg hover:border-border-strong"
-                >
-                  <option value="all">{t("weightAny")}</option>
-                  <option value="light">{t("weightLight")}</option>
-                  <option value="medium">{t("weightMedium")}</option>
-                  <option value="heavy">{t("weightHeavy")}</option>
-                </select>
+                <div className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-fg-muted hover:border-border-strong">
+                  <Gauge className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                  <select
+                    value={weightBand}
+                    onChange={(e) =>
+                      setWeightBand(e.target.value as "all" | "light" | "medium" | "heavy")
+                    }
+                    className="bg-transparent text-xs text-fg-muted outline-none hover:text-fg cursor-pointer"
+                  >
+                    <option value="all">{t("weightAny")}</option>
+                    <option value="light">{t("weightLight")}</option>
+                    <option value="medium">{t("weightMedium")}</option>
+                    <option value="heavy">{t("weightHeavy")}</option>
+                  </select>
+                </div>
 
                 {allMechanics.length > 0 && (
                   <button
@@ -1694,6 +1708,65 @@ export function ShelfExplorer({
               </button>
             )}
           </div>
+
+          {/* Personalized recommendations based on your shelf's mechanics & weight */}
+          {recommendations.length > 0 && (
+            <div className="rounded-xl border border-border bg-surface p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
+                  {lang === "ru"
+                    ? "Похожие на вашу полку (из коллекций друзей)"
+                    : "Recommended based on your shelf"}
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {recommendations.map((rec) => (
+                  <div
+                    key={rec.id}
+                    className="flex items-center gap-3 rounded-lg border border-border bg-bg p-2.5"
+                  >
+                    {rec.coverUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={rec.coverUrl}
+                        alt={rec.titleEn}
+                        className="h-12 w-12 rounded-md object-cover shrink-0 border border-border"
+                      />
+                    ) : (
+                      <div className="h-12 w-12 rounded-md bg-surface shrink-0 border border-border" />
+                    )}
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="truncate text-xs font-semibold text-fg">
+                        {pick(rec.titleEn, rec.titleRu)}
+                      </p>
+                      <p className="truncate text-[10px] text-fg-subtle">
+                        {lang === "ru"
+                          ? `Похожа на ${rec.similarToTitle}`
+                          : `Similar to ${rec.similarToTitle}`}
+                      </p>
+                      {rec.sharedMechanics.length > 0 && (
+                        <p className="truncate font-mono text-[10px] text-accent">
+                          {rec.sharedMechanics.slice(0, 2).join(" · ")}
+                        </p>
+                      )}
+                    </div>
+                    {isOwner && (
+                      <button
+                        type="button"
+                        disabled={cloningKey === `${rec.id}-w`}
+                        onClick={(e) => handleCloneGame(e, rec.id, true)}
+                        className="inline-flex items-center gap-1 rounded-md border border-border-strong bg-surface px-2 py-1 text-[11px] font-medium text-fg hover:border-accent hover:text-accent cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        <Bookmark className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                        <span>{lang === "ru" ? "Хочу" : "Add"}</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {wishlist.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border bg-surface/50 py-14 text-center space-y-2">

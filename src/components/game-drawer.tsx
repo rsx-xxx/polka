@@ -23,6 +23,9 @@ import {
   Globe,
   Play,
   Dices,
+  ScrollText,
+  Layers,
+  Image as ImageIcon,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
@@ -252,19 +255,25 @@ export function GameDetailDrawer({
 
   const allRulebooks = useMemo(() => {
     if (!game) return [];
-    const baseRules = game.rulebooks.map((r) => ({
-      ...r,
-      expCoverUrl: null as string | null,
-    }));
     const expRules = ownedExpansions.flatMap((e) =>
       e.rulebooks.map((r) => ({
         ...r,
         category: "expansion" as const,
+        expId: e.id,
+        expTitle: pick(e.titleEn, e.titleRu),
+        expYear: e.yearPublished ?? null,
         expCoverUrl: e.coverUrl ?? null,
       }))
     );
+    const baseRules = game.rulebooks.map((r) => ({
+      ...r,
+      expId: null as number | null,
+      expTitle: null as string | null,
+      expYear: null as number | null,
+      expCoverUrl: null as string | null,
+    }));
     return [...baseRules, ...expRules];
-  }, [game, ownedExpansions]);
+  }, [game, ownedExpansions, pick]);
 
   const filteredRules = useMemo(() => {
     const rankVisualFirst = (list: typeof allRulebooks) =>
@@ -1158,6 +1167,15 @@ export function GameDetailDrawer({
                             : "text-fg-muted hover:text-fg"
                         )}
                       >
+                        {tab.id === "cheatsheet" && (
+                          <ScrollText className="h-3.5 w-3.5 text-amber-400 shrink-0" strokeWidth={1.75} />
+                        )}
+                        {tab.id === "base" && (
+                          <BookOpen className="h-3.5 w-3.5 text-accent shrink-0" strokeWidth={1.75} />
+                        )}
+                        {tab.id === "expansion" && (
+                          <Layers className="h-3.5 w-3.5 text-sky-400 shrink-0" strokeWidth={1.75} />
+                        )}
                         <span>{tab.label}</span>
                         <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
                           {count}
@@ -1288,12 +1306,103 @@ export function GameDetailDrawer({
                   </form>
                 )}
 
-                {/* Document Selector Pills if multiple docs exist */}
-                {filteredRules.length > 1 && (
+                {/* Document Selector — grouped by Expansion Cover on Expansions tab, else clean pill strip */}
+                {ruleTab === "expansion" && filteredRules.length > 0 ? (
+                  <div className="border-b border-border px-4 py-3 bg-bg-subtle/60 space-y-2.5">
+                    {Array.from(
+                      filteredRules.reduce((acc, doc) => {
+                        const key = doc.expId ?? 0;
+                        const group = acc.get(key) || {
+                          expTitle: doc.expTitle || (lang === "ru" ? "Дополнение" : "Expansion"),
+                          expYear: doc.expYear,
+                          expCoverUrl: doc.expCoverUrl,
+                          docs: [] as typeof filteredRules,
+                        };
+                        group.docs.push(doc);
+                        acc.set(key, group);
+                        return acc;
+                      }, new Map<number, { expTitle: string; expYear: number | null; expCoverUrl: string | null; docs: typeof filteredRules }>())
+                        .values()
+                    ).map((group, gIdx) => (
+                      <div
+                        key={gIdx}
+                        className="flex items-start gap-3 rounded-lg border border-border bg-surface p-2.5"
+                      >
+                        {group.expCoverUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={group.expCoverUrl}
+                            alt={group.expTitle}
+                            className="h-12 w-12 rounded-md object-cover shrink-0 border border-border"
+                          />
+                        ) : (
+                          <div className="flex h-12 w-12 items-center justify-center rounded-md bg-bg border border-border shrink-0">
+                            <Layers className="h-4 w-4 text-fg-subtle" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-xs font-semibold text-fg">
+                              {group.expTitle}
+                            </span>
+                            {group.expYear && (
+                              <span className="font-mono text-[10px] text-fg-subtle shrink-0">
+                                {group.expYear}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {group.docs.map((doc) => {
+                              const docUrl = doc.urlOrPath || "";
+                              const isYt = /youtube\.com|youtu\.be/i.test(docUrl);
+                              const isImg = /\.(png|jpe?g|webp|svg)([?#].*)?$/i.test(docUrl);
+                              const isPdfDoc =
+                                docUrl.startsWith("/api/rulebooks/files/") || /\.pdf([?#].*)?$/i.test(docUrl);
+                              return (
+                                <button
+                                  key={doc.id}
+                                  type="button"
+                                  onClick={() => setSelectedRuleId(doc.id)}
+                                  className={cn(
+                                    "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] cursor-pointer transition-colors",
+                                    currentRule?.id === doc.id
+                                      ? "border-accent bg-accent-muted text-fg font-medium"
+                                      : "border-border bg-bg text-fg-muted hover:text-fg"
+                                  )}
+                                >
+                                  {isYt ? (
+                                    <YouTubeLogo className="h-3.5 w-3.5 shrink-0" />
+                                  ) : isImg ? (
+                                    <ImageIcon className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                                  ) : doc.type === "markdown" ? (
+                                    <FileText className="h-3 w-3 text-fg-subtle shrink-0" />
+                                  ) : isPdfDoc ? (
+                                    <PdfLogo className="h-3.5 w-3.5 shrink-0" />
+                                  ) : /boardgamegeek\.com/i.test(docUrl) ? (
+                                    <BggLogo className="h-3.5 w-3.5 shrink-0" />
+                                  ) : /tesera\.ru/i.test(docUrl) ? (
+                                    <TeseraLogo className="h-3.5 w-3.5 shrink-0" />
+                                  ) : (
+                                    <Globe className="h-3 w-3 text-fg-subtle shrink-0" />
+                                  )}
+                                  <span className="truncate max-w-[220px]">
+                                    {doc.title.replace(/^\[[^\]]+\]\s*/, "")}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : filteredRules.length > 1 ? (
                   <div className="flex flex-wrap gap-1.5 border-b border-border px-4 py-2 bg-bg-subtle/60">
                     {filteredRules.map((doc) => {
                       const docUrl = doc.urlOrPath || "";
                       const isYt = /youtube\.com|youtu\.be/i.test(docUrl);
+                      const isImg = /\.(png|jpe?g|webp|svg)([?#].*)?$/i.test(docUrl);
+                      const isAid = doc.category === "cheatsheet";
                       const isPdfDoc =
                         docUrl.startsWith("/api/rulebooks/files/") || /\.pdf([?#].*)?$/i.test(docUrl);
                       return (
@@ -1308,18 +1417,16 @@ export function GameDetailDrawer({
                               : "border-border bg-surface text-fg-muted hover:text-fg"
                           )}
                         >
-                          {doc.expCoverUrl && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={doc.expCoverUrl}
-                              alt=""
-                              className="h-4 w-4 rounded-sm object-cover shrink-0 border border-border"
-                            />
-                          )}
                           {isYt ? (
                             <YouTubeLogo className="h-3.5 w-3.5 shrink-0" />
+                          ) : isImg ? (
+                            <ImageIcon className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                          ) : isAid && doc.type === "markdown" ? (
+                            <ScrollText className="h-3.5 w-3.5 text-amber-400 shrink-0" strokeWidth={1.75} />
+                          ) : isAid && isPdfDoc ? (
+                            <ScrollText className="h-3.5 w-3.5 text-amber-400 shrink-0" strokeWidth={1.75} />
                           ) : doc.type === "markdown" ? (
-                            <BookOpen className="h-3 w-3 text-accent shrink-0" strokeWidth={1.75} />
+                            <FileText className="h-3 w-3 text-accent shrink-0" strokeWidth={1.75} />
                           ) : isPdfDoc ? (
                             <PdfLogo className="h-3.5 w-3.5 shrink-0" />
                           ) : /boardgamegeek\.com/i.test(docUrl) ? (
@@ -1334,7 +1441,7 @@ export function GameDetailDrawer({
                       );
                     })}
                   </div>
-                )}
+                ) : null}
 
                 {/* Document Body */}
                 <div className="p-4">

@@ -26,6 +26,20 @@ export interface FriendGameStatus {
   status: "owns" | "wishlist";
 }
 
+export interface WishlistRecommendationDTO {
+  id: number;
+  titleEn: string;
+  titleRu: string | null;
+  coverUrl: string | null;
+  playTimeMin: number;
+  weight: number;
+  minPlayers: number;
+  maxPlayers: number;
+  sharedMechanics: string[];
+  similarToTitle: string;
+  fromUsername: string;
+}
+
 export interface ShelfGameDTO extends Game {
   expansions: Array<Game & { rulebooks: Rulebook[] }>;
   rulebooks: Rulebook[];
@@ -164,6 +178,7 @@ export async function getShelfDataByUsername(
   );
   const otherBaseGames = db
     .select({
+      id: games.id,
       ownerId: games.ownerId,
       bggId: games.bggId,
       teseraAlias: games.teseraAlias,
@@ -300,10 +315,75 @@ export async function getShelfDataByUsername(
     .orderBy(desc(events.scheduledAt))
     .all();
 
+  // Personalized wishlist recommendations from friends' shelves based on the owner's owned games
+  const ownedBggIds = new Set(ownerGames.map((g) => g.bggId).filter(Boolean));
+  const ownedTitles = new Set(ownerGames.map((g) => normKey(g.titleEn)).filter(Boolean));
+  const mechFreq = new Map<string, number>();
+  for (const g of shelfGames) {
+    for (const m of g.mechanics) mechFreq.set(m, (mechFreq.get(m) || 0) + 1);
+  }
+  const avgOwnedWeight =
+    shelfGames.length > 0
+      ? shelfGames.reduce((acc, g) => acc + (g.weight || 2.5), 0) / shelfGames.length
+      : 2.5;
+
+  const seenRecKeys = new Set<string>();
+  const recommendations: WishlistRecommendationDTO[] = [];
+  if (shelfGames.length > 0) {
+    const scored: Array<{ dto: WishlistRecommendationDTO; score: number }> = [];
+    for (const og of otherBaseGames) {
+      if (!og.isOwned) continue;
+      const tKey = normKey(og.titleEn);
+      if ((og.bggId && ownedBggIds.has(og.bggId)) || (tKey && ownedTitles.has(tKey))) continue;
+      const dedupeKey = og.bggId ? `bgg:${og.bggId}` : `t:${tKey}`;
+      if (seenRecKeys.has(dedupeKey)) continue;
+      seenRecKeys.add(dedupeKey);
+
+      const fullOg = db.select().from(games).where(eq(games.id, og.id)).get();
+      if (!fullOg) continue;
+      const shared = (fullOg.mechanics || []).filter((m) => mechFreq.has(m));
+      const weightBonus = Math.max(0, 2 - Math.abs((fullOg.weight || 2.5) - avgOwnedWeight));
+      const score = shared.reduce((s, m) => s + (mechFreq.get(m) || 1) * 2, 0) + weightBonus;
+
+      // Find closest owned game for "Similar to X" label
+      let bestMatch = shelfGames[0];
+      let bestOverlap = -1;
+      for (const myG of shelfGames) {
+        const mySet = new Set(myG.mechanics);
+        const ov = (fullOg.mechanics || []).filter((m) => mySet.has(m)).length;
+        if (ov > bestOverlap) {
+          bestOverlap = ov;
+          bestMatch = myG;
+        }
+      }
+
+      const fr = allUsersMap.get(og.ownerId);
+      scored.push({
+        score,
+        dto: {
+          id: fullOg.id,
+          titleEn: fullOg.titleEn,
+          titleRu: fullOg.titleRu,
+          coverUrl: proxyCover(fullOg.coverUrl),
+          playTimeMin: fullOg.playTimeMin,
+          weight: fullOg.weight,
+          minPlayers: fullOg.minPlayers,
+          maxPlayers: fullOg.maxPlayers,
+          sharedMechanics: shared.slice(0, 3),
+          similarToTitle: bestMatch.titleEn,
+          fromUsername: fr?.username || "",
+        },
+      });
+    }
+    scored.sort((a, b) => b.score - a.score);
+    recommendations.push(...scored.slice(0, 6).map((x) => x.dto));
+  }
+
   return {
     owner,
     games: shelfGames,
     wishlist: wishlistGames,
+    recommendations,
     players: ownerPlayers,
     plays: playHistory,
     events: ownerEvents,

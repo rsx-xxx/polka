@@ -32,6 +32,7 @@ export default async function UserShelfPage({
         currentUser={currentUser}
         games={shelfData.games}
         wishlist={shelfData.wishlist}
+        recommendations={shelfData.recommendations}
         plays={shelfData.plays}
         events={shelfData.events}
         existingUsers={shelves}

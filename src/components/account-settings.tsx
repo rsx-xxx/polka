@@ -14,6 +14,7 @@ import {
   Loader2,
   Check,
   Languages,
+  QrCode,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -193,11 +194,15 @@ export function AccountSettings({ user }: { user: PublicUser }) {
     }
   };
 
-  const handleAddPasskey = async () => {
+  const handleAddPasskey = async (mode: "any" | "cross-platform" = "any") => {
     setAddingKey(true);
     setKeyMsg(null);
     try {
-      const optRes = await fetch("/api/auth/passkey/register-options", { method: "POST" });
+      const optRes = await fetch("/api/auth/passkey/register-options", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
       if (!optRes.ok) throw new Error("Failed to start passkey registration");
       const { options, challengeId } = await optRes.json();
       const attResp = await startRegistration({ optionsJSON: options });
@@ -207,7 +212,10 @@ export function AccountSettings({ user }: { user: PublicUser }) {
         body: JSON.stringify({
           response: attResp,
           challengeId,
-          deviceName: navigator.platform || "Device Passkey",
+          deviceName:
+            mode === "cross-platform"
+              ? "Phone / Security Key"
+              : navigator.platform || "Device Passkey",
         }),
       });
       if (!verRes.ok) throw new Error("Passkey verification failed");
@@ -439,19 +447,30 @@ export function AccountSettings({ user }: { user: PublicUser }) {
             </h2>
           </div>
 
-          <button
-            type="button"
-            disabled={addingKey}
-            onClick={handleAddPasskey}
-            className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
-          >
-            {addingKey ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Fingerprint className="h-3.5 w-3.5" />
-            )}
-            <span>{lang === "ru" ? "Добавить Passkey" : "Add Passkey"}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={addingKey}
+              onClick={() => handleAddPasskey("any")}
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+            >
+              {addingKey ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Fingerprint className="h-3.5 w-3.5" />
+              )}
+              <span>{lang === "ru" ? "Это устройство" : "This device"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={addingKey}
+              onClick={() => handleAddPasskey("cross-platform")}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
+            >
+              <QrCode className="h-3.5 w-3.5 text-accent" />
+              <span>{lang === "ru" ? "Телефон (QR)" : "Phone (QR)"}</span>
+            </button>
+          </div>
         </div>
 
         {keyMsg && (

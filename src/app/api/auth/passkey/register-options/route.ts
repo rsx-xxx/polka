@@ -8,9 +8,12 @@ import { db } from "@/db";
 import { passkeys } from "@/db/schema";
 import { getCurrentUser, getRelyingParty, storeAuthChallenge } from "@/lib/auth";
 
-export async function POST() {
+export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = (await req.json().catch(() => ({}))) as { mode?: "any" | "cross-platform" };
+  const isCrossPlatform = body.mode === "cross-platform";
 
   const { rpName, rpID } = await getRelyingParty();
   const existing = db.select().from(passkeys).where(eq(passkeys.userId, user.id)).all();
@@ -29,6 +32,7 @@ export async function POST() {
     authenticatorSelection: {
       residentKey: "required",
       userVerification: "required",
+      ...(isCrossPlatform ? { authenticatorAttachment: "cross-platform" as const } : {}),
     },
   });
 

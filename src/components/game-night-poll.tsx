@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import {
   Calendar,
@@ -10,6 +11,7 @@ import {
   ThumbsUp,
   Check,
   Share2,
+  Calculator,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -35,12 +37,14 @@ interface RsvpRow {
 export function GameNightPoll({
   event,
   owner,
+  isOwner = false,
   games,
   initialRsvps,
   initialVotes,
 }: {
   event: GameNightEvent;
   owner: PublicUser;
+  isOwner?: boolean;
   games: ShelfGameDTO[];
   initialRsvps: RsvpRow[];
   initialVotes: VoteRow[];
@@ -65,10 +69,16 @@ export function GameNightPoll({
     if (savedName) setGuestName(savedName);
   }, []);
 
+  const featuredGame = useMemo(
+    () => (event.gameId ? games.find((g) => g.id === event.gameId) || null : null),
+    [games, event.gameId]
+  );
+
   const eligibleGames = useMemo(() => {
     const count = event.targetPlayers;
     return games
       .filter((g) => {
+        if (event.gameId && g.id === event.gameId) return true;
         const ownedExps = g.expansions.filter((e) => e.isOwned);
         const minP = Math.min(g.minPlayers, ...ownedExps.map((e) => e.minPlayers));
         const maxP = Math.max(g.maxPlayers, ...ownedExps.map((e) => e.maxPlayers));
@@ -86,9 +96,13 @@ export function GameNightPoll({
           hasVoted: Boolean(
             guestToken && gameVotes.some((v) => v.guestToken === guestToken)
           ),
+          isFeatured: Boolean(event.gameId && g.id === event.gameId),
         };
       })
-      .sort((a, b) => b.voteCount - a.voteCount);
+      .sort((a, b) => {
+        if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
+        return b.voteCount - a.voteCount;
+      });
   }, [games, event, votes, guestToken]);
 
   const handleVote = async (gameId: number) => {
@@ -165,27 +179,38 @@ export function GameNightPoll({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              navigator.clipboard.writeText(window.location.href);
-              setCopiedLink(true);
-              setTimeout(() => setCopiedLink(false), 2000);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-bg px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer"
-          >
-            {copiedLink ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-success" />
-                <span>Copied</span>
-              </>
-            ) : (
-              <>
-                <Share2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                <span>Share Link</span>
-              </>
+          <div className="flex items-center gap-2 shrink-0">
+            {isOwner && featuredGame && (
+              <Link
+                href={`/games/${featuredGame.slug}/score?u=${owner.username}&night=${event.slug}`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 transition-opacity"
+              >
+                <Calculator className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>{lang === "ru" ? "Записать счёт" : "Record Scores"}</span>
+              </Link>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(window.location.href);
+                setCopiedLink(true);
+                setTimeout(() => setCopiedLink(false), 2000);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-bg px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer"
+            >
+              {copiedLink ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-success" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <span>Share Link</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {event.notes && (
@@ -301,20 +326,32 @@ export function GameNightPoll({
                         : "No votes yet"}
                   </span>
 
-                  <button
-                    type="button"
-                    onClick={() => handleVote(game.id)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition-colors cursor-pointer shrink-0",
-                      hasVoted
-                        ? "bg-accent text-accent-fg"
-                        : "border border-border-strong bg-bg text-fg hover:bg-surface-hover"
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isOwner && (
+                      <Link
+                        href={`/games/${game.slug}/score?u=${owner.username}&night=${event.slug}`}
+                        title={lang === "ru" ? "Записать счёт" : "Record Scores"}
+                        className="inline-flex items-center gap-1 rounded-lg border border-border-strong bg-bg px-2.5 py-1 text-xs font-medium text-fg-muted hover:border-accent hover:text-accent transition-colors"
+                      >
+                        <Calculator className="h-3 w-3" strokeWidth={1.75} />
+                        <span>{lang === "ru" ? "Счёт" : "Score"}</span>
+                      </Link>
                     )}
-                  >
-                    <ThumbsUp className="h-3 w-3" strokeWidth={1.75} />
-                    <span>{hasVoted ? t("voted") : t("vote")}</span>
-                    <span className="font-mono tabular-nums">({voteCount})</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => handleVote(game.id)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition-colors cursor-pointer shrink-0",
+                        hasVoted
+                          ? "bg-accent text-accent-fg"
+                          : "border border-border-strong bg-bg text-fg hover:bg-surface-hover"
+                      )}
+                    >
+                      <ThumbsUp className="h-3 w-3" strokeWidth={1.75} />
+                      <span>{hasVoted ? t("voted") : t("vote")}</span>
+                      <span className="font-mono tabular-nums">({voteCount})</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </motion.div>

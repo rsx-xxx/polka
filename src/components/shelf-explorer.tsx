@@ -109,6 +109,12 @@ export function ShelfExplorer({
   const [nightNotes, setNightNotes] = useState("");
   const [copiedShelf, setCopiedShelf] = useState(false);
   const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
+  const [pickingPlayGame, setPickingPlayGame] = useState(false);
+
+  const handleDeletePlay = async (playId: number) => {
+    const res = await fetch(`/api/plays/${playId}`, { method: "DELETE" });
+    if (res.ok) router.refresh();
+  };
 
   const toLocalDateTimeInput = (d: Date) => {
     const pad = (n: number) => String(n).padStart(2, "0");
@@ -1382,6 +1388,54 @@ export function ShelfExplorer({
           </div>
 
           <div className="lg:col-span-2 space-y-3">
+            {isOwner && (
+              <div className="rounded-lg border border-border bg-surface p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-fg-subtle">
+                    {lang === "ru" ? "Журнал партий" : "Play Log"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPickingPlayGame((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{lang === "ru" ? "Записать партию" : "Log Play"}</span>
+                  </button>
+                </div>
+
+                {pickingPlayGame && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-border max-h-56 overflow-y-auto">
+                    {games.map((g) => (
+                      <Link
+                        key={g.id}
+                        href={`/games/${g.slug}/score?u=${owner.username}`}
+                        className="flex items-center gap-2.5 rounded-lg border border-border bg-bg p-2 hover:border-accent transition-colors"
+                      >
+                        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-md border border-border bg-surface">
+                          {g.coverUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={g.coverUrl}
+                              alt={g.titleEn}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center font-mono text-[9px] text-fg-subtle">
+                              BOX
+                            </div>
+                          )}
+                        </div>
+                        <span className="truncate text-xs font-medium text-fg">
+                          {pick(g.titleEn, g.titleRu)}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {plays.map((play) => (
               <div
                 key={play.id}
@@ -1418,13 +1472,34 @@ export function ShelfExplorer({
                     </div>
                   </div>
 
-                  <Link
-                    href={`/games/${play.gameSlug}/score?u=${owner.username}`}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] text-fg-muted hover:text-fg"
-                  >
-                    <Calculator className="h-3 w-3" strokeWidth={1.5} />
-                    <span>{t("scoreCalculator")}</span>
-                  </Link>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isOwner && (
+                      <>
+                        <Link
+                          href={`/games/${play.gameSlug}/score?u=${owner.username}&playId=${play.id}`}
+                          title={lang === "ru" ? "Редактировать партию" : "Edit play"}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-bg text-fg-muted hover:border-accent hover:text-accent"
+                        >
+                          <Pencil className="h-3 w-3" strokeWidth={1.6} />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePlay(play.id)}
+                          title={lang === "ru" ? "Удалить партию" : "Delete play"}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-bg text-fg-muted hover:border-danger/60 hover:text-danger cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" strokeWidth={1.6} />
+                        </button>
+                      </>
+                    )}
+                    <Link
+                      href={`/games/${play.gameSlug}/score?u=${owner.username}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] text-fg-muted hover:text-fg"
+                    >
+                      <Calculator className="h-3 w-3" strokeWidth={1.5} />
+                      <span>{t("scoreCalculator")}</span>
+                    </Link>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1875,6 +1950,18 @@ export function ShelfExplorer({
                   <div className="flex items-center gap-1.5 shrink-0">
                     {isOwner && (
                       <>
+                        {linkedGame && (
+                          <Link
+                            href={`/games/${linkedGame.slug}/score?u=${owner.username}&night=${ev.slug}`}
+                            title={lang === "ru" ? "Записать счёт" : "Record Scores"}
+                            className="inline-flex h-8 items-center gap-1 rounded-md border border-accent/60 bg-accent-muted px-2.5 text-xs font-medium text-accent hover:bg-accent hover:text-accent-fg transition-colors"
+                          >
+                            <Calculator className="h-3.5 w-3.5" strokeWidth={1.6} />
+                            <span className="hidden sm:inline">
+                              {lang === "ru" ? "Счёт" : "Scores"}
+                            </span>
+                          </Link>
+                        )}
                         <button
                           type="button"
                           onClick={() => openEditNightForm(ev)}

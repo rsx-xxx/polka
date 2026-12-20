@@ -30,6 +30,7 @@ export default async function GameNightPage({
       <GameNightPoll
         event={nightData.event}
         owner={nightData.owner}
+        isOwner={currentUser?.id === nightData.owner.id}
         games={nightData.games}
         initialRsvps={nightData.rsvps}
         initialVotes={nightData.votes}

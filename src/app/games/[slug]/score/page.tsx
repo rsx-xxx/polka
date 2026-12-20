@@ -1,6 +1,10 @@
 import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { getAllPublicShelves, getShelfDataByUsername } from "@/lib/queries";
+import {
+  getAllPublicShelves,
+  getGameNightBySlug,
+  getShelfDataByUsername,
+} from "@/lib/queries";
 import { TopBar } from "@/components/top-bar";
 import { ScoreCalculator } from "@/components/score-calculator";
 
@@ -11,15 +15,16 @@ export default async function GameScorePage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ u?: string }>;
+  searchParams: Promise<{ u?: string; playId?: string; night?: string }>;
 }) {
   const { slug } = await params;
-  const { u } = await searchParams;
+  const { u, playId, night } = await searchParams;
 
-  const [currentUser, shelves, shelfData] = await Promise.all([
+  const [currentUser, shelves, shelfData, nightData] = await Promise.all([
     getCurrentUser(),
     getAllPublicShelves(),
     getShelfDataByUsername(u),
+    night ? getGameNightBySlug(night) : Promise.resolve(null),
   ]);
 
   if (!shelfData) notFound();
@@ -28,6 +33,28 @@ export default async function GameScorePage({
   if (!game) notFound();
 
   const canSaveToLog = currentUser?.id === shelfData.owner.id;
+
+  const editingPlay = playId
+    ? shelfData.plays.find((p) => p.id === Number(playId) && p.gameId === game.id) || null
+    : null;
+
+  const nightPrefill = nightData
+    ? {
+        players: Array.from(
+          new Map(
+            [
+              ...(Array.isArray(nightData.event.invitedPlayers)
+                ? nightData.event.invitedPlayers
+                : []),
+              ...nightData.rsvps.map((r) => r.guestName),
+            ].map((n) => [n.toLowerCase(), n] as const)
+          ).values()
+        ),
+        playedAt: new Date(nightData.event.scheduledAt).toISOString(),
+        durationMin: nightData.event.maxDurationMin || game.playTimeMin || 60,
+        notes: `${nightData.event.title}`,
+      }
+    : null;
 
   return (
     <main className="min-h-screen">
@@ -41,6 +68,25 @@ export default async function GameScorePage({
         ownerUsername={shelfData.owner.username}
         canSaveToLog={canSaveToLog}
         roster={shelfData.players}
+        initialPlay={
+          editingPlay
+            ? {
+                id: editingPlay.id,
+                playedAt: new Date(editingPlay.playedAt).toISOString(),
+                durationMin: editingPlay.durationMin,
+                expansionsUsed: editingPlay.expansionsUsed,
+                notes: editingPlay.notes,
+                results: editingPlay.results.map((r) => ({
+                  playerName: r.playerName,
+                  score: r.score,
+                  isWinner: r.isWinner,
+                  roleOrFaction: r.roleOrFaction || "",
+                  scoreBreakdown: r.scoreBreakdown || {},
+                })),
+              }
+            : null
+        }
+        nightPrefill={nightPrefill}
       />
     </main>
   );

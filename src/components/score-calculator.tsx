@@ -26,16 +26,42 @@ interface PlayerColumnState {
   rounds: number[];
 }
 
+interface InitialPlayProp {
+  id: number;
+  playedAt: string;
+  durationMin: number | null;
+  expansionsUsed: string[];
+  notes: string | null;
+  results: Array<{
+    playerName: string;
+    score: number;
+    isWinner: boolean;
+    roleOrFaction: string;
+    scoreBreakdown: Record<string, number | string | boolean>;
+  }>;
+}
+
+interface NightPrefillProp {
+  players: string[];
+  playedAt: string;
+  durationMin: number;
+  notes: string;
+}
+
 export function ScoreCalculator({
   game,
   ownerUsername,
   canSaveToLog,
   roster,
+  initialPlay = null,
+  nightPrefill = null,
 }: {
   game: ShelfGameDTO;
   ownerUsername: string;
   canSaveToLog: boolean;
   roster: Player[];
+  initialPlay?: InitialPlayProp | null;
+  nightPrefill?: NightPrefillProp | null;
 }) {
   const { lang, t, pick } = useUI();
   const router = useRouter();
@@ -44,25 +70,74 @@ export function ScoreCalculator({
     (game.scoreTemplateKey && SCORE_TEMPLATES[game.scoreTemplateKey]) || null;
 
   const [playersState, setPlayersState] = useState<PlayerColumnState[]>(() => {
+    if (initialPlay && initialPlay.results.length > 0) {
+      return initialPlay.results.map((r, idx) => {
+        const bd = r.scoreBreakdown || {};
+        const roundKeys = Object.keys(bd)
+          .filter((k) => /^round_\d+$/.test(k))
+          .sort((a, b) => Number(a.slice(6)) - Number(b.slice(6)));
+        const rounds =
+          roundKeys.length > 0
+            ? roundKeys.map((k) => Number(bd[k]) || 0)
+            : [r.score];
+        const values: Record<string, number | boolean> = {};
+        if (template) {
+          for (const [k, v] of Object.entries(bd)) {
+            if (typeof v === "number" || typeof v === "boolean") values[k] = v;
+          }
+        }
+        return {
+          id: `p-${idx}`,
+          name: r.playerName,
+          role: r.roleOrFaction || "",
+          values,
+          rounds,
+        };
+      });
+    }
     const initialNames =
-      roster.length >= 2
-        ? roster.slice(0, Math.min(4, game.maxPlayers)).map((r) => r.name)
-        : ["Player 1", "Player 2", "Player 3"];
+      nightPrefill && nightPrefill.players.length > 0
+        ? nightPrefill.players
+        : roster.length >= 2
+          ? roster.slice(0, Math.min(4, game.maxPlayers)).map((r) => r.name)
+          : ["Player 1", "Player 2", "Player 3"];
     return initialNames.map((name, idx) => ({
       id: `p-${idx}`,
       name,
-      role: template?.roleOptions?.[idx] || "",
+      role: template?.roleOptions?.[idx % (template?.roleOptions?.length || 1)] || "",
       values: {},
       rounds: [0],
     }));
   });
 
-  const [roundCount, setRoundCount] = useState(1);
+  const [roundCount, setRoundCount] = useState(() => {
+    if (initialPlay && initialPlay.results.length > 0) {
+      const maxR = Math.max(
+        1,
+        ...initialPlay.results.map(
+          (r) =>
+            Object.keys(r.scoreBreakdown || {}).filter((k) => /^round_\d+$/.test(k))
+              .length
+        )
+      );
+      return maxR;
+    }
+    return 1;
+  });
   const [selectedExpansions, setSelectedExpansions] = useState<string[]>(() =>
-    game.expansions.filter((e) => e.isOwned).map((e) => e.titleEn)
+    initialPlay
+      ? initialPlay.expansionsUsed
+      : game.expansions.filter((e) => e.isOwned).map((e) => e.titleEn)
   );
-  const [durationMin, setDurationMin] = useState<number>(game.playTimeMin || 60);
-  const [notes, setNotes] = useState("");
+  const [durationMin, setDurationMin] = useState<number>(
+    initialPlay?.durationMin ?? nightPrefill?.durationMin ?? game.playTimeMin ?? 60
+  );
+  const [playedAtIso] = useState<string | undefined>(
+    initialPlay?.playedAt ?? nightPrefill?.playedAt
+  );
+  const [notes, setNotes] = useState(
+    initialPlay?.notes ?? nightPrefill?.notes ?? ""
+  );
   const [saving, setSaving] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -119,11 +194,14 @@ export function ScoreCalculator({
     setSaving(true);
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/plays", {
-        method: "POST",
+      const endpoint = initialPlay ? `/api/plays/${initialPlay.id}` : "/api/plays";
+      const method = initialPlay ? "PATCH" : "POST";
+      const res = await fetch(endpoint, {
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           gameId: game.id,
+          playedAt: playedAtIso,
           durationMin,
           expansionsUsed: selectedExpansions,
           notes,
@@ -146,7 +224,8 @@ export function ScoreCalculator({
       setSavedOk(true);
       setTimeout(() => {
         router.push(`/u/${ownerUsername}`);
-      }, 900);
+        router.refresh();
+      }, 700);
     } finally {
       setSaving(false);
     }

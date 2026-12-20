@@ -68,6 +68,11 @@ export default async function GameScorePage({
         ownerUsername={shelfData.owner.username}
         canSaveToLog={canSaveToLog}
         roster={shelfData.players}
+        friends={shelves.map((s) => ({
+          username: s.username,
+          avatarUrl: s.avatarUrl ?? null,
+          avatarColor: s.avatarColor,
+        }))}
         initialPlay={
           editingPlay
             ? {

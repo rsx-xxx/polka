@@ -17,7 +17,6 @@ export default function JoinInvitePage({
   const router = useRouter();
 
   const [username, setUsername] = useState("");
-  const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [createdUsername, setCreatedUsername] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,7 +32,7 @@ export default function JoinInvitePage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           username,
-          displayName: displayName.trim() || username.trim(),
+          displayName: username.trim(),
           password,
           inviteCode: code,
         }),
@@ -123,25 +122,6 @@ export default function JoinInvitePage({
                   onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))}
                   placeholder="dima"
                   className="w-full rounded-md border border-border bg-bg px-3 py-2 font-mono text-sm text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong transition-colors"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="join-display-name"
-                  className="block text-xs font-medium text-fg-muted"
-                >
-                  {lang === "ru" ? "Имя" : "Display name"}
-                </label>
-                <input
-                  id="join-display-name"
-                  name="name"
-                  autoComplete="name"
-                  required
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder={lang === "ru" ? "Дима" : "Dima"}
-                  className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong transition-colors"
                 />
               </div>
 

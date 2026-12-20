@@ -9,6 +9,7 @@ import { slugify } from "@/lib/utils";
 
 const patchGameSchema = z.object({
   isOwned: z.boolean().optional(),
+  isWishlisted: z.boolean().optional(),
   isExpansion: z.boolean().optional(),
   parentGameId: z.number().int().positive().nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(24)).max(12).optional(),
@@ -174,9 +175,13 @@ export async function PATCH(
 
   let updated = existing;
   if (Object.keys(patch).length > 0) {
+    const finalPatch = { ...patch };
+    if (finalPatch.isOwned === true && finalPatch.isWishlisted === undefined) {
+      finalPatch.isWishlisted = false;
+    }
     const [row] = db
       .update(games)
-      .set(patch)
+      .set(finalPatch)
       .where(eq(games.id, gameId))
       .returning()
       .all();

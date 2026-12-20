@@ -73,10 +73,13 @@ export async function POST(req: Request) {
   );
 
   if (existing) {
-    if (!existing.isOwned) {
+    if (body.wishlist) {
+      if (existing.isOwned) {
+        return NextResponse.json({ game: existing, duplicate: true });
+      }
       db.update(games)
         .set({
-          isOwned: true,
+          isWishlisted: true,
           bggId: existing.bggId || bundle.bggId,
           teseraAlias: existing.teseraAlias || bundle.teseraAlias,
           coverUrl: existing.coverUrl || bundle.coverUrl,
@@ -84,7 +87,25 @@ export async function POST(req: Request) {
         .where(eq(games.id, existing.id))
         .run();
       return NextResponse.json({
-        game: { ...existing, isOwned: true },
+        game: { ...existing, isWishlisted: true },
+        wishlisted: true,
+        expansionsImported: 0,
+        rulebooksImported: 0,
+      });
+    }
+    if (!existing.isOwned) {
+      db.update(games)
+        .set({
+          isOwned: true,
+          isWishlisted: false,
+          bggId: existing.bggId || bundle.bggId,
+          teseraAlias: existing.teseraAlias || bundle.teseraAlias,
+          coverUrl: existing.coverUrl || bundle.coverUrl,
+        })
+        .where(eq(games.id, existing.id))
+        .run();
+      return NextResponse.json({
+        game: { ...existing, isOwned: true, isWishlisted: false },
         markedOwned: true,
         expansionsImported: 0,
         rulebooksImported: 0,
@@ -162,6 +183,7 @@ export async function POST(req: Request) {
       mechanics: bundle.mechanics,
       isExpansion: Boolean(parentGameId || bundle.isExpansion),
       isOwned: body.wishlist ? false : true,
+      isWishlisted: Boolean(body.wishlist),
       rulesScannedAt: new Date(),
       parentGameId,
       scoreTemplateKey: detectScoreTemplate(bundle.titleEn, bundle.bggId),

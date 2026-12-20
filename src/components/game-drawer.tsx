@@ -26,6 +26,7 @@ import {
   ScrollText,
   Layers,
   Image as ImageIcon,
+  Bookmark,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
@@ -320,6 +321,15 @@ export function GameDetailDrawer({
         body: JSON.stringify({ gameId: expId, includeOwnedExpansions: false }),
       }).catch(() => {});
     }
+    router.refresh();
+  };
+
+  const toggleExpansionWishlisted = async (expId: number, nextWishlisted: boolean) => {
+    await fetch(`/api/games/${expId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isWishlisted: nextWishlisted }),
+    });
     router.refresh();
   };
 
@@ -1035,24 +1045,56 @@ export function GameDetailDrawer({
                       </summary>
                       <div className="mt-2.5 flex flex-wrap gap-1.5">
                         {unownedExpansions.map((exp) => (
-                          <button
+                          <div
                             key={exp.id}
-                            type="button"
-                            onClick={() => toggleExpansionOwned(exp.id, true)}
-                            className="inline-flex items-center gap-2 rounded-lg border border-border bg-bg px-2 py-1 text-xs text-fg-muted hover:border-accent hover:text-fg cursor-pointer"
+                            className="inline-flex items-center rounded-lg border border-border bg-bg overflow-hidden"
                           >
-                            {exp.coverUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={exp.coverUrl}
-                                alt={exp.titleEn}
-                                className="h-5 w-5 rounded object-cover border border-border shrink-0"
+                            <button
+                              type="button"
+                              onClick={() => toggleExpansionOwned(exp.id, true)}
+                              className="inline-flex items-center gap-2 px-2 py-1 text-xs text-fg-muted hover:text-fg hover:bg-surface-hover cursor-pointer"
+                              title={lang === "ru" ? "Отметить «Есть на полке»" : "Mark as owned"}
+                            >
+                              {exp.coverUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={exp.coverUrl}
+                                  alt={exp.titleEn}
+                                  className="h-5 w-5 rounded object-cover border border-border shrink-0"
+                                />
+                              ) : (
+                                <Plus className="h-3 w-3 text-accent shrink-0" />
+                              )}
+                              <span>{pick(exp.titleEn, exp.titleRu)}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                toggleExpansionWishlisted(exp.id, !exp.isWishlisted)
+                              }
+                              title={
+                                exp.isWishlisted
+                                  ? lang === "ru"
+                                    ? "Убрать из вишлиста"
+                                    : "Remove from wishlist"
+                                  : lang === "ru"
+                                    ? "Добавить в вишлист"
+                                    : "Add to wishlist"
+                              }
+                              className={cn(
+                                "border-l border-border px-2 py-1.5 transition-colors cursor-pointer",
+                                exp.isWishlisted
+                                  ? "bg-accent-muted text-accent"
+                                  : "text-fg-subtle hover:text-accent hover:bg-surface-hover"
+                              )}
+                            >
+                              <Bookmark
+                                className="h-3 w-3"
+                                fill={exp.isWishlisted ? "currentColor" : "none"}
+                                strokeWidth={1.75}
                               />
-                            ) : (
-                              <Plus className="h-3 w-3 text-accent shrink-0" />
-                            )}
-                            <span>{pick(exp.titleEn, exp.titleRu)}</span>
-                          </button>
+                            </button>
+                          </div>
                         ))}
                       </div>
                     </details>

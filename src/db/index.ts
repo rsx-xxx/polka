@@ -207,6 +207,21 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   if (!userCols.includes("avatar_url")) {
     sqlite.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT;");
   }
+  if (!userCols.includes("google_id")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN google_id TEXT;");
+  }
+  if (!userCols.includes("google_email")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN google_email TEXT;");
+  }
+  if (!userCols.includes("google_access_token")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN google_access_token TEXT;");
+  }
+  if (!userCols.includes("google_refresh_token")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN google_refresh_token TEXT;");
+  }
+  if (!userCols.includes("google_token_expires_at")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN google_token_expires_at INTEGER;");
+  }
   const gameCols = (sqlite.prepare("PRAGMA table_info(games)").all() as Array<{ name: string }>).map(
     (c) => c.name
   );
@@ -219,6 +234,10 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   if (!gameCols.includes("tags")) {
     sqlite.exec("ALTER TABLE games ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';");
   }
+  if (!gameCols.includes("is_wishlisted")) {
+    sqlite.exec("ALTER TABLE games ADD COLUMN is_wishlisted INTEGER NOT NULL DEFAULT 0;");
+    sqlite.exec("UPDATE games SET is_wishlisted = 1 WHERE is_owned = 0 AND is_expansion = 0;");
+  }
   const eventCols = (sqlite.prepare("PRAGMA table_info(events)").all() as Array<{ name: string }>).map(
     (c) => c.name
   );
@@ -230,6 +249,9 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   }
   if (!eventCols.includes("ends_at")) {
     sqlite.exec("ALTER TABLE events ADD COLUMN ends_at INTEGER;");
+  }
+  if (!eventCols.includes("google_event_id")) {
+    sqlite.exec("ALTER TABLE events ADD COLUMN google_event_id TEXT;");
   }
   return drizzle(sqlite, { schema });
 }

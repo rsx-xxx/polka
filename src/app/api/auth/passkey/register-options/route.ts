@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     rpName,
     rpID,
     userName: user.username,
-    userDisplayName: user.displayName,
+    userDisplayName: `@${user.username}`,
     userID: new TextEncoder().encode(String(user.id)),
     attestationType: "none",
     excludeCredentials: existing.map((cred) => ({

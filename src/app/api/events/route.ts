@@ -3,8 +3,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { events, eventRsvps, eventVotes, games } from "@/db/schema";
+import { events, eventRsvps, eventVotes, games, users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { getPublicOrigin, syncEventToGoogleCalendar } from "@/lib/google-calendar";
 import { slugify } from "@/lib/utils";
 
 const createEventSchema = z.object({
@@ -93,10 +94,16 @@ export async function POST(req: Request) {
       .values({
         eventId: created.id,
         gameId: validatedGameId,
-        guestName: user.displayName,
+        guestName: `@${user.username}`,
         guestToken: `host-${user.id}`,
       })
       .run();
+  }
+
+  // Auto-sync to host's connected Google Calendar (best-effort, non-blocking failure)
+  const fullUser = db.select().from(users).where(eq(users.id, user.id)).get();
+  if (fullUser?.googleEmail) {
+    await syncEventToGoogleCalendar(fullUser, created, getPublicOrigin(req)).catch(() => {});
   }
 
   return NextResponse.json({ event: created }, { status: 201 });

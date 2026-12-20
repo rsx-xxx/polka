@@ -48,11 +48,18 @@ interface NightPrefillProp {
   notes: string;
 }
 
+interface FriendMentionOption {
+  username: string;
+  avatarUrl: string | null;
+  avatarColor: string;
+}
+
 export function ScoreCalculator({
   game,
   ownerUsername,
   canSaveToLog,
   roster,
+  friends = [],
   initialPlay = null,
   nightPrefill = null,
 }: {
@@ -60,6 +67,7 @@ export function ScoreCalculator({
   ownerUsername: string;
   canSaveToLog: boolean;
   roster: Player[];
+  friends?: FriendMentionOption[];
   initialPlay?: InitialPlayProp | null;
   nightPrefill?: NightPrefillProp | null;
 }) {
@@ -141,6 +149,7 @@ export function ScoreCalculator({
   const [saving, setSaving] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeMentionId, setActiveMentionId] = useState<string | null>(null);
 
   const ownedExpansions = useMemo(
     () => game.expansions.filter((e) => e.isOwned),
@@ -187,6 +196,17 @@ export function ScoreCalculator({
     setRoundCount((c) => c + 1);
     setPlayersState((prev) =>
       prev.map((p) => ({ ...p, rounds: [...p.rounds, 0] }))
+    );
+  };
+
+  const removeRound = (roundIndex: number) => {
+    if (roundCount <= 1) return;
+    setRoundCount((c) => Math.max(1, c - 1));
+    setPlayersState((prev) =>
+      prev.map((p) => ({
+        ...p,
+        rounds: p.rounds.filter((_, idx) => idx !== roundIndex),
+      }))
     );
   };
 
@@ -315,20 +335,90 @@ export function ScoreCalculator({
             )}
           >
             <div className="space-y-3">
-              {/* Player Name + Remove */}
-              <div className="flex items-center justify-between gap-2">
-                <input
-                  list="roster-names"
-                  value={p.name}
-                  onChange={(e) =>
-                    setPlayersState((prev) =>
-                      prev.map((x) =>
-                        x.id === p.id ? { ...x, name: e.target.value } : x
-                      )
-                    )
-                  }
-                  className="w-full rounded-lg border border-border bg-bg px-2.5 py-1.5 text-sm font-semibold text-fg outline-none focus:border-accent"
-                />
+              {/* Player Name (@-mention friends) + Remove */}
+              <div className="relative flex items-center justify-between gap-2">
+                <div className="relative w-full">
+                  <input
+                    list="roster-names"
+                    value={p.name}
+                    placeholder={lang === "ru" ? "@игрок или имя" : "@username or name"}
+                    onFocus={() => setActiveMentionId(p.id)}
+                    onBlur={() => setTimeout(() => setActiveMentionId((cur) => (cur === p.id ? null : cur)), 140)}
+                    onChange={(e) => {
+                      setPlayersState((prev) =>
+                        prev.map((x) =>
+                          x.id === p.id ? { ...x, name: e.target.value } : x
+                        )
+                      );
+                      setActiveMentionId(p.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setActiveMentionId(null);
+                      if (e.key === "Enter" && p.name.trim().startsWith("@")) {
+                        const q = p.name.trim().slice(1).toLowerCase();
+                        const match = friends.find((f) =>
+                          f.username.toLowerCase().includes(q)
+                        );
+                        if (match) {
+                          e.preventDefault();
+                          setPlayersState((prev) =>
+                            prev.map((x) =>
+                              x.id === p.id ? { ...x, name: `@${match.username}` } : x
+                            )
+                          );
+                          setActiveMentionId(null);
+                        }
+                      }
+                    }}
+                    className="w-full rounded-lg border border-border bg-bg px-2.5 py-1.5 text-sm font-semibold text-fg outline-none focus:border-accent"
+                  />
+                  {activeMentionId === p.id &&
+                    p.name.trim().startsWith("@") &&
+                    friends.length > 0 && (() => {
+                      const q = p.name.trim().slice(1).toLowerCase();
+                      const matches = friends.filter((f) =>
+                        f.username.toLowerCase().includes(q)
+                      );
+                      if (matches.length === 0) return null;
+                      return (
+                        <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-48 overflow-y-auto rounded-lg border border-border-strong bg-surface p-1 shadow-xl">
+                          {matches.map((f) => (
+                            <button
+                              key={f.username}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setPlayersState((prev) =>
+                                  prev.map((x) =>
+                                    x.id === p.id ? { ...x, name: `@${f.username}` } : x
+                                  )
+                                );
+                                setActiveMentionId(null);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg hover:bg-surface-hover cursor-pointer"
+                            >
+                              {f.avatarUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={f.avatarUrl}
+                                  alt={`@${f.username}`}
+                                  className="h-4 w-4 rounded-full object-cover shrink-0 border border-border"
+                                />
+                              ) : (
+                                <span
+                                  className="h-4 w-4 rounded-full shrink-0 inline-flex items-center justify-center text-[9px] font-semibold text-black/80"
+                                  style={{ backgroundColor: f.avatarColor }}
+                                >
+                                  {f.username.slice(0, 1).toUpperCase()}
+                                </span>
+                              )}
+                              <span className="font-mono truncate">@{f.username}</span>
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                </div>
                 {playersState.length > 1 && (
                   <button
                     type="button"
@@ -467,9 +557,21 @@ export function ScoreCalculator({
                         key={rIdx}
                         className="flex items-center justify-between gap-2"
                       >
-                        <span className="text-xs text-fg-muted">
-                          {t("round")} {rIdx + 1}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs text-fg-muted">
+                            {t("round")} {rIdx + 1}
+                          </span>
+                          {roundCount > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeRound(rIdx)}
+                              title={lang === "ru" ? "Удалить раунд" : "Delete round"}
+                              className="text-fg-subtle hover:text-danger transition-colors cursor-pointer p-0.5"
+                            >
+                              <Trash2 className="h-3 w-3" strokeWidth={1.5} />
+                            </button>
+                          )}
+                        </div>
                         <input
                           type="number"
                           inputMode="numeric"

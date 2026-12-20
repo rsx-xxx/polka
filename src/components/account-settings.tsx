@@ -32,7 +32,6 @@ export function AccountSettings({ user }: { user: PublicUser }) {
 
   // Profile / Username state
   const [username, setUsername] = useState(user.username);
-  const [displayName, setDisplayName] = useState(user.displayName);
   const [bio, setBio] = useState(user.bioEn || user.bioRu || "сыс");
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -79,7 +78,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           username,
-          displayName,
+          displayName: username,
           bioEn: bio.trim() || "сыс",
           bioRu: null,
         }),
@@ -323,7 +322,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={user.avatarUrl}
-              alt={user.displayName}
+              alt={`@${user.username}`}
               className="h-14 w-14 rounded-full object-cover border border-border-strong"
             />
           ) : (
@@ -331,7 +330,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
               className="flex h-14 w-14 items-center justify-center rounded-full font-mono text-lg font-semibold text-bg"
               style={{ backgroundColor: user.avatarColor }}
             >
-              {user.displayName.slice(0, 1).toUpperCase()}
+              {user.username.slice(0, 1).toUpperCase()}
             </div>
           )}
 
@@ -377,32 +376,18 @@ export function AccountSettings({ user }: { user: PublicUser }) {
         </div>
 
         <form onSubmit={handleSaveProfile} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-fg-muted">
-                {lang === "ru" ? "Логин" : "Username"}
-              </label>
-              <input
-                required
-                value={username}
-                onChange={(e) =>
-                  setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))
-                }
-                className="w-full rounded-md border border-border bg-bg px-3 py-2 font-mono text-sm text-fg outline-none focus:border-border-strong"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-fg-muted">
-                {lang === "ru" ? "Имя" : "Display name"}
-              </label>
-              <input
-                required
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
-              />
-            </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-fg-muted">
+              {lang === "ru" ? "Логин (@username)" : "Username"}
+            </label>
+            <input
+              required
+              value={username}
+              onChange={(e) =>
+                setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))
+              }
+              className="w-full rounded-md border border-border bg-bg px-3 py-2 font-mono text-sm text-fg outline-none focus:border-border-strong"
+            />
           </div>
 
           <div className="space-y-1.5">
@@ -595,6 +580,40 @@ export function AccountSettings({ user }: { user: PublicUser }) {
             </button>
           </div>
         </form>
+      </section>
+
+      {/* Google Account & Calendar Sync */}
+      <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-fg">
+              {lang === "ru" ? "Google и Google Календарь" : "Google & Google Calendar"}
+            </h2>
+            <p className="text-xs text-fg-subtle">
+              {user.googleEmail
+                ? lang === "ru"
+                  ? `Привязан аккаунт ${user.googleEmail} — новые игротеки автоматически попадают в ваш календарь.`
+                  : `Connected as ${user.googleEmail} — new Game Nights auto-sync to your Google Calendar.`
+                : lang === "ru"
+                  ? "Привяжите Google-аккаунт для входа в 1 клик и автосинхронизации игротек в Google Календарь."
+                  : "Link your Google account for 1-click sign-in and automatic Game Night calendar sync."}
+            </p>
+          </div>
+          <a
+            href="/api/auth/google?next=/settings"
+            className="inline-flex items-center gap-2 rounded-md border border-border-strong bg-bg px-3.5 py-2 text-xs font-medium text-fg hover:border-accent hover:text-accent transition-colors"
+          >
+            <span>
+              {user.googleEmail
+                ? lang === "ru"
+                  ? "Переподключить Google"
+                  : "Reconnect Google"
+                : lang === "ru"
+                  ? "Подключить Google Календарь"
+                  : "Connect Google Calendar"}
+            </span>
+          </a>
+        </div>
       </section>
     </div>
   );

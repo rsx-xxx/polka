@@ -40,7 +40,7 @@ export async function POST(req: Request) {
     .values({
       code,
       createdById: user.id,
-      note: body.note || `${user.displayName}'s invite`,
+      note: body.note || `@${user.username}'s invite`,
       maxUses: body.maxUses,
       expiresAt,
     })

@@ -14,7 +14,7 @@ const registerSchema = z.object({
     .trim()
     .toLowerCase()
     .regex(/^[a-z0-9][a-z0-9_-]{1,23}$/, "Username must be 2–24 lowercase letters, digits, - or _"),
-  displayName: z.string().trim().min(1).max(40),
+  displayName: z.string().trim().min(1).max(40).optional(),
   password: z.string().min(8, "Passphrase must be at least 8 characters").max(128),
   inviteCode: z.string().trim().optional(),
 });
@@ -72,7 +72,7 @@ export async function POST(req: Request) {
       .insert(users)
       .values({
         username: body.username,
-        displayName: body.displayName,
+        displayName: body.displayName || body.username,
         passwordHash,
         bioEn: "сыс",
         bioRu: null,

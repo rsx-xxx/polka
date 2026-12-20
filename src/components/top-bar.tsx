@@ -181,7 +181,7 @@ export function TopBar({
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img
                                   src={s.avatarUrl}
-                                  alt={s.displayName}
+                                  alt={`@${s.username}`}
                                   className="h-5 w-5 rounded-full object-cover shrink-0 border border-border"
                                 />
                               ) : (
@@ -189,7 +189,7 @@ export function TopBar({
                                   className="h-5 w-5 rounded-full shrink-0 inline-flex items-center justify-center text-[10px] font-semibold text-black/80"
                                   style={{ backgroundColor: s.avatarColor }}
                                 >
-                                  {s.displayName.charAt(0).toUpperCase()}
+                                  {s.username.charAt(0).toUpperCase()}
                                 </span>
                               )}
                               <span className="truncate">@{s.username}</span>
@@ -250,7 +250,7 @@ export function TopBar({
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={currentUser.avatarUrl}
-                    alt={currentUser.displayName}
+                    alt={`@${currentUser.username}`}
                     className="h-4 w-4 rounded-full object-cover"
                   />
                 ) : (
@@ -272,10 +272,9 @@ export function TopBar({
                     <Link
                       href={`/u/${currentUser.username}`}
                       onClick={() => setMenuOpen(false)}
-                      className="block rounded-lg px-2.5 py-1.5 border-b border-border hover:bg-surface-hover transition-colors"
+                      className="block rounded-lg px-2.5 py-2 border-b border-border hover:bg-surface-hover transition-colors"
                     >
-                      <p className="text-xs font-medium text-fg">{currentUser.displayName}</p>
-                      <p className="font-mono text-[11px] text-fg-subtle">
+                      <p className="font-mono text-xs font-medium text-fg">
                         @{currentUser.username}
                       </p>
                     </Link>

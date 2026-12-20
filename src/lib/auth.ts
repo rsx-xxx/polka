@@ -10,7 +10,15 @@ const SESSION_RENEW_THRESHOLD_MS = 15 * 24 * 60 * 60 * 1000;
 
 export type PublicUser = Pick<
   User,
-  "id" | "username" | "displayName" | "bioEn" | "bioRu" | "avatarColor" | "avatarUrl" | "isAdmin"
+  | "id"
+  | "username"
+  | "displayName"
+  | "bioEn"
+  | "bioRu"
+  | "avatarColor"
+  | "avatarUrl"
+  | "googleEmail"
+  | "isAdmin"
 >;
 
 export function toPublicUser(u: User): PublicUser {
@@ -22,6 +30,7 @@ export function toPublicUser(u: User): PublicUser {
     bioRu: u.bioRu,
     avatarColor: u.avatarColor,
     avatarUrl: u.avatarUrl,
+    googleEmail: u.googleEmail ?? null,
     isAdmin: u.isAdmin,
   };
 }

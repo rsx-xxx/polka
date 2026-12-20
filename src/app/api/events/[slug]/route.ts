@@ -132,7 +132,7 @@ export async function PATCH(
         .values({
           eventId: existing.id,
           gameId: validatedGameId,
-          guestName: user.displayName,
+          guestName: `@${user.username}`,
           guestToken: `host-${user.id}`,
         })
         .run();

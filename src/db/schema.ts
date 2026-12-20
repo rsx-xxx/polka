@@ -17,6 +17,11 @@ export const users = sqliteTable("users", {
   bioRu: text("bio_ru"),
   avatarColor: text("avatar_color").notNull().default("#E5A94C"),
   avatarUrl: text("avatar_url"),
+  googleId: text("google_id"),
+  googleEmail: text("google_email"),
+  googleAccessToken: text("google_access_token"),
+  googleRefreshToken: text("google_refresh_token"),
+  googleTokenExpiresAt: integer("google_token_expires_at", { mode: "timestamp_ms" }),
   isAdmin: integer("is_admin", { mode: "boolean" }).notNull().default(false),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
@@ -107,6 +112,7 @@ export const games = sqliteTable(
     tags: text("tags", { mode: "json" }).$type<string[]>().notNull().default([]),
     isExpansion: integer("is_expansion", { mode: "boolean" }).notNull().default(false),
     isOwned: integer("is_owned", { mode: "boolean" }).notNull().default(true),
+    isWishlisted: integer("is_wishlisted", { mode: "boolean" }).notNull().default(false),
     parentGameId: integer("parent_game_id").references((): AnySQLiteColumn => games.id, {
       onDelete: "cascade",
     }),
@@ -218,6 +224,7 @@ export const events = sqliteTable("events", {
   maxDurationMin: integer("max_duration_min"),
   notes: text("notes"),
   status: text("status").$type<"open" | "locked">().notNull().default("open"),
+  googleEventId: text("google_event_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),

@@ -55,7 +55,7 @@ export async function POST(
   const myGames = db
     .select()
     .from(games)
-    .where(and(eq(games.ownerId, user.id), eq(games.isExpansion, false)))
+    .where(eq(games.ownerId, user.id))
     .all();
 
   const srcTitle = normTitle(source.titleEn);
@@ -68,8 +68,24 @@ export async function POST(
 
   if (existing) {
     if (!asWishlist && !existing.isOwned) {
-      db.update(games).set({ isOwned: true }).where(eq(games.id, existing.id)).run();
-      return NextResponse.json({ game: { ...existing, isOwned: true }, movedToShelf: true });
+      db.update(games)
+        .set({ isOwned: true, isWishlisted: false })
+        .where(eq(games.id, existing.id))
+        .run();
+      return NextResponse.json({
+        game: { ...existing, isOwned: true, isWishlisted: false },
+        movedToShelf: true,
+      });
+    }
+    if (asWishlist && !existing.isOwned && !existing.isWishlisted) {
+      db.update(games)
+        .set({ isWishlisted: true })
+        .where(eq(games.id, existing.id))
+        .run();
+      return NextResponse.json({
+        game: { ...existing, isWishlisted: true },
+        wishlisted: true,
+      });
     }
     return NextResponse.json({ game: existing, duplicate: true });
   }
@@ -102,8 +118,9 @@ export async function POST(
       bggRating: source.bggRating,
       mechanics: source.mechanics,
       tags: [],
-      isExpansion: false,
+      isExpansion: source.isExpansion,
       isOwned: !asWishlist,
+      isWishlisted: asWishlist,
       parentGameId: null,
       scoreTemplateKey: source.scoreTemplateKey,
     })

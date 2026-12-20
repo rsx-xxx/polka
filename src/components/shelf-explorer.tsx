@@ -184,6 +184,7 @@ export function ShelfExplorer({
   const [pickingPlayGame, setPickingPlayGame] = useState(false);
   const [cloningKey, setCloningKey] = useState<string | null>(null);
   const [clonedStatus, setClonedStatus] = useState<Record<number, "owns" | "wishlist">>({});
+  const [addedRecIds, setAddedRecIds] = useState<Record<number, boolean>>({});
   const [likeOverrides, setLikeOverrides] = useState<
     Record<number, { liked: boolean; count: number }>
   >({});
@@ -232,6 +233,36 @@ export function ShelfExplorer({
           ...m,
           [gameId]: asWishlist ? "wishlist" : "owns",
         }));
+        router.refresh();
+      }
+    } finally {
+      setCloningKey(null);
+    }
+  };
+
+  const handleAddRecommendation = async (
+    e: React.MouseEvent,
+    rec: WishlistRecommendationDTO
+  ) => {
+    e.stopPropagation();
+    if (!currentUser) return;
+    const key = `rec-${rec.id}`;
+    setCloningKey(key);
+    try {
+      const res =
+        rec.source === "friend"
+          ? await fetch(`/api/games/${rec.id}/clone`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ wishlist: true }),
+            })
+          : await fetch("/api/import/commit", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ bggId: rec.bggId, wishlist: true }),
+            });
+      if (res.ok) {
+        setAddedRecIds((m) => ({ ...m, [rec.id]: true }));
         router.refresh();
       }
     } finally {
@@ -376,7 +407,7 @@ export function ShelfExplorer({
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({
-          title: `${owner.displayName} — Polka`,
+          title: `@${owner.username} — Polka`,
           url,
         });
         return;
@@ -695,8 +726,15 @@ export function ShelfExplorer({
     if (res.ok) router.refresh();
   };
 
-  const handleDeleteWishlistItem = async (gameId: number) => {
-    const res = await fetch(`/api/games/${gameId}`, { method: "DELETE" });
+  const handleDeleteWishlistItem = async (game: ShelfGameDTO) => {
+    const res =
+      game.isExpansion && game.parentGameId
+        ? await fetch(`/api/games/${game.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ isWishlisted: false }),
+          })
+        : await fetch(`/api/games/${game.id}`, { method: "DELETE" });
     if (res.ok) router.refresh();
   };
 
@@ -759,7 +797,7 @@ export function ShelfExplorer({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={owner.avatarUrl}
-                  alt={owner.displayName}
+                  alt={`@${owner.username}`}
                   className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                 />
               </button>
@@ -768,16 +806,15 @@ export function ShelfExplorer({
                 className="flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center rounded-full font-mono text-2xl sm:text-3xl font-semibold text-bg shrink-0 shadow-lg"
                 style={{ backgroundColor: owner.avatarColor }}
               >
-                {owner.displayName.slice(0, 1).toUpperCase()}
+                {owner.username.slice(0, 1).toUpperCase()}
               </div>
             )}
 
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-3">
-                <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-fg leading-none">
-                  {owner.displayName}
+                <h1 className="font-mono text-2xl sm:text-3xl font-semibold tracking-tight text-fg leading-none">
+                  @{owner.username}
                 </h1>
-                <span className="font-mono text-xs text-fg-subtle">@{owner.username}</span>
                 <button
                   type="button"
                   onClick={handleShareShelf}
@@ -1479,7 +1516,7 @@ export function ShelfExplorer({
                                   // eslint-disable-next-line @next/next/no-img-element
                                   <img
                                     src={fr.avatarUrl}
-                                    alt={fr.displayName}
+                                    alt={`@${fr.username}`}
                                     className="h-3.5 w-3.5 rounded-full object-cover"
                                   />
                                 ) : (
@@ -1710,18 +1747,20 @@ export function ShelfExplorer({
           </div>
 
           {/* Personalized recommendations based on your shelf's mechanics & weight */}
-          {recommendations.length > 0 && (
+          {recommendations.filter((r) => !addedRecIds[r.id]).length > 0 && (
             <div className="rounded-xl border border-border bg-surface p-4 space-y-3">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
                   {lang === "ru"
-                    ? "Похожие на вашу полку (из коллекций друзей)"
-                    : "Recommended based on your shelf"}
+                    ? "Рекомендации для вас"
+                    : "Recommended for you"}
                 </h3>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {recommendations.map((rec) => (
+                {recommendations
+                  .filter((r) => !addedRecIds[r.id])
+                  .map((rec) => (
                   <div
                     key={rec.id}
                     className="flex items-center gap-3 rounded-lg border border-border bg-bg p-2.5"
@@ -1734,19 +1773,36 @@ export function ShelfExplorer({
                         className="h-12 w-12 rounded-md object-cover shrink-0 border border-border"
                       />
                     ) : (
-                      <div className="h-12 w-12 rounded-md bg-surface shrink-0 border border-border" />
+                      <div className="flex h-12 w-12 items-center justify-center rounded-md bg-surface shrink-0 border border-border font-mono text-[10px] font-semibold text-accent">
+                        {rec.weight > 0 ? rec.weight.toFixed(1) : "BGG"}
+                      </div>
                     )}
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <p className="truncate text-xs font-semibold text-fg">
                         {pick(rec.titleEn, rec.titleRu)}
                       </p>
-                      <p className="truncate text-[10px] text-fg-subtle">
-                        {lang === "ru"
-                          ? `Похожа на ${rec.similarToTitle}`
-                          : `Similar to ${rec.similarToTitle}`}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-fg-subtle">
+                        {rec.fromUsername && (
+                          <Link
+                            href={`/u/${rec.fromUsername}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center rounded bg-accent-muted px-1.5 py-0.5 font-mono text-[10px] text-accent hover:underline"
+                          >
+                            {lang === "ru"
+                              ? `от @${rec.fromUsername}`
+                              : `from @${rec.fromUsername}`}
+                          </Link>
+                        )}
+                        {rec.similarToTitle && (
+                          <span className="truncate">
+                            {lang === "ru"
+                              ? `Похожа на ${rec.similarToTitle}`
+                              : `Similar to ${rec.similarToTitle}`}
+                          </span>
+                        )}
+                      </div>
                       {rec.sharedMechanics.length > 0 && (
-                        <p className="truncate font-mono text-[10px] text-accent">
+                        <p className="truncate font-mono text-[10px] text-fg-muted">
                           {rec.sharedMechanics.slice(0, 2).join(" · ")}
                         </p>
                       )}
@@ -1754,8 +1810,8 @@ export function ShelfExplorer({
                     {isOwner && (
                       <button
                         type="button"
-                        disabled={cloningKey === `${rec.id}-w`}
-                        onClick={(e) => handleCloneGame(e, rec.id, true)}
+                        disabled={cloningKey === `rec-${rec.id}`}
+                        onClick={(e) => handleAddRecommendation(e, rec)}
                         className="inline-flex items-center gap-1 rounded-md border border-border-strong bg-surface px-2 py-1 text-[11px] font-medium text-fg hover:border-accent hover:text-accent cursor-pointer shrink-0 disabled:opacity-50"
                       >
                         <Bookmark className="h-3 w-3 shrink-0" strokeWidth={1.75} />
@@ -1805,6 +1861,11 @@ export function ShelfExplorer({
                       <div className="flex h-full w-full items-center justify-center px-3 font-mono text-xs text-fg-subtle">
                         {game.titleEn}
                       </div>
+                    )}
+                    {game.isExpansion && (
+                      <span className="absolute top-2.5 left-2.5 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-accent border border-accent/40">
+                        {lang === "ru" ? "Дополнение" : "Expansion"}
+                      </span>
                     )}
                   </button>
 
@@ -1861,7 +1922,7 @@ export function ShelfExplorer({
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img
                                   src={fr.avatarUrl}
-                                  alt={fr.displayName}
+                                  alt={`@${fr.username}`}
                                   className="h-3.5 w-3.5 rounded-full object-cover"
                                 />
                               ) : (
@@ -1896,7 +1957,7 @@ export function ShelfExplorer({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteWishlistItem(game.id)}
+                          onClick={() => handleDeleteWishlistItem(game)}
                           className="rounded-md px-2 py-1 text-xs text-fg-subtle hover:text-danger cursor-pointer"
                         >
                           {lang === "ru" ? "Убрать" : "Remove"}
@@ -2518,7 +2579,7 @@ export function ShelfExplorer({
                 <div className="flex flex-wrap items-center gap-1.5">
                   {Array.from(
                     new Map([
-                      ...existingUsers.map((u) => [u.displayName.toLowerCase(), u.displayName] as const),
+                      ...existingUsers.map((u) => [u.username.toLowerCase(), `@${u.username}`] as const),
                       ...leaderboard.map((p) => [p.name.toLowerCase(), p.name] as const),
                     ]).values()
                   )
@@ -2770,11 +2831,11 @@ export function ShelfExplorer({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={owner.avatarUrl}
-              alt={owner.displayName}
+              alt={`@${owner.username}`}
               className="max-h-[78vh] max-w-full rounded-2xl border border-border-strong object-contain shadow-2xl"
             />
             <div className="font-mono text-xs text-fg-muted">
-              {owner.displayName} · @{owner.username}
+              @{owner.username}
             </div>
           </div>
         </div>

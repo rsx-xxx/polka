@@ -17,6 +17,9 @@ import {
   Dices,
   Share2,
   X,
+  Pencil,
+  Trash2,
+  Clock,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -86,20 +89,153 @@ export function ShelfExplorer({
   const [inlineImportingKey, setInlineImportingKey] = useState<string | null>(null);
   const [inlineFeedback, setInlineFeedback] = useState<string | null>(null);
 
-  // Host Game Night modal
+  // Host Game Night modal (create or edit)
   const [creatingNight, setCreatingNight] = useState(false);
+  const [editingNightSlug, setEditingNightSlug] = useState<string | null>(null);
   const [nightTitle, setNightTitle] = useState("");
   const [nightGameId, setNightGameId] = useState<string>("");
+  const [nightGameQuery, setNightGameQuery] = useState("");
   const [nightDate, setNightDate] = useState(() => {
     const d = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
     d.setHours(19, 0, 0, 0);
-    return d.toISOString().slice(0, 16);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   });
+  const [nightEndTime, setNightEndTime] = useState<string>("23:00");
+  const [nightDurationMin, setNightDurationMin] = useState<string>("240");
   const [nightPlayers, setNightPlayers] = useState(4);
   const [nightRoster, setNightRoster] = useState<string[]>([]);
   const [nightPlayerDraft, setNightPlayerDraft] = useState("");
   const [nightNotes, setNightNotes] = useState("");
   const [copiedShelf, setCopiedShelf] = useState(false);
+  const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
+
+  const toLocalDateTimeInput = (d: Date) => {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const toLocalTimeInput = (d: Date) => {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const computeEndDate = (startIsoLocal: string, endHHMM: string): Date | null => {
+    if (!startIsoLocal || !endHHMM) return null;
+    const start = new Date(startIsoLocal);
+    if (Number.isNaN(start.getTime())) return null;
+    const [hh, mm] = endHHMM.split(":").map(Number);
+    if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null;
+    const end = new Date(start);
+    end.setHours(hh, mm, 0, 0);
+    if (end.getTime() <= start.getTime()) {
+      // Crossed midnight -> next day
+      end.setDate(end.getDate() + 1);
+    }
+    return end;
+  };
+
+  const formatDurationLabel = (mins: number) => {
+    if (mins < 60) return `${mins}m`;
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  };
+
+  const syncStartTime = (nextStart: string) => {
+    setNightDate(nextStart);
+    if (nightEndTime) {
+      const end = computeEndDate(nextStart, nightEndTime);
+      const start = new Date(nextStart);
+      if (end && !Number.isNaN(start.getTime())) {
+        setNightDurationMin(String(Math.round((end.getTime() - start.getTime()) / 60000)));
+      }
+    }
+  };
+
+  const syncEndTime = (nextEnd: string) => {
+    setNightEndTime(nextEnd);
+    if (!nextEnd) return;
+    const start = new Date(nightDate);
+    const end = computeEndDate(nightDate, nextEnd);
+    if (end && !Number.isNaN(start.getTime())) {
+      setNightDurationMin(String(Math.round((end.getTime() - start.getTime()) / 60000)));
+    }
+  };
+
+  const syncOverallDuration = (nextDur: string) => {
+    setNightDurationMin(nextDur);
+    const mins = Number(nextDur);
+    const start = new Date(nightDate);
+    if (Number.isFinite(mins) && mins >= 15 && !Number.isNaN(start.getTime())) {
+      const end = new Date(start.getTime() + mins * 60000);
+      setNightEndTime(toLocalTimeInput(end));
+    } else if (!nextDur) {
+      setNightEndTime("");
+    }
+  };
+
+  const openNewNightForm = () => {
+    const d = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    d.setHours(19, 0, 0, 0);
+    setEditingNightSlug(null);
+    setNightTitle("");
+    setNightGameId("");
+    setNightGameQuery("");
+    setNightDate(toLocalDateTimeInput(d));
+    setNightEndTime("23:00");
+    setNightDurationMin("240");
+    setNightPlayers(4);
+    setNightRoster([]);
+    setNightPlayerDraft("");
+    setNightNotes("");
+    setCreatingNight(true);
+  };
+
+  const openEditNightForm = (ev: GameNightEvent) => {
+    const start = new Date(ev.scheduledAt);
+    setEditingNightSlug(ev.slug);
+    setNightTitle(ev.title);
+    setNightGameId(ev.gameId ? String(ev.gameId) : "");
+    setNightGameQuery("");
+    setNightDate(toLocalDateTimeInput(start));
+    if (ev.endsAt) {
+      const end = new Date(ev.endsAt);
+      setNightEndTime(toLocalTimeInput(end));
+      setNightDurationMin(String(Math.round((end.getTime() - start.getTime()) / 60000)));
+    } else if (ev.maxDurationMin) {
+      setNightDurationMin(String(ev.maxDurationMin));
+      setNightEndTime(toLocalTimeInput(new Date(start.getTime() + ev.maxDurationMin * 60000)));
+    } else {
+      setNightEndTime("");
+      setNightDurationMin("");
+    }
+    setNightPlayers(ev.targetPlayers);
+    setNightRoster(Array.isArray(ev.invitedPlayers) ? ev.invitedPlayers : []);
+    setNightPlayerDraft("");
+    setNightNotes(ev.notes || "");
+    setCreatingNight(true);
+  };
+
+  const handleDeleteNight = async (slug: string) => {
+    const res = await fetch(`/api/events/${slug}`, { method: "DELETE" });
+    if (res.ok) {
+      if (editingNightSlug === slug) {
+        setEditingNightSlug(null);
+        setCreatingNight(false);
+      }
+      router.refresh();
+    }
+  };
+
+  useEffect(() => {
+    if (!avatarLightboxOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAvatarLightboxOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [avatarLightboxOpen]);
 
   const handleShareShelf = async () => {
     const url = `${window.location.origin}/u/${owner.username}`;
@@ -373,19 +509,39 @@ export function ShelfExplorer({
     if (res.ok) router.refresh();
   };
 
-  const handleCreateNight = async (e: React.FormEvent) => {
+  const handleSaveNight = async (e: React.FormEvent) => {
     e.preventDefault();
+    const endObj = computeEndDate(nightDate, nightEndTime);
+    const parsedDur = Number(nightDurationMin);
+    const payload = {
+      title: nightTitle,
+      gameId: nightGameId ? Number(nightGameId) : null,
+      scheduledAt: new Date(nightDate).toISOString(),
+      endsAt: endObj ? endObj.toISOString() : null,
+      maxDurationMin:
+        Number.isFinite(parsedDur) && parsedDur >= 15 ? Math.round(parsedDur) : null,
+      targetPlayers: Math.max(nightPlayers, nightRoster.length || 1),
+      invitedPlayers: nightRoster,
+      notes: nightNotes,
+    };
+
+    if (editingNightSlug) {
+      const res = await fetch(`/api/events/${editingNightSlug}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return;
+      setCreatingNight(false);
+      setEditingNightSlug(null);
+      router.refresh();
+      return;
+    }
+
     const res = await fetch("/api/events", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: nightTitle,
-        gameId: nightGameId ? Number(nightGameId) : null,
-        scheduledAt: new Date(nightDate).toISOString(),
-        targetPlayers: Math.max(nightPlayers, nightRoster.length || 1),
-        invitedPlayers: nightRoster,
-        notes: nightNotes,
-      }),
+      body: JSON.stringify(payload),
     });
     if (!res.ok) return;
     const { event } = await res.json();
@@ -401,17 +557,24 @@ export function ShelfExplorer({
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 py-8 sm:py-11 space-y-8">
         {/* Editorial Shelf Hero Header */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-border pb-6">
-          <div className="flex items-start sm:items-center gap-4 sm:gap-5">
+          <div className="flex items-start sm:items-center gap-5 sm:gap-6">
             {owner.avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={owner.avatarUrl}
-                alt={owner.displayName}
-                className="h-14 w-14 sm:h-16 sm:w-16 rounded-full object-cover border border-border-strong shrink-0"
-              />
+              <button
+                type="button"
+                onClick={() => setAvatarLightboxOpen(true)}
+                title={lang === "ru" ? "Открыть аватар" : "Expand avatar"}
+                className="group relative h-20 w-20 sm:h-24 sm:w-24 shrink-0 overflow-hidden rounded-full border-2 border-border-strong hover:border-accent transition-all cursor-zoom-in shadow-lg"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={owner.avatarUrl}
+                  alt={owner.displayName}
+                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                />
+              </button>
             ) : (
               <div
-                className="flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-full font-mono text-xl font-semibold text-bg shrink-0"
+                className="flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center rounded-full font-mono text-2xl sm:text-3xl font-semibold text-bg shrink-0 shadow-lg"
                 style={{ backgroundColor: owner.avatarColor }}
               >
                 {owner.displayName.slice(0, 1).toUpperCase()}
@@ -1307,7 +1470,7 @@ export function ShelfExplorer({
       {/* TAB 3: GAME NIGHT VOTING / RSVP */}
       {activeTab === "nights" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-fg-muted">
               {lang === "ru"
                 ? "Создайте публичную ссылку на вечер: гости без регистрации отметятся и проголосуют за коробки под размер компании."
@@ -1316,7 +1479,13 @@ export function ShelfExplorer({
             {isOwner && (
               <button
                 type="button"
-                onClick={() => setCreatingNight((v) => !v)}
+                onClick={() => {
+                  if (creatingNight && !editingNightSlug) {
+                    setCreatingNight(false);
+                  } else {
+                    openNewNightForm();
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg cursor-pointer shrink-0"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -1327,51 +1496,139 @@ export function ShelfExplorer({
 
           {creatingNight && isOwner && (
             <form
-              onSubmit={handleCreateNight}
-              className="rounded-lg border border-border-strong bg-surface p-4 space-y-4"
+              onSubmit={handleSaveNight}
+              className="rounded-xl border border-border-strong bg-surface p-4 sm:p-5 space-y-4"
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Pick existing game from library OR open vote */}
-                <div className="space-y-1">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <h3 className="text-sm font-semibold text-fg">
+                  {editingNightSlug
+                    ? lang === "ru"
+                      ? "Редактировать игротеку"
+                      : "Edit Game Night"
+                    : lang === "ru"
+                      ? "Новая игротека"
+                      : "New Game Night"}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatingNight(false);
+                    setEditingNightSlug(null);
+                  }}
+                  className="text-fg-subtle hover:text-fg cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Visual Game Picker with Covers */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
-                    {lang === "ru" ? "Игра из полки (или голосование)" : "Game from library (or open vote)"}
+                    {lang === "ru"
+                      ? "Игра из полки (или открытое голосование)"
+                      : "Game from library (or open shelf vote)"}
                   </label>
                   <div className="flex items-center gap-2">
-                    <select
-                      value={nightGameId}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setNightGameId(val);
-                        if (val) {
-                          const picked = games.find((g) => String(g.id) === val);
-                          if (picked && !nightTitle.trim()) {
-                            setNightTitle(`${pick(picked.titleEn, picked.titleRu)} Night`);
-                          }
-                        }
-                      }}
-                      className="flex-1 rounded-md border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
-                    >
-                      <option value="">
-                        {lang === "ru" ? "Открытое голосование по полке" : "Open shelf vote"}
-                      </option>
-                      {games.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {pick(g.titleEn, g.titleRu)} ({formatPlayers(g.minPlayers, g.maxPlayers)}P)
-                        </option>
-                      ))}
-                    </select>
+                    {games.length > 6 && (
+                      <input
+                        value={nightGameQuery}
+                        onChange={(e) => setNightGameQuery(e.target.value)}
+                        placeholder={lang === "ru" ? "Фильтр игр…" : "Filter games…"}
+                        className="w-36 rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong"
+                      />
+                    )}
                     <button
                       type="button"
                       onClick={() => openCmdWithQuery("")}
-                      className="rounded-md border border-border bg-bg px-2.5 py-2 text-xs text-fg-muted hover:text-fg cursor-pointer shrink-0"
+                      className="rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg-muted hover:text-fg cursor-pointer"
                       title={lang === "ru" ? "Добавить новую игру на полку" : "Add a new game to shelf"}
                     >
-                      + {lang === "ru" ? "Новая" : "New"}
+                      + {lang === "ru" ? "Новая игра" : "New game"}
                     </button>
                   </div>
                 </div>
 
-                <div className="space-y-1">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-56 overflow-y-auto pr-1">
+                  {/* Open Vote card */}
+                  <button
+                    type="button"
+                    onClick={() => setNightGameId("")}
+                    className={cn(
+                      "flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors cursor-pointer",
+                      nightGameId === ""
+                        ? "border-accent bg-accent-muted text-fg"
+                        : "border-border bg-bg text-fg-muted hover:border-border-strong"
+                    )}
+                  >
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-accent">
+                      <Dices className="h-5 w-5" strokeWidth={1.6} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-medium text-fg">
+                        {lang === "ru" ? "Голосование" : "Open vote"}
+                      </div>
+                      <div className="truncate text-[10px] text-fg-subtle">
+                        {lang === "ru" ? "Гости выберут" : "Guests pick"}
+                      </div>
+                    </div>
+                  </button>
+
+                  {games
+                    .filter((g) => {
+                      const q = nightGameQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return `${g.titleEn} ${g.titleRu || ""}`.toLowerCase().includes(q);
+                    })
+                    .map((g) => {
+                      const selected = nightGameId === String(g.id);
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => {
+                            setNightGameId(String(g.id));
+                            if (!nightTitle.trim()) {
+                              setNightTitle(`${pick(g.titleEn, g.titleRu)} Night`);
+                            }
+                          }}
+                          className={cn(
+                            "flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors cursor-pointer",
+                            selected
+                              ? "border-accent bg-accent-muted text-fg"
+                              : "border-border bg-bg text-fg-muted hover:border-border-strong"
+                          )}
+                        >
+                          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-md border border-border bg-surface">
+                            {g.coverUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={g.coverUrl}
+                                alt={g.titleEn}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center font-mono text-[9px] text-fg-subtle">
+                                BOX
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-medium text-fg">
+                              {pick(g.titleEn, g.titleRu)}
+                            </div>
+                            <div className="font-mono text-[10px] text-fg-subtle tabular-nums">
+                              {formatPlayers(g.minPlayers, g.maxPlayers)}P · {g.playTimeMin}m
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="sm:col-span-2 space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
                     {lang === "ru" ? "Название вечера" : "Night title"}
                   </label>
@@ -1386,21 +1643,57 @@ export function ShelfExplorer({
 
                 <div className="space-y-1">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
-                    {lang === "ru" ? "Дата и время" : "Date & time"}
+                    {lang === "ru" ? "Начало" : "Start time"}
                   </label>
                   <input
                     required
                     type="datetime-local"
                     value={nightDate}
-                    onChange={(e) => setNightDate(e.target.value)}
-                    className="w-full rounded-md border border-border-strong bg-bg px-3 py-2 font-mono text-xs text-fg outline-none"
+                    onChange={(e) => syncStartTime(e.target.value)}
+                    className="w-full rounded-md border border-border-strong bg-bg px-2.5 py-2 font-mono text-xs text-fg outline-none"
                   />
                 </div>
 
-                <div className="space-y-1">
-                  <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
-                    {lang === "ru" ? "Заметки и кол-во игроков" : "Notes & target count"}
-                  </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      {lang === "ru" ? "Конец" : "End time"}
+                    </label>
+                    <input
+                      type="time"
+                      value={nightEndTime}
+                      onChange={(e) => syncEndTime(e.target.value)}
+                      className="w-full rounded-md border border-border-strong bg-bg px-2.5 py-2 font-mono text-xs text-fg outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      {lang === "ru" ? "Всего (мин)" : "Total (min)"}
+                    </label>
+                    <input
+                      type="number"
+                      min={15}
+                      max={1440}
+                      value={nightDurationMin}
+                      onChange={(e) => syncOverallDuration(e.target.value)}
+                      placeholder="240"
+                      className="w-full rounded-md border border-border-strong bg-bg px-2.5 py-2 font-mono text-xs text-fg outline-none tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2 lg:col-span-4 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      {lang === "ru" ? "Кол-во игроков и заметки" : "Target players & notes"}
+                    </label>
+                    {Number(nightDurationMin) >= 15 && (
+                      <span className="font-mono text-[11px] text-accent tabular-nums">
+                        {lang === "ru" ? "Длительность:" : "Duration:"}{" "}
+                        {formatDurationLabel(Number(nightDurationMin))}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center gap-2">
                     <input
                       type="number"
@@ -1498,51 +1791,148 @@ export function ShelfExplorer({
                 </div>
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatingNight(false);
+                    setEditingNightSlug(null);
+                  }}
+                  className="rounded-md border border-border px-3 py-2 text-xs text-fg-muted hover:text-fg cursor-pointer"
+                >
+                  {lang === "ru" ? "Отмена" : "Cancel"}
+                </button>
                 <button
                   type="submit"
                   className="rounded-md bg-accent px-4 py-2 text-xs font-medium text-accent-fg cursor-pointer hover:opacity-90"
                 >
-                  {lang === "ru" ? "Создать игротеку" : "Create Game Night"}
+                  {editingNightSlug
+                    ? lang === "ru"
+                      ? "Сохранить изменения"
+                      : "Save Changes"
+                    : lang === "ru"
+                      ? "Создать игротеку"
+                      : "Create Game Night"}
                 </button>
               </div>
             </form>
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {events.map((ev) => (
-              <Link
-                key={ev.id}
-                href={`/night/${ev.slug}`}
-                className="group flex items-center justify-between gap-4 rounded-lg border border-border bg-surface p-4 hover:border-border-strong transition-colors"
-              >
-                <div className="space-y-1 min-w-0">
-                  <h3 className="text-sm font-semibold text-fg truncate group-hover:text-accent transition-colors">
-                    {ev.title}
-                  </h3>
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-fg-subtle tabular-nums">
-                    <span>
-                      {new Date(ev.scheduledAt).toLocaleString(
-                        lang === "ru" ? "ru-RU" : "en-US",
-                        {
-                          weekday: "short",
-                          month: "short",
-                          day: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        }
-                      )}
-                    </span>
-                    <span>· {ev.targetPlayers}P</span>
+            {events.map((ev) => {
+              const linkedGame = ev.gameId ? games.find((g) => g.id === ev.gameId) : null;
+              return (
+                <div
+                  key={ev.id}
+                  className="group flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4 hover:border-border-strong transition-colors"
+                >
+                  <Link href={`/night/${ev.slug}`} className="flex items-center gap-3 min-w-0 flex-1">
+                    {linkedGame?.coverUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={linkedGame.coverUrl}
+                        alt={linkedGame.titleEn}
+                        className="h-12 w-12 shrink-0 rounded-lg object-cover border border-border"
+                      />
+                    )}
+                    <div className="space-y-1 min-w-0">
+                      <h3 className="text-sm font-semibold text-fg truncate group-hover:text-accent transition-colors">
+                        {ev.title}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs text-fg-subtle tabular-nums">
+                        <span>
+                          {new Date(ev.scheduledAt).toLocaleString(
+                            lang === "ru" ? "ru-RU" : "en-US",
+                            {
+                              weekday: "short",
+                              month: "short",
+                              day: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            }
+                          )}
+                          {ev.endsAt && (
+                            <>
+                              {" – "}
+                              {new Date(ev.endsAt).toLocaleTimeString(
+                                lang === "ru" ? "ru-RU" : "en-US",
+                                { hour: "2-digit", minute: "2-digit" }
+                              )}
+                            </>
+                          )}
+                        </span>
+                        {ev.maxDurationMin && (
+                          <span className="inline-flex items-center gap-1 text-accent">
+                            <Clock className="h-3 w-3" />
+                            {formatDurationLabel(ev.maxDurationMin)}
+                          </span>
+                        )}
+                        <span>· {ev.targetPlayers}P</span>
+                      </div>
+                    </div>
+                  </Link>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isOwner && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditNightForm(ev)}
+                          title={lang === "ru" ? "Редактировать" : "Edit"}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg text-fg-muted hover:border-accent hover:text-accent cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" strokeWidth={1.6} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteNight(ev.slug)}
+                          title={lang === "ru" ? "Удалить" : "Delete"}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg text-fg-muted hover:border-danger/60 hover:text-danger cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                        </button>
+                      </>
+                    )}
+                    <Link
+                      href={`/night/${ev.slug}`}
+                      className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-bg px-2.5 font-mono text-xs text-fg-muted hover:text-fg"
+                    >
+                      <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </Link>
                   </div>
                 </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-                <span className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2.5 py-1.5 font-mono text-xs text-fg-muted group-hover:text-fg shrink-0">
-                  <span>/night/{ev.slug}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
-                </span>
-              </Link>
-            ))}
+      {/* Expandable Avatar Lightbox */}
+      {avatarLightboxOpen && owner.avatarUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => setAvatarLightboxOpen(false)}
+        >
+          <div
+            className="relative max-w-lg w-full flex flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setAvatarLightboxOpen(false)}
+              className="self-end inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-strong bg-surface text-fg hover:text-accent cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={owner.avatarUrl}
+              alt={owner.displayName}
+              className="max-h-[78vh] max-w-full rounded-2xl border border-border-strong object-contain shadow-2xl"
+            />
+            <div className="font-mono text-xs text-fg-muted">
+              {owner.displayName} · @{owner.username}
+            </div>
           </div>
         </div>
       )}

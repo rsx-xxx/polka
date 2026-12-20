@@ -91,6 +91,13 @@ export async function fetchBggExpansions(
         objectid?: string | number;
         name?: string;
         yearpublished?: string | number;
+        avgweight?: string | number;
+        images?: {
+          previewthumb?: string;
+          square200?: string;
+          thumb?: string;
+          original?: string;
+        };
       }>;
     };
     return (data.items || [])
@@ -98,6 +105,13 @@ export async function fetchBggExpansions(
         bggId: Number(x.objectid) || undefined,
         titleEn: decodeHtmlEntities(x.name),
         yearPublished: Number(x.yearpublished) || undefined,
+        coverUrl:
+          x.images?.previewthumb ||
+          x.images?.square200 ||
+          x.images?.thumb ||
+          x.images?.original ||
+          undefined,
+        weight: Number(x.avgweight) || undefined,
       }))
       .filter((x) => Boolean(x.titleEn));
   } catch {

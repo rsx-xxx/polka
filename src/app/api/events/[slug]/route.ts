@@ -1,0 +1,164 @@
+import crypto from "node:crypto";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { and, eq, like } from "drizzle-orm";
+import { db } from "@/db";
+import { events, eventRsvps, eventVotes, games } from "@/db/schema";
+import { getCurrentUser } from "@/lib/auth";
+
+const updateEventSchema = z.object({
+  title: z.string().trim().min(2).max(90).optional(),
+  scheduledAt: z.string().optional(),
+  endsAt: z.string().nullable().optional(),
+  gameId: z.number().int().positive().nullable().optional(),
+  targetPlayers: z.number().int().min(1).max(16).optional(),
+  invitedPlayers: z.array(z.string().trim().min(1).max(40)).max(16).optional(),
+  maxDurationMin: z.number().int().min(15).max(1440).nullable().optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+  status: z.enum(["open", "locked"]).optional(),
+});
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { slug } = await context.params;
+  const existing = db
+    .select()
+    .from(events)
+    .where(and(eq(events.slug, slug), eq(events.ownerId, user.id)))
+    .get();
+  if (!existing) {
+    return NextResponse.json({ error: "Game night not found" }, { status: 404 });
+  }
+
+  const body = updateEventSchema.parse(await req.json());
+
+  const scheduledDate = body.scheduledAt
+    ? new Date(body.scheduledAt)
+    : existing.scheduledAt;
+  if (Number.isNaN(scheduledDate.getTime())) {
+    return NextResponse.json({ error: "Invalid start date" }, { status: 400 });
+  }
+
+  let endsDate: Date | null = existing.endsAt ?? null;
+  if (body.endsAt !== undefined) {
+    if (body.endsAt === null || body.endsAt === "") {
+      endsDate = null;
+    } else {
+      const parsedEnd = new Date(body.endsAt);
+      if (Number.isNaN(parsedEnd.getTime()) || parsedEnd.getTime() <= scheduledDate.getTime()) {
+        return NextResponse.json({ error: "End time must be after start time" }, { status: 400 });
+      }
+      endsDate = parsedEnd;
+    }
+  }
+
+  const computedDurationMin = endsDate
+    ? Math.round((endsDate.getTime() - scheduledDate.getTime()) / 60000)
+    : body.maxDurationMin !== undefined
+      ? body.maxDurationMin
+      : existing.maxDurationMin;
+
+  let validatedGameId: number | null = existing.gameId ?? null;
+  if (body.gameId !== undefined) {
+    if (body.gameId === null) {
+      validatedGameId = null;
+    } else {
+      const owned = db
+        .select({ id: games.id })
+        .from(games)
+        .where(and(eq(games.id, body.gameId), eq(games.ownerId, user.id)))
+        .get();
+      if (!owned) {
+        return NextResponse.json({ error: "Selected game is not on your shelf" }, { status: 404 });
+      }
+      validatedGameId = owned.id;
+    }
+  }
+
+  const dedupedPlayers =
+    body.invitedPlayers !== undefined
+      ? Array.from(new Map(body.invitedPlayers.map((p) => [p.toLowerCase(), p])).values())
+      : existing.invitedPlayers;
+
+  const targetPlayers = Math.max(
+    body.targetPlayers ?? existing.targetPlayers,
+    dedupedPlayers.length || 1
+  );
+
+  const [updated] = db
+    .update(events)
+    .set({
+      title: body.title ?? existing.title,
+      scheduledAt: scheduledDate,
+      endsAt: endsDate,
+      gameId: validatedGameId,
+      targetPlayers,
+      invitedPlayers: dedupedPlayers,
+      maxDurationMin: computedDurationMin,
+      notes: body.notes !== undefined ? body.notes || null : existing.notes,
+      status: body.status ?? existing.status,
+    })
+    .where(eq(events.id, existing.id))
+    .returning()
+    .all();
+
+  if (body.invitedPlayers !== undefined) {
+    db.delete(eventRsvps)
+      .where(and(eq(eventRsvps.eventId, existing.id), like(eventRsvps.guestToken, "host-player-%")))
+      .run();
+    for (let i = 0; i < dedupedPlayers.length; i++) {
+      db.insert(eventRsvps)
+        .values({
+          eventId: existing.id,
+          guestName: dedupedPlayers[i],
+          guestToken: `host-player-${i}-${crypto.randomBytes(3).toString("hex")}`,
+          status: "going",
+        })
+        .run();
+    }
+  }
+
+  if (body.gameId !== undefined && validatedGameId !== existing.gameId) {
+    db.delete(eventVotes)
+      .where(and(eq(eventVotes.eventId, existing.id), eq(eventVotes.guestToken, `host-${user.id}`)))
+      .run();
+    if (validatedGameId) {
+      db.insert(eventVotes)
+        .values({
+          eventId: existing.id,
+          gameId: validatedGameId,
+          guestName: user.displayName,
+          guestToken: `host-${user.id}`,
+        })
+        .run();
+    }
+  }
+
+  return NextResponse.json({ event: updated });
+}
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { slug } = await context.params;
+  const existing = db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.slug, slug), eq(events.ownerId, user.id)))
+    .get();
+  if (!existing) {
+    return NextResponse.json({ error: "Game night not found" }, { status: 404 });
+  }
+
+  db.delete(events).where(eq(events.id, existing.id)).run();
+  return NextResponse.json({ deleted: true });
+}

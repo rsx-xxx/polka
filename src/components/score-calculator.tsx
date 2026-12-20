@@ -58,7 +58,9 @@ export function ScoreCalculator({
   });
 
   const [roundCount, setRoundCount] = useState(1);
-  const [selectedExpansions, setSelectedExpansions] = useState<string[]>([]);
+  const [selectedExpansions, setSelectedExpansions] = useState<string[]>(() =>
+    game.expansions.filter((e) => e.isOwned).map((e) => e.titleEn)
+  );
   const [durationMin, setDurationMin] = useState<number>(game.playTimeMin || 60);
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);

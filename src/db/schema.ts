@@ -192,6 +192,7 @@ export const events = sqliteTable("events", {
   slug: text("slug").notNull().unique(),
   title: text("title").notNull(),
   scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }).notNull(),
+  endsAt: integer("ends_at", { mode: "timestamp_ms" }),
   location: text("location"),
   targetPlayers: integer("target_players").notNull().default(4),
   invitedPlayers: text("invited_players", { mode: "json" }).$type<string[]>().notNull().default([]),

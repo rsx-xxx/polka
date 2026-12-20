@@ -140,7 +140,24 @@ export function GameNightPoll({
                     minute: "2-digit",
                   }
                 )}
+                {event.endsAt && (
+                  <>
+                    {" – "}
+                    {new Date(event.endsAt).toLocaleTimeString(
+                      lang === "ru" ? "ru-RU" : "en-US",
+                      { hour: "2-digit", minute: "2-digit" }
+                    )}
+                  </>
+                )}
               </span>
+              {event.maxDurationMin && (
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  {event.maxDurationMin >= 60
+                    ? `${Math.floor(event.maxDurationMin / 60)}h${event.maxDurationMin % 60 ? ` ${event.maxDurationMin % 60}m` : ""}`
+                    : `${event.maxDurationMin}m`}
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5">
                 <Users className="h-3.5 w-3.5" strokeWidth={1.5} />
                 {event.targetPlayers} {t("playersSuffix")} ({t("fitsGroup")})

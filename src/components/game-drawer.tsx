@@ -18,6 +18,7 @@ import {
   Upload,
   Sparkles,
   StickyNote,
+  Trash2,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
@@ -64,6 +65,23 @@ export function GameDetailDrawer({
   const [nestingParentId, setNestingParentId] = useState<string>("");
   const [discoveringRules, setDiscoveringRules] = useState(false);
   const [discoverStatus, setDiscoverStatus] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingGame, setDeletingGame] = useState(false);
+
+  const handleDeleteGame = async () => {
+    if (!game || !isOwner) return;
+    setDeletingGame(true);
+    try {
+      const res = await fetch(`/api/games/${game.id}`, { method: "DELETE" });
+      if (res.ok) {
+        setConfirmDelete(false);
+        onClose();
+        router.refresh();
+      }
+    } finally {
+      setDeletingGame(false);
+    }
+  };
 
   const handleDiscoverRules = async () => {
     if (!game || !isOwner) return;
@@ -153,13 +171,14 @@ export function GameDetailDrawer({
 
   useEffect(() => {
     if (!game) return;
-    // Default to owned expansions unchecked so user sees base stats and can toggle expansions in!
-    setActiveExpIds([]);
+    // Owned expansions are always included by default so table stats reflect the full box
+    setActiveExpIds(game.expansions.filter((e) => e.isOwned).map((e) => e.id));
     const hasCheat = game.rulebooks.some((r) => r.category === "cheatsheet");
     setRuleTab(hasCheat ? "cheatsheet" : "base");
     setSelectedRuleId(null);
     setShowAddRule(false);
     setEditingNotes(false);
+    setConfirmDelete(false);
   }, [game]);
 
   useEffect(() => {
@@ -533,6 +552,40 @@ export function GameDetailDrawer({
                           )}
                         </div>
                       )}
+
+                      <div className="ml-auto flex items-center gap-1.5">
+                        {confirmDelete ? (
+                          <>
+                            <span className="text-[11px] text-danger">
+                              {lang === "ru" ? "Удалить с полки?" : "Remove game?"}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={deletingGame}
+                              onClick={handleDeleteGame}
+                              className="rounded-md bg-danger px-2 py-1 text-[11px] font-medium text-white hover:opacity-90 cursor-pointer disabled:opacity-50"
+                            >
+                              {lang === "ru" ? "Да, удалить" : "Remove"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDelete(false)}
+                              className="rounded-md border border-border px-2 py-1 text-[11px] text-fg-muted hover:text-fg cursor-pointer"
+                            >
+                              {lang === "ru" ? "Отмена" : "Cancel"}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(true)}
+                            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] text-fg-subtle hover:border-danger/60 hover:text-danger transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                            <span>{lang === "ru" ? "Удалить" : "Remove"}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -616,50 +669,72 @@ export function GameDetailDrawer({
                   </div>
 
                   {ownedExpansions.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {ownedExpansions.map((exp) => {
                         const active = activeExpIds.includes(exp.id);
                         return (
                           <div
                             key={exp.id}
                             className={cn(
-                              "inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors",
+                              "flex items-center gap-3 rounded-xl border p-2.5 text-xs transition-colors",
                               active
-                                ? "border-accent bg-accent-muted text-fg"
+                                ? "border-accent/70 bg-accent-muted/70 text-fg"
                                 : "border-border bg-surface text-fg-muted hover:border-border-strong"
                             )}
                           >
                             <button
                               type="button"
                               onClick={() => toggleExpansionInSession(exp.id)}
-                              className="inline-flex items-center gap-2 text-left cursor-pointer"
+                              className="flex flex-1 min-w-0 items-center gap-3 text-left cursor-pointer"
                             >
-                              <span
-                                className={cn(
-                                  "flex h-4 w-4 items-center justify-center rounded border",
-                                  active
-                                    ? "border-accent bg-accent text-accent-fg"
-                                    : "border-border-strong"
+                              <div className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-border-strong bg-bg-subtle">
+                                {exp.coverUrl ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={exp.coverUrl}
+                                    alt={exp.titleEn}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center font-mono text-[10px] text-fg-subtle">
+                                    EXP
+                                  </div>
                                 )}
-                              >
-                                {active && <Check className="h-3 w-3" strokeWidth={2.5} />}
-                              </span>
-                              <span className="font-medium">
-                                {pick(exp.titleEn, exp.titleRu)}
-                              </span>
-                              <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
-                                {formatPlayers(exp.minPlayers, exp.maxPlayers)}P
-                              </span>
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={cn(
+                                      "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border",
+                                      active
+                                        ? "border-accent bg-accent text-accent-fg"
+                                        : "border-border-strong"
+                                    )}
+                                  >
+                                    {active && <Check className="h-2.5 w-2.5" strokeWidth={2.75} />}
+                                  </span>
+                                  <span className="truncate font-medium text-fg">
+                                    {pick(exp.titleEn, exp.titleRu)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 font-mono text-[10px] text-fg-subtle tabular-nums">
+                                  <span>{formatPlayers(exp.minPlayers, exp.maxPlayers)}P</span>
+                                  {exp.yearPublished && <span>· {exp.yearPublished}</span>}
+                                  <span className={active ? "text-accent" : "text-fg-subtle"}>
+                                    · {active ? (lang === "ru" ? "в игре" : "included") : (lang === "ru" ? "выкл." : "off")}
+                                  </span>
+                                </div>
+                              </div>
                             </button>
 
                             {isOwner && (
                               <button
                                 type="button"
-                                title="Mark unowned"
+                                title={lang === "ru" ? "Убрать из коллекции" : "Mark unowned"}
                                 onClick={() => toggleExpansionOwned(exp.id, false)}
-                                className="ml-1 text-[10px] text-fg-subtle hover:text-danger cursor-pointer"
+                                className="shrink-0 rounded p-1 text-fg-subtle hover:text-danger cursor-pointer"
                               >
-                                ×
+                                <X className="h-3.5 w-3.5" />
                               </button>
                             )}
                           </div>
@@ -682,9 +757,18 @@ export function GameDetailDrawer({
                             key={exp.id}
                             type="button"
                             onClick={() => toggleExpansionOwned(exp.id, true)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-2.5 py-1 text-xs text-fg-muted hover:border-accent hover:text-fg cursor-pointer"
+                            className="inline-flex items-center gap-2 rounded-lg border border-border bg-bg px-2 py-1 text-xs text-fg-muted hover:border-accent hover:text-fg cursor-pointer"
                           >
-                            <Plus className="h-3 w-3 text-accent" />
+                            {exp.coverUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={exp.coverUrl}
+                                alt={exp.titleEn}
+                                className="h-5 w-5 rounded object-cover border border-border shrink-0"
+                              />
+                            ) : (
+                              <Plus className="h-3 w-3 text-accent shrink-0" />
+                            )}
                             <span>{pick(exp.titleEn, exp.titleRu)}</span>
                           </button>
                         ))}

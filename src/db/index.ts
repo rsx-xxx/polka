@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS events (
   slug TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL,
   scheduled_at INTEGER NOT NULL,
+  ends_at INTEGER,
   location TEXT,
   target_players INTEGER NOT NULL DEFAULT 4,
   invited_players TEXT NOT NULL DEFAULT '[]',
@@ -209,6 +210,9 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   }
   if (!eventCols.includes("invited_players")) {
     sqlite.exec("ALTER TABLE events ADD COLUMN invited_players TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!eventCols.includes("ends_at")) {
+    sqlite.exec("ALTER TABLE events ADD COLUMN ends_at INTEGER;");
   }
   return drizzle(sqlite, { schema });
 }

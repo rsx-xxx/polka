@@ -111,38 +111,62 @@ export async function PATCH(
       .run();
 
     const existingChildren = db
-      .select({ bggId: games.bggId, titleEn: games.titleEn })
+      .select({
+        id: games.id,
+        bggId: games.bggId,
+        titleEn: games.titleEn,
+        coverUrl: games.coverUrl,
+      })
       .from(games)
       .where(and(eq(games.ownerId, user.id), eq(games.parentGameId, gameId)))
       .all();
-    const seenBgg = new Set(existingChildren.map((c) => c.bggId).filter(Boolean));
-    const seenTitles = new Set(existingChildren.map((c) => normalizeTitleKey(c.titleEn)));
+    const byBgg = new Map(
+      existingChildren.filter((c) => c.bggId).map((c) => [c.bggId!, c])
+    );
+    const byTitle = new Map(
+      existingChildren.map((c) => [normalizeTitleKey(c.titleEn), c])
+    );
 
     for (const exp of bgg.expansions) {
-      if (exp.bggId && seenBgg.has(exp.bggId)) continue;
       const tKey = normalizeTitleKey(exp.titleEn);
-      if (seenTitles.has(tKey)) continue;
-      if (exp.bggId) seenBgg.add(exp.bggId);
-      seenTitles.add(tKey);
+      const match = (exp.bggId ? byBgg.get(exp.bggId) : undefined) || byTitle.get(tKey);
+      if (match) {
+        // Backfill missing coverUrl or bggId on existing child expansion
+        if ((!match.coverUrl && exp.coverUrl) || (!match.bggId && exp.bggId)) {
+          db.update(games)
+            .set({
+              coverUrl: match.coverUrl || exp.coverUrl || null,
+              bggId: match.bggId || exp.bggId || null,
+            })
+            .where(eq(games.id, match.id))
+            .run();
+        }
+        continue;
+      }
 
-      db.insert(games)
+      const [inserted] = db
+        .insert(games)
         .values({
           ownerId: user.id,
           bggId: exp.bggId,
           slug: uniqueOwnerSlug(user.id, exp.titleEn),
           titleEn: exp.titleEn,
+          coverUrl: exp.coverUrl || null,
           yearPublished: exp.yearPublished,
           minPlayers: existing.minPlayers,
           maxPlayers: existing.maxPlayers,
           minPlayTime: existing.minPlayTime,
           maxPlayTime: existing.maxPlayTime,
           playTimeMin: existing.playTimeMin,
-          weight: existing.weight,
+          weight: exp.weight || existing.weight,
           isExpansion: true,
           isOwned: false,
           parentGameId: gameId,
         })
-        .run();
+        .returning()
+        .all();
+      if (inserted.bggId) byBgg.set(inserted.bggId, inserted);
+      byTitle.set(tKey, inserted);
       syncedExpansions++;
     }
   }

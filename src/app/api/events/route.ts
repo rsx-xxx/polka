@@ -10,10 +10,11 @@ import { slugify } from "@/lib/utils";
 const createEventSchema = z.object({
   title: z.string().trim().min(2).max(90),
   scheduledAt: z.string(),
+  endsAt: z.string().nullable().optional(),
   gameId: z.number().int().positive().nullable().optional(),
   targetPlayers: z.number().int().min(1).max(16).default(4),
   invitedPlayers: z.array(z.string().trim().min(1).max(40)).max(16).default([]),
-  maxDurationMin: z.number().int().min(15).max(720).nullable().optional(),
+  maxDurationMin: z.number().int().min(15).max(1440).nullable().optional(),
   notes: z.string().trim().max(500).optional(),
 });
 
@@ -27,6 +28,17 @@ export async function POST(req: Request) {
   if (Number.isNaN(scheduledDate.getTime())) {
     return NextResponse.json({ error: "Invalid date" }, { status: 400 });
   }
+
+  let endsDate: Date | null = null;
+  if (body.endsAt) {
+    const parsedEnd = new Date(body.endsAt);
+    if (!Number.isNaN(parsedEnd.getTime()) && parsedEnd.getTime() > scheduledDate.getTime()) {
+      endsDate = parsedEnd;
+    }
+  }
+  const computedDurationMin = endsDate
+    ? Math.round((endsDate.getTime() - scheduledDate.getTime()) / 60000)
+    : (body.maxDurationMin ?? null);
 
   let validatedGameId: number | null = null;
   if (body.gameId) {
@@ -53,10 +65,11 @@ export async function POST(req: Request) {
       slug,
       title: body.title,
       scheduledAt: scheduledDate,
+      endsAt: endsDate,
       location: null,
       targetPlayers: Math.max(body.targetPlayers, dedupedPlayers.length || 1),
       invitedPlayers: dedupedPlayers,
-      maxDurationMin: body.maxDurationMin ?? null,
+      maxDurationMin: computedDurationMin,
       notes: body.notes || null,
     })
     .returning()

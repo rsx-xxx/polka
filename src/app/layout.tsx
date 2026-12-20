@@ -1,0 +1,59 @@
+import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
+import { Geist, Onest, JetBrains_Mono } from "next/font/google";
+import "./globals.css";
+import { Providers } from "@/components/providers";
+import type { Lang } from "@/lib/i18n";
+
+const geist = Geist({
+  subsets: ["latin"],
+  variable: "--font-geist",
+  display: "swap",
+});
+
+const onest = Onest({
+  subsets: ["latin", "cyrillic"],
+  variable: "--font-onest",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin", "cyrillic"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "Polka — Board Game Shelf, Rules & Table Nights",
+  description:
+    "Self-hosted tabletop collection, bilingual EN/RU rules & expansion references, modular score sheets, and game night voting.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0f0f11",
+  width: "device-width",
+  initialScale: 1,
+};
+
+export default async function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const jar = await cookies();
+  const savedLang = jar.get("polka_lang")?.value;
+  const initialLang: Lang = savedLang === "en" ? "en" : "ru";
+
+  return (
+    <html
+      lang={initialLang}
+      data-theme="dark"
+      suppressHydrationWarning
+      className={`${geist.variable} ${onest.variable} ${jetbrainsMono.variable}`}
+    >
+      <body className="min-h-screen bg-bg text-fg antialiased selection:bg-accent selection:text-accent-fg">
+        <Providers initialLang={initialLang}>{children}</Providers>
+      </body>
+    </html>
+  );
+}

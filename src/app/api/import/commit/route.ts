@@ -1,0 +1,155 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { and, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { games, rulebooks } from "@/db/schema";
+import { getCurrentUser } from "@/lib/auth";
+import { fetchFullImportBundle } from "@/lib/importers";
+import { slugify } from "@/lib/utils";
+
+const commitSchema = z.object({
+  bggId: z.number().int().positive().optional(),
+  teseraAlias: z.string().trim().min(1).optional(),
+});
+
+function detectScoreTemplate(titleEn: string, bggId?: number): string {
+  if (bggId === 237182 || /^root$/i.test(titleEn)) return "root";
+  if (bggId === 336794 || bggId === 31481 || /galaxy trucker/i.test(titleEn))
+    return "galaxy-trucker";
+  if (bggId === 336986 || /flamecraft/i.test(titleEn)) return "flamecraft";
+  return "generic";
+}
+
+function uniqueOwnerSlug(ownerId: number, desired: string): string {
+  const base = slugify(desired);
+  let candidate = base;
+  let suffix = 2;
+  while (
+    db
+      .select({ id: games.id })
+      .from(games)
+      .where(and(eq(games.ownerId, ownerId), eq(games.slug, candidate)))
+      .get()
+  ) {
+    candidate = `${base}-${suffix++}`;
+  }
+  return candidate;
+}
+
+export async function POST(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const body = commitSchema.parse(await req.json());
+  if (!body.bggId && !body.teseraAlias) {
+    return NextResponse.json({ error: "Provide bggId or teseraAlias" }, { status: 400 });
+  }
+
+  const bundle = await fetchFullImportBundle(body);
+  if (!bundle) {
+    return NextResponse.json(
+      { error: "Could not resolve game metadata from BGG or Tesera" },
+      { status: 404 }
+    );
+  }
+
+  // Prevent duplicate base game on same user's shelf
+  if (bundle.bggId) {
+    const existing = db
+      .select()
+      .from(games)
+      .where(and(eq(games.ownerId, user.id), eq(games.bggId, bundle.bggId)))
+      .get();
+    if (existing) {
+      return NextResponse.json({ game: existing, duplicate: true });
+    }
+  }
+
+  const slug = uniqueOwnerSlug(user.id, bundle.titleEn || bundle.titleRu || "game");
+
+  const [insertedGame] = db
+    .insert(games)
+    .values({
+      ownerId: user.id,
+      bggId: bundle.bggId,
+      teseraId: bundle.teseraId,
+      teseraAlias: bundle.teseraAlias,
+      slug,
+      titleEn: bundle.titleEn,
+      titleRu: bundle.titleRu,
+      taglineEn: bundle.taglineEn,
+      taglineRu: bundle.taglineRu,
+      descEn: bundle.descEn,
+      descRu: bundle.descRu,
+      coverUrl: bundle.coverUrl,
+      yearPublished: bundle.yearPublished,
+      minPlayers: bundle.minPlayers,
+      maxPlayers: bundle.maxPlayers,
+      bestPlayers: bundle.bestPlayers,
+      recommendedPlayers: bundle.recommendedPlayers,
+      minPlayTime: bundle.minPlayTime,
+      maxPlayTime: bundle.maxPlayTime,
+      playTimeMin: bundle.playTimeMin,
+      weight: bundle.weight,
+      bggRating: bundle.bggRating,
+      mechanics: bundle.mechanics,
+      isExpansion: false,
+      isOwned: true,
+      scoreTemplateKey: detectScoreTemplate(bundle.titleEn, bundle.bggId),
+    })
+    .returning()
+    .all();
+
+  // Save discovered expansions (default isOwned = false so owner can toggle Owned in 1 click!)
+  for (const exp of bundle.expansions) {
+    const expSlug = uniqueOwnerSlug(user.id, exp.titleEn || exp.titleRu || "expansion");
+    db.insert(games)
+      .values({
+        ownerId: user.id,
+        bggId: exp.bggId,
+        teseraId: exp.teseraId,
+        teseraAlias: exp.teseraAlias,
+        slug: expSlug,
+        titleEn: exp.titleEn,
+        titleRu: exp.titleRu,
+        coverUrl: exp.coverUrl,
+        yearPublished: exp.yearPublished,
+        minPlayers: exp.minPlayers || bundle.minPlayers,
+        maxPlayers: exp.maxPlayers || bundle.maxPlayers,
+        minPlayTime: bundle.minPlayTime,
+        maxPlayTime: exp.playTimeMin || bundle.maxPlayTime,
+        playTimeMin: exp.playTimeMin || bundle.playTimeMin,
+        weight: exp.weight || bundle.weight,
+        isExpansion: true,
+        isOwned: false,
+        parentGameId: insertedGame.id,
+      })
+      .run();
+  }
+
+  // Save auto-discovered rulebooks + generated Markdown quick cards
+  if (bundle.rulebooks.length > 0) {
+    db.insert(rulebooks)
+      .values(
+        bundle.rulebooks.map((rb) => ({
+          gameId: insertedGame.id,
+          language: rb.language,
+          category: rb.category,
+          title: rb.title,
+          urlOrPath: rb.urlOrPath,
+          type: rb.type,
+          content: rb.content,
+        }))
+      )
+      .run();
+  }
+
+  return NextResponse.json(
+    {
+      game: insertedGame,
+      expansionsImported: bundle.expansions.length,
+      rulebooksImported: bundle.rulebooks.length,
+    },
+    { status: 201 }
+  );
+}

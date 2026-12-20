@@ -1,0 +1,26 @@
+[Unit]
+Description=Polka Board Game Shelf & Rules Wiki
+After=network.target
+
+[Service]
+Type=simple
+User=polka
+Group=polka
+WorkingDirectory=/srv/polka/app
+Environment=NODE_ENV=production
+Environment=PORT=8788
+Environment=HOSTNAME=127.0.0.1
+Environment=NODE_OPTIONS=--max-old-space-size=192
+Environment=DATABASE_URL=/srv/polka/data/polka.db
+Environment=UPLOADS_DIR=/srv/polka/data/uploads
+Environment=RP_ID=wiki.deltaclans.win
+Environment=NEXT_PUBLIC_APP_URL=https://wiki.deltaclans.win
+Environment=PRIMARY_USERNAME=alex
+ExecStart=/usr/bin/node /srv/polka/app/server.js
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

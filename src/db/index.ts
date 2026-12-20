@@ -1,0 +1,203 @@
+import Database from "better-sqlite3";
+import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
+import * as schema from "./schema";
+
+const BOOTSTRAP_SQL = `
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  password_hash TEXT,
+  bio_en TEXT,
+  bio_ru TEXT,
+  avatar_color TEXT NOT NULL DEFAULT '#E5A94C',
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS passkeys (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  public_key TEXT NOT NULL,
+  counter INTEGER NOT NULL DEFAULT 0,
+  transports TEXT DEFAULT '[]',
+  device_name TEXT NOT NULL DEFAULT 'Passkey',
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS auth_challenges (
+  id TEXT PRIMARY KEY,
+  challenge TEXT NOT NULL,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS invites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  created_by_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  note TEXT,
+  max_uses INTEGER NOT NULL DEFAULT 5,
+  uses_count INTEGER NOT NULL DEFAULT 0,
+  revoked INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS games (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  bgg_id INTEGER,
+  tesera_id INTEGER,
+  tesera_alias TEXT,
+  slug TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  title_ru TEXT,
+  tagline_en TEXT,
+  tagline_ru TEXT,
+  desc_en TEXT,
+  desc_ru TEXT,
+  cover_url TEXT,
+  year_published INTEGER,
+  min_players INTEGER NOT NULL DEFAULT 1,
+  max_players INTEGER NOT NULL DEFAULT 4,
+  best_players TEXT NOT NULL DEFAULT '[]',
+  recommended_players TEXT NOT NULL DEFAULT '[]',
+  min_play_time INTEGER NOT NULL DEFAULT 30,
+  max_play_time INTEGER NOT NULL DEFAULT 60,
+  play_time_min INTEGER NOT NULL DEFAULT 60,
+  weight REAL NOT NULL DEFAULT 0,
+  bgg_rating REAL,
+  mechanics TEXT NOT NULL DEFAULT '[]',
+  is_expansion INTEGER NOT NULL DEFAULT 0,
+  is_owned INTEGER NOT NULL DEFAULT 1,
+  parent_game_id INTEGER REFERENCES games(id) ON DELETE CASCADE,
+  score_template_key TEXT,
+  host_notes_en TEXT,
+  host_notes_ru TEXT,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS games_owner_slug_idx ON games(owner_id, slug);
+
+CREATE TABLE IF NOT EXISTS rulebooks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  language TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'base',
+  title TEXT NOT NULL,
+  url_or_path TEXT,
+  type TEXT NOT NULL DEFAULT 'pdf',
+  content TEXT,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS players (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  avatar_color TEXT NOT NULL DEFAULT '#E5A94C',
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS plays (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  played_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+  duration_min INTEGER,
+  expansions_used TEXT NOT NULL DEFAULT '[]',
+  notes TEXT,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS play_results (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  play_id INTEGER NOT NULL REFERENCES plays(id) ON DELETE CASCADE,
+  player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  score REAL NOT NULL DEFAULT 0,
+  is_winner INTEGER NOT NULL DEFAULT 0,
+  role_or_faction TEXT,
+  score_breakdown TEXT DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  scheduled_at INTEGER NOT NULL,
+  location TEXT,
+  target_players INTEGER NOT NULL DEFAULT 4,
+  max_duration_min INTEGER,
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE TABLE IF NOT EXISTS event_rsvps (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  guest_name TEXT NOT NULL,
+  guest_token TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'going',
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS event_rsvps_event_token_idx ON event_rsvps(event_id, guest_token);
+
+CREATE TABLE IF NOT EXISTS event_votes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  guest_name TEXT NOT NULL,
+  guest_token TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS event_votes_unique_idx ON event_votes(event_id, game_id, guest_token);
+`;
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __polkaDb: BetterSQLite3Database<typeof schema> | undefined;
+}
+
+export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof schema> {
+  const resolved = dbPath || process.env.DATABASE_URL || "./data/polka.db";
+  if (resolved !== ":memory:") {
+    const dir = path.dirname(path.resolve(/*turbopackIgnore: true*/ resolved));
+    fs.mkdirSync(/*turbopackIgnore: true*/ dir, { recursive: true });
+  }
+  const sqlite = new Database(resolved);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("foreign_keys = ON");
+  sqlite.pragma("busy_timeout = 5000");
+  sqlite.exec(BOOTSTRAP_SQL);
+  return drizzle(sqlite, { schema });
+}
+
+export function getDb(): BetterSQLite3Database<typeof schema> {
+  if (!globalThis.__polkaDb) {
+    globalThis.__polkaDb = createSqliteDb();
+  }
+  return globalThis.__polkaDb;
+}
+
+export const db = new Proxy({} as BetterSQLite3Database<typeof schema>, {
+  get(_target, prop) {
+    const instance = getDb();
+    const val = Reflect.get(instance, prop, instance);
+    return typeof val === "function" ? val.bind(instance) : val;
+  },
+});

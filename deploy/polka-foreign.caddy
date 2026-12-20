@@ -1,0 +1,9 @@
+# Added inside edge-ee.deltaclans.win:443 (or as a Host matcher on foreign Caddy)
+# on nbg-sw-1 (5.222.139.233) to forward wiki.deltaclans.win traffic to Polka on 127.0.0.1:8788.
+@polka_host header Host wiki.deltaclans.win
+handle @polka_host {
+	request_body {
+		max_size 50MB
+	}
+	reverse_proxy 127.0.0.1:8788
+}

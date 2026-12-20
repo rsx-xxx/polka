@@ -1,0 +1,765 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  X,
+  Users,
+  Clock,
+  Gauge,
+  Star,
+  Calculator,
+  BookOpen,
+  ExternalLink,
+  Check,
+  Plus,
+  Upload,
+  Sparkles,
+  StickyNote,
+} from "lucide-react";
+import { useUI } from "@/lib/i18n";
+import type { ShelfGameDTO } from "@/lib/queries";
+import { cn, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
+import { MarkdownView } from "./markdown-view";
+
+export function GameDetailDrawer({
+  game,
+  ownerUsername,
+  isOwner,
+  onClose,
+}: {
+  game: ShelfGameDTO | null;
+  ownerUsername: string;
+  isOwner: boolean;
+  onClose: () => void;
+}) {
+  const { lang, setLang, t, pick } = useUI();
+  const router = useRouter();
+
+  // Active owned expansions toggled at the table to recalculate player count & duration
+  const [activeExpIds, setActiveExpIds] = useState<number[]>([]);
+  const [ruleTab, setRuleTab] = useState<"base" | "expansion" | "cheatsheet">("cheatsheet");
+  const [selectedRuleId, setSelectedRuleId] = useState<number | null>(null);
+
+  // Owner inline controls
+  const [showAddRule, setShowAddRule] = useState(false);
+  const [ruleMode, setRuleMode] = useState<"pdf-url" | "pdf-upload" | "markdown">("pdf-upload");
+  const [ruleTitle, setRuleTitle] = useState("");
+  const [ruleLang, setRuleLang] = useState<"en" | "ru">(lang);
+  const [ruleCat, setRuleCat] = useState<"base" | "expansion" | "cheatsheet">("base");
+  const [ruleUrl, setRuleUrl] = useState("");
+  const [ruleMd, setRuleMd] = useState("");
+  const [ruleFile, setRuleFile] = useState<File | null>(null);
+  const [savingRule, setSavingRule] = useState(false);
+
+  const [editingNotes, setEditingNotes] = useState(false);
+  const [notesDraft, setNotesDraft] = useState("");
+
+  useEffect(() => {
+    if (!game) return;
+    // Default to owned expansions unchecked so user sees base stats and can toggle expansions in!
+    setActiveExpIds([]);
+    const hasCheat = game.rulebooks.some((r) => r.category === "cheatsheet");
+    setRuleTab(hasCheat ? "cheatsheet" : "base");
+    setSelectedRuleId(null);
+    setShowAddRule(false);
+    setEditingNotes(false);
+  }, [game]);
+
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [onClose]);
+
+  const ownedExpansions = useMemo(
+    () => (game ? game.expansions.filter((e) => e.isOwned) : []),
+    [game]
+  );
+
+  const unownedExpansions = useMemo(
+    () => (game ? game.expansions.filter((e) => !e.isOwned) : []),
+    [game]
+  );
+
+  // Dynamic metadata calculation when expansions are toggled on!
+  const computedStats = useMemo(() => {
+    if (!game) return { minP: 1, maxP: 4, playMin: 60 };
+    const activeExps = ownedExpansions.filter((e) => activeExpIds.includes(e.id));
+    const minP = Math.min(game.minPlayers, ...activeExps.map((e) => e.minPlayers));
+    const maxP = Math.max(game.maxPlayers, ...activeExps.map((e) => e.maxPlayers));
+    const playMin = Math.max(game.playTimeMin, ...activeExps.map((e) => e.playTimeMin));
+    return { minP, maxP, playMin };
+  }, [game, ownedExpansions, activeExpIds]);
+
+  const allRulebooks = useMemo(() => {
+    if (!game) return [];
+    const expRules = ownedExpansions.flatMap((e) =>
+      e.rulebooks.map((r) => ({ ...r, category: "expansion" as const }))
+    );
+    return [...game.rulebooks, ...expRules];
+  }, [game, ownedExpansions]);
+
+  const filteredRules = useMemo(() => {
+    const byLangAndTab = allRulebooks.filter(
+      (r) => r.language === lang && r.category === ruleTab
+    );
+    if (byLangAndTab.length > 0) return byLangAndTab;
+    // Fallback to any category in selected language
+    return allRulebooks.filter((r) => r.language === lang);
+  }, [allRulebooks, lang, ruleTab]);
+
+  const currentRule =
+    filteredRules.find((r) => r.id === selectedRuleId) || filteredRules[0] || null;
+
+  const toggleExpansionInSession = (id: number) => {
+    setActiveExpIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const toggleExpansionOwned = async (expId: number, nextOwned: boolean) => {
+    await fetch(`/api/games/${expId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isOwned: nextOwned }),
+    });
+    router.refresh();
+  };
+
+  const handleSaveHostNotes = async () => {
+    if (!game) return;
+    await fetch(`/api/games/${game.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        lang === "ru" ? { hostNotesRu: notesDraft } : { hostNotesEn: notesDraft }
+      ),
+    });
+    setEditingNotes(false);
+    router.refresh();
+  };
+
+  const handleAttachRulebook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!game || !ruleTitle.trim()) return;
+    setSavingRule(true);
+    try {
+      if (ruleMode === "pdf-upload" && ruleFile) {
+        const fd = new FormData();
+        fd.set("gameId", String(game.id));
+        fd.set("language", ruleLang);
+        fd.set("category", ruleCat);
+        fd.set("title", ruleTitle.trim());
+        fd.set("file", ruleFile);
+        await fetch("/api/rulebooks", { method: "POST", body: fd });
+      } else {
+        await fetch("/api/rulebooks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            gameId: game.id,
+            language: ruleLang,
+            category: ruleCat,
+            title: ruleTitle.trim(),
+            type: ruleMode === "markdown" ? "markdown" : "pdf",
+            urlOrPath: ruleMode === "pdf-url" ? ruleUrl.trim() : undefined,
+            content: ruleMode === "markdown" ? ruleMd : undefined,
+          }),
+        });
+      }
+      setShowAddRule(false);
+      setRuleTitle("");
+      setRuleUrl("");
+      setRuleMd("");
+      setRuleFile(null);
+      router.refresh();
+    } finally {
+      setSavingRule(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {game && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            onClick={onClose}
+          />
+
+          <motion.aside
+            initial={{ x: "100%" }}
+            animate={{ x: 0 }}
+            exit={{ x: "100%" }}
+            transition={{ type: "spring", stiffness: 420, damping: 38 }}
+            className="relative z-10 flex h-full w-full max-w-2xl flex-col border-l border-border-strong bg-bg overflow-y-auto"
+          >
+            {/* Sticky Drawer Top Bar */}
+            <div className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-border bg-bg/92 px-5 py-3.5 backdrop-blur-md">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="truncate text-sm font-semibold text-fg">
+                  {pick(game.titleEn, game.titleRu)}
+                </span>
+                {game.yearPublished && (
+                  <span className="font-mono text-xs text-fg-subtle tabular-nums">
+                    {game.yearPublished}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Link
+                  href={`/games/${game.slug}/score?u=${ownerUsername}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 transition-opacity"
+                >
+                  <Calculator className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>{t("scoreCalculator")}</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-fg-muted hover:text-fg cursor-pointer"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.5} />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 sm:p-6 space-y-6">
+              {/* Hero Box Art + Core Tactile Metadata */}
+              <div className="flex flex-col sm:flex-row gap-5">
+                <div className="w-36 sm:w-40 aspect-square shrink-0 overflow-hidden rounded-xl border border-border-strong bg-surface shadow-lg mx-auto sm:mx-0">
+                  {game.coverUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={game.coverUrl}
+                      alt={game.titleEn}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center font-mono text-xs text-fg-subtle">
+                      NO ART
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1 space-y-3">
+                  <div>
+                    <h2 className="text-xl font-semibold tracking-tight text-fg">
+                      {pick(game.titleEn, game.titleRu)}
+                    </h2>
+                    {game.titleRu && game.titleEn !== game.titleRu && (
+                      <p className="text-xs text-fg-subtle mt-0.5">
+                        {lang === "ru" ? game.titleEn : game.titleRu}
+                      </p>
+                    )}
+                  </div>
+
+                  {pick(game.taglineEn, game.taglineRu) && (
+                    <p className="text-sm text-fg-muted leading-relaxed">
+                      {pick(game.taglineEn, game.taglineRu)}
+                    </p>
+                  )}
+
+                  {/* Tabular Monospace Spec Pills */}
+                  <div className="flex flex-wrap gap-2 pt-1 font-mono text-xs tabular-nums">
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1",
+                        activeExpIds.length > 0
+                          ? "border-accent/50 bg-accent-muted text-accent"
+                          : "border-border bg-surface text-fg"
+                      )}
+                    >
+                      <Users className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      {formatPlayers(computedStats.minP, computedStats.maxP)}{" "}
+                      {t("playersSuffix")}
+                    </span>
+
+                    {game.bestPlayers.length > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-accent">
+                        <Star className="h-3 w-3 fill-current" />
+                        {t("bestAt")} {game.bestPlayers.join(", ")}
+                      </span>
+                    )}
+
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1",
+                        activeExpIds.length > 0
+                          ? "border-accent/50 bg-accent-muted text-accent"
+                          : "border-border bg-surface text-fg"
+                      )}
+                    >
+                      <Clock className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      {computedStats.playMin} {t("min")}
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-fg-muted">
+                      <Gauge className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      {formatWeight(game.weight)} · {weightLabel(game.weight, lang)}
+                    </span>
+                  </div>
+
+                  {game.mechanics.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {game.mechanics.map((m) => (
+                        <span
+                          key={m}
+                          className="rounded-md border border-border bg-bg-subtle px-2 py-0.5 text-[11px] text-fg-subtle"
+                        >
+                          {m}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Host Notes */}
+              {(pick(game.hostNotesEn, game.hostNotesRu) || isOwner) && (
+                <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-fg">
+                      <StickyNote className="h-3.5 w-3.5 text-accent" strokeWidth={1.5} />
+                      {t("hostNotes")}
+                    </span>
+                    {isOwner && !editingNotes && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNotesDraft(
+                            (lang === "ru" ? game.hostNotesRu : game.hostNotesEn) || ""
+                          );
+                          setEditingNotes(true);
+                        }}
+                        className="text-[11px] text-fg-subtle hover:text-fg cursor-pointer"
+                      >
+                        {lang === "ru" ? "Изменить" : "Edit"}
+                      </button>
+                    )}
+                  </div>
+
+                  {editingNotes ? (
+                    <div className="space-y-2">
+                      <textarea
+                        rows={2}
+                        value={notesDraft}
+                        onChange={(e) => setNotesDraft(e.target.value)}
+                        className="w-full rounded-lg border border-border-strong bg-bg px-3 py-2 text-xs text-fg outline-none"
+                        placeholder={
+                          lang === "ru"
+                            ? "Например: внутри органайзер и протекторы..."
+                            : "e.g. Includes Homeland expansion & 3D insert..."
+                        }
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingNotes(false)}
+                          className="rounded-md px-2.5 py-1 text-xs text-fg-subtle cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSaveHostNotes}
+                          className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-fg cursor-pointer"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-fg-muted leading-relaxed">
+                      {pick(game.hostNotesEn, game.hostNotesRu) ||
+                        (lang === "ru"
+                          ? "Добавьте заметку для гостей (какие допы в коробке, хоумрулы)..."
+                          : "Add custom box notes for guests...")}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Nested Expansions Section */}
+              {(ownedExpansions.length > 0 || (isOwner && unownedExpansions.length > 0)) && (
+                <section className="space-y-2.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
+                      {t("expansionsOwned")} ({ownedExpansions.length})
+                    </h3>
+                    <span className="text-[11px] text-fg-subtle">
+                      {t("toggleExpansionHint")}
+                    </span>
+                  </div>
+
+                  {ownedExpansions.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {ownedExpansions.map((exp) => {
+                        const active = activeExpIds.includes(exp.id);
+                        return (
+                          <div
+                            key={exp.id}
+                            className={cn(
+                              "inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs transition-colors",
+                              active
+                                ? "border-accent bg-accent-muted text-fg"
+                                : "border-border bg-surface text-fg-muted hover:border-border-strong"
+                            )}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleExpansionInSession(exp.id)}
+                              className="inline-flex items-center gap-2 text-left cursor-pointer"
+                            >
+                              <span
+                                className={cn(
+                                  "flex h-4 w-4 items-center justify-center rounded border",
+                                  active
+                                    ? "border-accent bg-accent text-accent-fg"
+                                    : "border-border-strong"
+                                )}
+                              >
+                                {active && <Check className="h-3 w-3" strokeWidth={2.5} />}
+                              </span>
+                              <span className="font-medium">
+                                {pick(exp.titleEn, exp.titleRu)}
+                              </span>
+                              <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
+                                {formatPlayers(exp.minPlayers, exp.maxPlayers)}P
+                              </span>
+                            </button>
+
+                            {isOwner && (
+                              <button
+                                type="button"
+                                title="Mark unowned"
+                                onClick={() => toggleExpansionOwned(exp.id, false)}
+                                className="ml-1 text-[10px] text-fg-subtle hover:text-danger cursor-pointer"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Owner 1-Click Expansion Ownership Catalog */}
+                  {isOwner && unownedExpansions.length > 0 && (
+                    <details className="rounded-xl border border-border bg-surface/50 px-3.5 py-2.5">
+                      <summary className="cursor-pointer text-xs text-fg-muted select-none">
+                        {lang === "ru"
+                          ? `Доступные дополнения из каталога (${unownedExpansions.length}) — отметить «Есть в коллекции» в 1 клик`
+                          : `Catalog expansions (${unownedExpansions.length}) — toggle Owned in 1 click`}
+                      </summary>
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {unownedExpansions.map((exp) => (
+                          <button
+                            key={exp.id}
+                            type="button"
+                            onClick={() => toggleExpansionOwned(exp.id, true)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-2.5 py-1 text-xs text-fg-muted hover:border-accent hover:text-fg cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3 text-accent" />
+                            <span>{pick(exp.titleEn, exp.titleRu)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </section>
+              )}
+
+              {/* Description */}
+              {pick(game.descEn, game.descRu) && (
+                <p className="text-xs leading-relaxed text-fg-muted whitespace-pre-line">
+                  {pick(game.descEn, game.descRu)}
+                </p>
+              )}
+
+              {/* Built-in Bilingual Rules & Cheat Sheet Viewer */}
+              <section className="rounded-xl border border-border-strong bg-surface overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 bg-bg-subtle">
+                  <div className="flex items-center gap-2">
+                    <BookOpen className="h-4 w-4 text-accent" strokeWidth={1.5} />
+                    <span className="text-xs font-semibold text-fg">
+                      {t("rulesAndRef")}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {/* Instant EN | RU toggle right on the rules bar */}
+                    <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 font-mono text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setLang("en")}
+                        className={cn(
+                          "rounded px-2 py-0.5 cursor-pointer",
+                          lang === "en"
+                            ? "bg-surface-active text-fg font-medium"
+                            : "text-fg-subtle"
+                        )}
+                      >
+                        EN
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLang("ru")}
+                        className={cn(
+                          "rounded px-2 py-0.5 cursor-pointer",
+                          lang === "ru"
+                            ? "bg-surface-active text-fg font-medium"
+                            : "text-fg-subtle"
+                        )}
+                      >
+                        RU
+                      </button>
+                    </div>
+
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddRule((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-fg hover:bg-surface-hover cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3 text-accent" />
+                        <span>{t("addRulebook")}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Category Tabs: Quick Cheat Sheet | Base Rules | Expansions */}
+                <div className="flex items-center gap-1 border-b border-border px-3 py-2 overflow-x-auto">
+                  {(
+                    [
+                      { id: "cheatsheet", label: t("cheatSheet") },
+                      { id: "base", label: t("baseRules") },
+                      { id: "expansion", label: t("expansionRules") },
+                    ] as const
+                  ).map((tab) => {
+                    const count = allRulebooks.filter(
+                      (r) => r.language === lang && r.category === tab.id
+                    ).length;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setRuleTab(tab.id);
+                          setSelectedRuleId(null);
+                        }}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-colors cursor-pointer shrink-0",
+                          ruleTab === tab.id
+                            ? "bg-surface-active text-fg font-medium"
+                            : "text-fg-muted hover:text-fg"
+                        )}
+                      >
+                        <span>{tab.label}</span>
+                        <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Inline Owner Rulebook Uploader / Markdown Editor */}
+                {showAddRule && isOwner && (
+                  <form
+                    onSubmit={handleAttachRulebook}
+                    className="border-b border-border bg-bg p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      {(
+                        [
+                          { id: "pdf-upload", label: "Upload PDF" },
+                          { id: "pdf-url", label: "Paste PDF URL" },
+                          { id: "markdown", label: "Markdown Cheat Sheet" },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setRuleMode(m.id)}
+                          className={cn(
+                            "rounded-lg border px-2.5 py-1 cursor-pointer",
+                            ruleMode === m.id
+                              ? "border-accent bg-accent-muted text-accent"
+                              : "border-border text-fg-muted"
+                          )}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        required
+                        value={ruleTitle}
+                        onChange={(e) => setRuleTitle(e.target.value)}
+                        placeholder="Title (e.g. Base Rules / Памятка)"
+                        className="sm:col-span-2 rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-xs text-fg outline-none"
+                      />
+                      <div className="flex gap-2">
+                        <select
+                          value={ruleLang}
+                          onChange={(e) => setRuleLang(e.target.value as "en" | "ru")}
+                          className="w-1/2 rounded-lg border border-border-strong bg-surface px-2 py-1.5 text-xs text-fg"
+                        >
+                          <option value="ru">RU</option>
+                          <option value="en">EN</option>
+                        </select>
+                        <select
+                          value={ruleCat}
+                          onChange={(e) =>
+                            setRuleCat(
+                              e.target.value as "base" | "expansion" | "cheatsheet"
+                            )
+                          }
+                          className="w-1/2 rounded-lg border border-border-strong bg-surface px-2 py-1.5 text-xs text-fg"
+                        >
+                          <option value="base">Base</option>
+                          <option value="expansion">Exp</option>
+                          <option value="cheatsheet">Cheat</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {ruleMode === "pdf-upload" && (
+                      <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border-strong bg-surface py-4 text-xs text-fg-muted cursor-pointer hover:border-accent">
+                        <Upload className="h-4 w-4 text-accent" />
+                        <span>
+                          {ruleFile ? ruleFile.name : "Choose PDF rulebook (up to 45 MB)"}
+                        </span>
+                        <input
+                          type="file"
+                          accept="application/pdf"
+                          className="hidden"
+                          onChange={(e) => setRuleFile(e.target.files?.[0] || null)}
+                        />
+                      </label>
+                    )}
+
+                    {ruleMode === "pdf-url" && (
+                      <input
+                        required
+                        type="url"
+                        value={ruleUrl}
+                        onChange={(e) => setRuleUrl(e.target.value)}
+                        placeholder="https://.../rulebook.pdf"
+                        className="w-full rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-xs text-fg outline-none font-mono"
+                      />
+                    )}
+
+                    {ruleMode === "markdown" && (
+                      <textarea
+                        required
+                        rows={5}
+                        value={ruleMd}
+                        onChange={(e) => setRuleMd(e.target.value)}
+                        placeholder="# Quick Setup&#10;- Deal 5 cards..."
+                        className="w-full rounded-lg border border-border-strong bg-surface px-3 py-2 text-xs text-fg outline-none font-mono"
+                      />
+                    )}
+
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowAddRule(false)}
+                        className="rounded-lg px-3 py-1.5 text-xs text-fg-subtle cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingRule}
+                        className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg cursor-pointer disabled:opacity-50"
+                      >
+                        {savingRule ? "Saving..." : "Save Rulebook"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Document Selector Pills if multiple docs exist */}
+                {filteredRules.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5 border-b border-border px-4 py-2 bg-bg-subtle/60">
+                    {filteredRules.map((doc) => (
+                      <button
+                        key={doc.id}
+                        type="button"
+                        onClick={() => setSelectedRuleId(doc.id)}
+                        className={cn(
+                          "rounded-md border px-2.5 py-1 text-xs cursor-pointer",
+                          currentRule?.id === doc.id
+                            ? "border-accent bg-accent-muted text-fg"
+                            : "border-border bg-surface text-fg-muted hover:text-fg"
+                        )}
+                      >
+                        {doc.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Document Body */}
+                <div className="p-4">
+                  {!currentRule ? (
+                    <div className="py-8 text-center space-y-1">
+                      <p className="text-xs text-fg-muted">{t("noRulesYet")}</p>
+                      <p className="text-[11px] text-fg-subtle">{t("switchLangHint")}</p>
+                    </div>
+                  ) : currentRule.type === "markdown" && currentRule.content ? (
+                    <MarkdownView content={currentRule.content} />
+                  ) : currentRule.urlOrPath ? (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-fg truncate">
+                          {currentRule.title}
+                        </span>
+                        <a
+                          href={currentRule.urlOrPath}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-border-strong bg-bg px-2.5 py-1 text-xs text-accent hover:bg-surface-hover shrink-0"
+                        >
+                          <span>{t("openPdf")}</span>
+                          <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
+                        </a>
+                      </div>
+                      <iframe
+                        src={currentRule.urlOrPath}
+                        title={currentRule.title}
+                        className="h-[460px] w-full rounded-lg border border-border bg-bg"
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-fg-subtle">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Empty rulebook entry</span>
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          </motion.aside>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+}

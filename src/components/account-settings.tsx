@@ -13,6 +13,7 @@ import {
   ImagePlus,
   Loader2,
   Check,
+  Languages,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -24,7 +25,7 @@ interface PasskeyItem {
 }
 
 export function AccountSettings({ user }: { user: PublicUser }) {
-  const { lang } = useUI();
+  const { lang, setLang } = useUI();
   const router = useRouter();
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -35,6 +36,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarErr, setAvatarErr] = useState<string | null>(null);
 
   // Password state
   const [currentPassword, setCurrentPassword] = useState("");
@@ -96,15 +98,48 @@ export function AccountSettings({ user }: { user: PublicUser }) {
     }
   };
 
+  // Resize & compress large phone photos client-side to 512px JPEG so mobile uploads always succeed
+  const compressAvatar = async (file: File): Promise<File> => {
+    try {
+      const bitmap = await createImageBitmap(file);
+      const maxDim = 512;
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const w = Math.max(1, Math.round(bitmap.width * scale));
+      const h = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.88)
+      );
+      if (!blob) return file;
+      return new File([blob], "avatar.jpg", { type: "image/jpeg" });
+    } catch {
+      return file;
+    }
+  };
+
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setAvatarBusy(true);
+    setAvatarErr(null);
     try {
+      const prepared = await compressAvatar(file);
       const fd = new FormData();
-      fd.set("file", file);
+      fd.set("file", prepared);
       const res = await fetch("/api/auth/avatar", { method: "POST", body: fd });
-      if (res.ok) router.refresh();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setAvatarErr(data.error || (lang === "ru" ? "Не удалось загрузить фото" : "Could not upload image"));
+        return;
+      }
+      router.refresh();
+    } catch {
+      setAvatarErr(lang === "ru" ? "Ошибка сети при загрузке" : "Network error uploading image");
     } finally {
       setAvatarBusy(false);
       e.target.value = "";
@@ -226,6 +261,45 @@ export function AccountSettings({ user }: { user: PublicUser }) {
         </div>
       </div>
 
+      {/* Section 0: Language Preference */}
+      <section className="rounded-xl border border-border bg-surface p-5 sm:p-6 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2.5">
+          <Languages className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
+          <div>
+            <h2 className="text-sm font-semibold text-fg">
+              {lang === "ru" ? "Язык интерфейса" : "Interface Language"}
+            </h2>
+            <p className="text-xs text-fg-subtle">
+              {lang === "ru" ? "Определяет язык меню и правил по умолчанию" : "Controls UI and default rulebook language"}
+            </p>
+          </div>
+        </div>
+        <div className="inline-flex items-center rounded-lg border border-border bg-bg p-0.5 font-mono text-xs shrink-0">
+          <button
+            type="button"
+            onClick={() => setLang("en")}
+            className={
+              lang === "en"
+                ? "rounded-md bg-accent px-3 py-1.5 font-semibold text-accent-fg cursor-pointer"
+                : "rounded-md px-3 py-1.5 text-fg-muted hover:text-fg cursor-pointer"
+            }
+          >
+            EN
+          </button>
+          <button
+            type="button"
+            onClick={() => setLang("ru")}
+            className={
+              lang === "ru"
+                ? "rounded-md bg-accent px-3 py-1.5 font-semibold text-accent-fg cursor-pointer"
+                : "rounded-md px-3 py-1.5 text-fg-muted hover:text-fg cursor-pointer"
+            }
+          >
+            RU
+          </button>
+        </div>
+      </section>
+
       {/* Section 1: Username, Profile & Avatar */}
       <section className="rounded-xl border border-border bg-surface p-5 sm:p-6 space-y-5">
         <div className="flex items-center gap-2">
@@ -253,14 +327,15 @@ export function AccountSettings({ user }: { user: PublicUser }) {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              onChange={handleAvatarUpload}
-              className="hidden"
-            />
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleAvatarUpload}
+                className="hidden"
+              />
             <button
               type="button"
               disabled={avatarBusy}
@@ -287,7 +362,9 @@ export function AccountSettings({ user }: { user: PublicUser }) {
               >
                 {lang === "ru" ? "Удалить" : "Remove"}
               </button>
-            )}
+              )}
+            </div>
+            {avatarErr && <p className="text-xs text-danger">{avatarErr}</p>}
           </div>
         </div>
 

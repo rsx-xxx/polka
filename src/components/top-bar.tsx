@@ -17,6 +17,8 @@ import {
   Fingerprint,
   ImagePlus,
   Settings,
+  Users,
+  ChevronDown,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
@@ -35,9 +37,10 @@ export function TopBar({
   activeOwner?: PublicUser | null;
   shelves: ShelfSummary[];
 }) {
-  const { lang, setLang, theme, toggleTheme, t, setCmdOpen } = useUI();
+  const { lang, theme, toggleTheme, t, setCmdOpen } = useUI();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [passkeyStatus, setPasskeyStatus] = useState<string | null>(null);
@@ -127,43 +130,79 @@ export function TopBar({
             const friendShelves = shelves.filter((s) => s.id !== currentUser?.id);
             if (friendShelves.length === 0) return null;
             return (
-              <div className="hidden sm:flex items-center gap-1.5 ml-2 pl-3 border-l border-border">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle mr-1">
-                  {lang === "ru" ? "Друзья" : "Friends"}
-                </span>
-                {friendShelves.map((s) => {
-                  const isActive = activeOwner?.username === s.username;
-                  return (
-                    <Link
-                      key={s.id}
-                      href={`/u/${s.username}`}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition-colors",
-                        isActive
-                          ? "bg-surface-active text-fg font-medium border border-border-strong"
-                          : "text-fg-muted hover:text-fg hover:bg-surface"
-                      )}
-                    >
-                      {s.avatarUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={s.avatarUrl}
-                          alt={s.displayName}
-                          className="h-4 w-4 rounded-full object-cover"
-                        />
-                      ) : (
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: s.avatarColor }}
-                        />
-                      )}
-                      <span>@{s.username}</span>
-                      <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
-                        {s.gameCount}
-                      </span>
-                    </Link>
-                  );
-                })}
+              <div className="relative ml-1 pl-2.5 border-l border-border">
+                <button
+                  type="button"
+                  onClick={() => setFriendsOpen((v) => !v)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs cursor-pointer transition-colors",
+                    friendsOpen
+                      ? "border-accent bg-accent-muted text-accent font-medium"
+                      : "border-border bg-surface text-fg-muted hover:text-fg hover:border-border-strong"
+                  )}
+                >
+                  <Users className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>{lang === "ru" ? "Друзья" : "Friends"}</span>
+                  <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
+                    {friendShelves.length}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      "h-3 w-3 shrink-0 transition-transform",
+                      friendsOpen && "rotate-180"
+                    )}
+                    strokeWidth={1.75}
+                  />
+                </button>
+
+                {friendsOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setFriendsOpen(false)}
+                    />
+                    <div className="absolute left-0 top-full mt-2 z-40 w-60 rounded-xl border border-border-strong bg-surface p-1.5 shadow-xl space-y-0.5">
+                      {friendShelves.map((s) => {
+                        const isActive = activeOwner?.username === s.username;
+                        return (
+                          <Link
+                            key={s.id}
+                            href={`/u/${s.username}`}
+                            onClick={() => setFriendsOpen(false)}
+                            className={cn(
+                              "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition-colors",
+                              isActive
+                                ? "bg-surface-active text-fg font-medium"
+                                : "text-fg-muted hover:text-fg hover:bg-surface-hover"
+                            )}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              {s.avatarUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={s.avatarUrl}
+                                  alt={s.displayName}
+                                  className="h-5 w-5 rounded-full object-cover shrink-0 border border-border"
+                                />
+                              ) : (
+                                <span
+                                  className="h-5 w-5 rounded-full shrink-0 inline-flex items-center justify-center text-[10px] font-semibold text-black/80"
+                                  style={{ backgroundColor: s.avatarColor }}
+                                >
+                                  {s.displayName.charAt(0).toUpperCase()}
+                                </span>
+                              )}
+                              <span className="truncate">@{s.username}</span>
+                            </span>
+                            <span className="font-mono text-[10px] text-fg-subtle tabular-nums shrink-0">
+                              {s.gameCount}
+                            </span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </div>
             );
           })()}
@@ -184,38 +223,6 @@ export function TopBar({
               </kbd>
             </button>
           )}
-
-          {/* Instant EN | RU Switcher */}
-          <div
-            role="group"
-            aria-label="Language switch"
-            className="inline-flex items-center rounded-lg border border-border bg-surface p-0.5 font-mono text-[11px]"
-          >
-            <button
-              type="button"
-              onClick={() => setLang("en")}
-              className={cn(
-                "rounded-md px-2 py-1 transition-colors cursor-pointer",
-                lang === "en"
-                  ? "bg-surface-active text-fg font-medium"
-                  : "text-fg-subtle hover:text-fg-muted"
-              )}
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang("ru")}
-              className={cn(
-                "rounded-md px-2 py-1 transition-colors cursor-pointer",
-                lang === "ru"
-                  ? "bg-surface-active text-fg font-medium"
-                  : "text-fg-subtle hover:text-fg-muted"
-              )}
-            >
-              RU
-            </button>
-          </div>
 
           {/* Light / Dark Tactile Toggle */}
           <button

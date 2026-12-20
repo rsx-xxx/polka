@@ -223,13 +223,20 @@ export function GameDetailDrawer({
     return () => window.removeEventListener("keydown", onEsc);
   }, [onClose]);
 
+  const sortExps = (list: ShelfGameDTO["expansions"]) =>
+    [...list].sort(
+      (a, b) =>
+        (a.yearPublished || 9999) - (b.yearPublished || 9999) ||
+        a.titleEn.localeCompare(b.titleEn)
+    );
+
   const ownedExpansions = useMemo(
-    () => (game ? game.expansions.filter((e) => e.isOwned) : []),
+    () => (game ? sortExps(game.expansions.filter((e) => e.isOwned)) : []),
     [game]
   );
 
   const unownedExpansions = useMemo(
-    () => (game ? game.expansions.filter((e) => !e.isOwned) : []),
+    () => (game ? sortExps(game.expansions.filter((e) => !e.isOwned)) : []),
     [game]
   );
 
@@ -245,10 +252,18 @@ export function GameDetailDrawer({
 
   const allRulebooks = useMemo(() => {
     if (!game) return [];
+    const baseRules = game.rulebooks.map((r) => ({
+      ...r,
+      expCoverUrl: null as string | null,
+    }));
     const expRules = ownedExpansions.flatMap((e) =>
-      e.rulebooks.map((r) => ({ ...r, category: "expansion" as const }))
+      e.rulebooks.map((r) => ({
+        ...r,
+        category: "expansion" as const,
+        expCoverUrl: e.coverUrl ?? null,
+      }))
     );
-    return [...game.rulebooks, ...expRules];
+    return [...baseRules, ...expRules];
   }, [game, ownedExpansions]);
 
   const filteredRules = useMemo(() => {
@@ -400,13 +415,27 @@ export function GameDetailDrawer({
                 )}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById("drawer-rules-section")
+                      ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer transition-colors"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+                  <span>{lang === "ru" ? "Правила" : "Rules"}</span>
+                </button>
+
                 <Link
                   href={`/games/${game.slug}/score?u=${ownerUsername}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 transition-opacity"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-2.5 sm:px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 transition-opacity"
                 >
                   <Calculator className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>{t("scoreCalculator")}</span>
+                  <span className="hidden sm:inline">{t("scoreCalculator")}</span>
+                  <span className="sm:hidden">{lang === "ru" ? "Счёт" : "Score"}</span>
                 </Link>
 
                 <button
@@ -1030,7 +1059,7 @@ export function GameDetailDrawer({
               )}
 
               {/* Built-in Bilingual Rules & Cheat Sheet Viewer */}
-              <section className="rounded-xl border border-border-strong bg-surface overflow-hidden">
+              <section id="drawer-rules-section" className="rounded-xl border border-border-strong bg-surface overflow-hidden scroll-mt-16">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 bg-bg-subtle">
                   <div className="flex items-center gap-2">
                     <BookOpen className="h-4 w-4 text-accent" strokeWidth={1.5} />
@@ -1279,6 +1308,14 @@ export function GameDetailDrawer({
                               : "border-border bg-surface text-fg-muted hover:text-fg"
                           )}
                         >
+                          {doc.expCoverUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={doc.expCoverUrl}
+                              alt=""
+                              className="h-4 w-4 rounded-sm object-cover shrink-0 border border-border"
+                            />
+                          )}
                           {isYt ? (
                             <YouTubeLogo className="h-3.5 w-3.5 shrink-0" />
                           ) : doc.type === "markdown" ? (
@@ -1389,11 +1426,34 @@ export function GameDetailDrawer({
                               />
                             </a>
                           ) : isDirectPdf ? (
-                            <iframe
-                              src={url}
-                              title={currentRule.title}
-                              className="h-[460px] w-full rounded-lg border border-border bg-bg"
-                            />
+                            <div className="space-y-2.5">
+                              {/* Desktop native inline PDF */}
+                              <iframe
+                                src={url}
+                                title={currentRule.title}
+                                className="hidden sm:block h-[480px] w-full rounded-lg border border-border bg-bg"
+                              />
+                              {/* Mobile-friendly PDF viewer + native open button */}
+                              <div className="sm:hidden space-y-2">
+                                {/^https:\/\//i.test(url) && (
+                                  <iframe
+                                    src={`https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(url)}`}
+                                    title={currentRule.title}
+                                    className="h-[420px] w-full rounded-lg border border-border bg-bg"
+                                  />
+                                )}
+                                <a
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-xs font-semibold text-accent-fg hover:opacity-90"
+                                >
+                                  <PdfLogo className="h-4 w-4 shrink-0" />
+                                  <span>{lang === "ru" ? "Открыть PDF на весь экран" : "Open PDF Fullscreen"}</span>
+                                  <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                </a>
+                              </div>
+                            </div>
                           ) : (
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border bg-bg p-4">
                               <div className="space-y-1 min-w-0">

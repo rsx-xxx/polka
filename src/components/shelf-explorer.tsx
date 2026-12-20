@@ -26,6 +26,10 @@ import {
   Swords,
   ArrowUp,
   ArrowDown,
+  ArrowUpDown,
+  SlidersHorizontal,
+  Globe,
+  ChevronDown,
 } from "lucide-react";
 import { BggLogo } from "./brand-icons";
 import { useUI } from "@/lib/i18n";
@@ -125,6 +129,7 @@ export function ShelfExplorer({
   const [includedMechanics, setIncludedMechanics] = useState<string[]>([]);
   const [excludedMechanics, setExcludedMechanics] = useState<string[]>([]);
   const [showMechanicsPicker, setShowMechanicsPicker] = useState(false);
+  const [showSortPicker, setShowSortPicker] = useState(false);
   const [onlyRuRules, setOnlyRuRules] = useState(false);
   const [onlyWithExpansions, setOnlyWithExpansions] = useState(false);
   const [sortBy, setSortBy] = useState<
@@ -935,13 +940,14 @@ export function ShelfExplorer({
                     type="button"
                     onClick={() => setMaxTime(maxTime === opt.val ? null : opt.val)}
                     className={cn(
-                      "rounded-md border px-2.5 py-1 font-mono text-xs tabular-nums cursor-pointer transition-colors",
+                      "inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-xs tabular-nums cursor-pointer transition-colors",
                       maxTime === opt.val
                         ? "border-accent bg-accent-muted text-accent"
                         : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
                     )}
                   >
-                    {opt.label}
+                    <Clock className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                    <span>{opt.label}</span>
                   </button>
                 ))}
 
@@ -961,17 +967,27 @@ export function ShelfExplorer({
                 {allMechanics.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setShowMechanicsPicker((v) => !v)}
+                    onClick={() => {
+                      setShowMechanicsPicker((v) => !v);
+                      setShowSortPicker(false);
+                    }}
                     className={cn(
-                      "rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
-                      includedMechanics.length > 0 || excludedMechanics.length > 0
+                      "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
+                      includedMechanics.length > 0 || excludedMechanics.length > 0 || showMechanicsPicker
                         ? "border-accent bg-accent-muted text-accent font-medium"
                         : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
                     )}
                   >
-                    {lang === "ru" ? "Механики" : "Mechanics"}
-                    {(includedMechanics.length > 0 || excludedMechanics.length > 0) &&
-                      ` (${includedMechanics.length > 0 ? `+${includedMechanics.length}` : ""}${includedMechanics.length > 0 && excludedMechanics.length > 0 ? " / " : ""}${excludedMechanics.length > 0 ? `−${excludedMechanics.length}` : ""})`}
+                    <SlidersHorizontal className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                    <span>
+                      {lang === "ru" ? "Механики" : "Mechanics"}
+                      {(includedMechanics.length > 0 || excludedMechanics.length > 0) &&
+                        ` (${includedMechanics.length > 0 ? `+${includedMechanics.length}` : ""}${includedMechanics.length > 0 && excludedMechanics.length > 0 ? " / " : ""}${excludedMechanics.length > 0 ? `−${excludedMechanics.length}` : ""})`}
+                    </span>
+                    <ChevronDown
+                      className={cn("h-3 w-3 shrink-0 transition-transform", showMechanicsPicker && "rotate-180")}
+                      strokeWidth={1.75}
+                    />
                   </button>
                 )}
 
@@ -979,13 +995,14 @@ export function ShelfExplorer({
                   type="button"
                   onClick={() => setOnlyRuRules((v) => !v)}
                   className={cn(
-                    "rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
+                    "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
                     onlyRuRules
                       ? "border-accent bg-accent-muted text-accent font-medium"
                       : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
                   )}
                 >
-                  {t("hasRuRules")}
+                  <Globe className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                  <span>{t("hasRuRules")}</span>
                 </button>
 
                 <button
@@ -1002,47 +1019,39 @@ export function ShelfExplorer({
                   <span>{t("hasExpansions")}</span>
                 </button>
 
-                <div className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-bg p-0.5">
-                  {(
-                    [
-                      { key: "title", en: "Title", ru: "Название" },
-                      { key: "plays", en: "Plays", ru: "Партии" },
-                      { key: "likes", en: "Likes", ru: "Лайки" },
-                      { key: "rating", en: "Rating", ru: "Рейтинг" },
-                      { key: "time", en: "Time", ru: "Время" },
-                      { key: "weight", en: "Weight", ru: "Сложность" },
-                      { key: "newest", en: "Added", ru: "Новые" },
-                    ] as const
-                  ).map((opt) => {
-                    const active = sortBy === opt.key;
-                    return (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => handleSortClick(opt.key)}
-                        className={cn(
-                          "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] cursor-pointer transition-colors",
-                          active
-                            ? "bg-accent-muted text-accent font-medium"
-                            : "text-fg-muted hover:text-fg"
-                        )}
-                      >
-                        {opt.key === "rating" && <BggLogo className="h-3 w-3 shrink-0" />}
-                        {opt.key === "plays" && <Dices className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
-                        {opt.key === "likes" && <Heart className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
-                        {opt.key === "time" && <Clock className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
-                        {opt.key === "weight" && <Gauge className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
-                        <span>{lang === "ru" ? opt.ru : opt.en}</span>
-                        {active &&
-                          (sortDir === "asc" ? (
-                            <ArrowUp className="h-3 w-3 shrink-0" strokeWidth={2} />
-                          ) : (
-                            <ArrowDown className="h-3 w-3 shrink-0" strokeWidth={2} />
-                          ))}
-                      </button>
-                    );
-                  })}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSortPicker((v) => !v);
+                    setShowMechanicsPicker(false);
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
+                    showSortPicker || sortBy !== "title" || sortDir !== "asc"
+                      ? "border-accent bg-accent-muted text-accent font-medium"
+                      : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
+                  )}
+                >
+                  <ArrowUpDown className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                  <span>
+                    {lang === "ru" ? "Сортировка" : "Sort"}
+                    {sortBy !== "title" &&
+                      `: ${{
+                        title: lang === "ru" ? "Название" : "Title",
+                        plays: lang === "ru" ? "Партии" : "Plays",
+                        likes: lang === "ru" ? "Лайки" : "Likes",
+                        rating: lang === "ru" ? "Рейтинг" : "Rating",
+                        time: lang === "ru" ? "Время" : "Time",
+                        weight: lang === "ru" ? "Сложность" : "Weight",
+                        newest: lang === "ru" ? "Новые" : "Added",
+                      }[sortBy]}`}
+                  </span>
+                  {sortDir === "asc" ? (
+                    <ArrowUp className="h-3 w-3 shrink-0" strokeWidth={2} />
+                  ) : (
+                    <ArrowDown className="h-3 w-3 shrink-0" strokeWidth={2} />
+                  )}
+                </button>
 
                 {hasActiveFilters && (
                   <button
@@ -1055,6 +1064,61 @@ export function ShelfExplorer({
                   </button>
                 )}
               </div>
+
+              {showSortPicker && (
+                <div className="w-full rounded-lg border border-border bg-bg p-2.5 flex flex-wrap items-center justify-between gap-2 mt-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { key: "title", en: "Title", ru: "Название" },
+                        { key: "plays", en: "Plays", ru: "Партии" },
+                        { key: "likes", en: "Likes", ru: "Лайки" },
+                        { key: "rating", en: "Rating", ru: "Рейтинг" },
+                        { key: "time", en: "Time", ru: "Время" },
+                        { key: "weight", en: "Weight", ru: "Сложность" },
+                        { key: "newest", en: "Added", ru: "Новые" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = sortBy === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => handleSortClick(opt.key)}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
+                            active
+                              ? "border-accent bg-accent-muted text-accent font-medium"
+                              : "border-border bg-surface text-fg-muted hover:text-fg hover:border-border-strong"
+                          )}
+                        >
+                          {opt.key === "rating" && <BggLogo className="h-3 w-3 shrink-0" />}
+                          {opt.key === "plays" && <Dices className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
+                          {opt.key === "likes" && <Heart className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
+                          {opt.key === "time" && <Clock className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
+                          {opt.key === "weight" && <Gauge className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
+                          {opt.key === "title" && <ArrowUpDown className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
+                          {opt.key === "newest" && <Plus className="h-3 w-3 shrink-0" strokeWidth={1.75} />}
+                          <span>{lang === "ru" ? opt.ru : opt.en}</span>
+                          {active &&
+                            (sortDir === "asc" ? (
+                              <ArrowUp className="h-3 w-3 shrink-0" strokeWidth={2} />
+                            ) : (
+                              <ArrowDown className="h-3 w-3 shrink-0" strokeWidth={2} />
+                            ))}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSortPicker(false)}
+                    className="text-fg-muted hover:text-fg cursor-pointer p-1"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
 
               {showMechanicsPicker && allMechanics.length > 0 && (
                 <div className="w-full rounded-lg border border-border bg-bg p-3 space-y-2 mt-1">

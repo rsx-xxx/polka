@@ -63,7 +63,7 @@ sqlite
 fs.mkdirSync(path.dirname(credsFile), { recursive: true, mode: 0o700 });
 fs.writeFileSync(
   credsFile,
-  `url=https://wiki.deltaclans.win/login\nusername=${username}\npassphrase=${initialPassphrase}\n`,
+  `url=https://polka.example.com/login\nusername=${username}\npassphrase=${initialPassphrase}\n`,
   { mode: 0o600 }
 );
 console.log(`Initialized owner @${username} cleanly.`);

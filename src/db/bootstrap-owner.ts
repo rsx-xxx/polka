@@ -35,7 +35,7 @@ async function main() {
 
   fs.mkdirSync(path.dirname(credsFile), { recursive: true, mode: 0o700 });
   const payload = [
-    `url=https://wiki.deltaclans.win/login`,
+    `url=https://polka.example.com/login`,
     `username=${username}`,
     `passphrase=${initialPassphrase}`,
     "",

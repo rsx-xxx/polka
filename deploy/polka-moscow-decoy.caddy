@@ -1,17 +1,17 @@
 # Runs on Moscow (45.132.17.159) in /etc/caddy/conf.d/ru-relay-decoy.caddy.
-# Terminates TLS for wiki.deltaclans.win (the REALITY SNI!) with 0 extra RAM on
+# Terminates TLS for polka.example.com (the REALITY SNI!) with 0 extra RAM on
 # the 388 MiB Moscow host, reverse-proxying to Polka on the foreign host over
 # HTTPS while gracefully falling back to static /var/www/decoy if the app
 # restarts so xray-bridge-guard probes never drop the bridge.
-wiki.deltaclans.win {
+polka.example.com {
 	bind 127.0.0.1
 
-	reverse_proxy https://edge-ee.deltaclans.win {
-		header_up Host wiki.deltaclans.win
-		header_up X-Forwarded-Host wiki.deltaclans.win
+	reverse_proxy https://edge.example.com {
+		header_up Host polka.example.com
+		header_up X-Forwarded-Host polka.example.com
 		header_up X-Forwarded-Proto https
 		transport http {
-			tls_server_name edge-ee.deltaclans.win
+			tls_server_name edge.example.com
 			dial_timeout 4s
 			response_header_timeout 15s
 		}

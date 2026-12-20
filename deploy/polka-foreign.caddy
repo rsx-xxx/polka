@@ -1,6 +1,6 @@
-# Added inside edge-ee.deltaclans.win:443 (or as a Host matcher on foreign Caddy)
-# on nbg-sw-1 (5.222.139.233) to forward wiki.deltaclans.win traffic to Polka on 127.0.0.1:8788.
-@polka_host header Host wiki.deltaclans.win
+# Added inside edge.example.com:443 (or as a Host matcher on foreign Caddy)
+# on your-vps-host (203.0.113.10) to forward polka.example.com traffic to Polka on 127.0.0.1:8788.
+@polka_host header Host polka.example.com
 handle @polka_host {
 	request_body {
 		max_size 50MB

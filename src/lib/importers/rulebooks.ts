@@ -500,13 +500,37 @@ async function probeOfficialRulebookSearch(
   return out;
 }
 
-/** 11. YouTube "How to Play" video rules (EN + RU) */
-async function probeYouTubeVideo(query: string): Promise<string | null> {
+/** 11. YouTube "How to Play" video rules (EN + RU, Cyrillic-verified for RU) */
+async function probeYouTubeVideo(query: string, requireCyrillic = false): Promise<string | null> {
   const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
-  const html = await fetchHtml(searchUrl, 4500);
-  if (!html) return null;
-  const match = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
-  return match?.[1] ? `https://www.youtube.com/watch?v=${match[1]}` : null;
+  try {
+    const res = await fetch(searchUrl, {
+      headers: {
+        "User-Agent": UA,
+        Accept: "text/html,application/xhtml+xml",
+        "Accept-Language": requireCyrillic ? "ru-RU,ru;q=0.9" : "en-US,en;q=0.9",
+      },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const re =
+      /"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})"[\s\S]{0,600}?"title":\{"runs":\[\{"text":"([^"]+)"/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(html)) !== null) {
+      const videoId = m[1];
+      const title = m[2] || "";
+      if (requireCyrillic && !hasCyrillic(title)) continue;
+      return `https://www.youtube.com/watch?v=${videoId}`;
+    }
+    if (!requireCyrillic) {
+      const fallback = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
+      return fallback?.[1] ? `https://www.youtube.com/watch?v=${fallback[1]}` : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 async function probeYouTubeRules(
@@ -520,8 +544,8 @@ async function probeYouTubeRules(
   const ruQuery = `${ruBase} правила настольной игры как играть`;
 
   const [enVideo, ruVideo] = await Promise.all([
-    probeYouTubeVideo(enQuery),
-    probeYouTubeVideo(ruQuery),
+    probeYouTubeVideo(enQuery, false),
+    probeYouTubeVideo(ruQuery, true),
   ]);
 
   out.push({

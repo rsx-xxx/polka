@@ -19,6 +19,10 @@ import {
   Sparkles,
   StickyNote,
   Trash2,
+  FileText,
+  Globe,
+  Play,
+  Dices,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
@@ -467,8 +471,9 @@ export function GameDetailDrawer({
 
                   {/* Plays Count (quick increment / inline edit for owner) */}
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <span className="text-xs text-fg-subtle">
-                      {lang === "ru" ? "Партий:" : "Plays:"}
+                    <span className="inline-flex items-center gap-1 text-xs text-fg-subtle">
+                      <Dices className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+                      <span>{lang === "ru" ? "Партий:" : "Plays:"}</span>
                     </span>
                     {isOwner ? (
                       <div className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-1 py-0.5">
@@ -534,34 +539,35 @@ export function GameDetailDrawer({
                     )}
                   </div>
 
-                  {/* Owner quick tools: Sync BGG ID / Nest as expansion */}
-                  {isOwner && (
+                  {/* Data source links (BGG / Tesera) + owner nest control */}
+                  {(game.bggId || game.teseraAlias || (isOwner && allBaseGames.length > 1)) && (
                     <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
-                      <form onSubmit={handleSyncBgg} className="flex items-center gap-1.5">
-                        <input
-                          value={bggSyncInput}
-                          onChange={(e) => setBggSyncInput(e.target.value)}
-                          placeholder={
-                            game.bggId
-                              ? `BGG #${game.bggId}`
-                              : lang === "ru"
-                                ? "BGG ID / ссылка для допов"
-                                : "BGG ID / URL to sync exps"
-                          }
-                          className="w-44 rounded-md border border-border bg-bg px-2 py-1 font-mono text-[11px] text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong"
-                        />
-                        <button
-                          type="submit"
-                          className="rounded-md border border-border bg-surface px-2 py-1 text-[11px] text-fg-muted hover:text-fg cursor-pointer"
+                      {game.bggId && (
+                        <a
+                          href={`https://boardgamegeek.com/boardgame/${game.bggId}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:border-border-strong hover:text-fg transition-colors"
                         >
-                          {lang === "ru" ? "Синхр." : "Sync"}
-                        </button>
-                        {bggSyncStatus && (
-                          <span className="font-mono text-[10px] text-accent">{bggSyncStatus}</span>
-                        )}
-                      </form>
+                          <Globe className="h-3 w-3 text-accent" strokeWidth={1.75} />
+                          <span>BoardGameGeek</span>
+                          <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
+                        </a>
+                      )}
+                      {game.teseraAlias && (
+                        <a
+                          href={`https://tesera.ru/game/${game.teseraAlias}/`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:border-border-strong hover:text-fg transition-colors"
+                        >
+                          <Globe className="h-3 w-3 text-accent" strokeWidth={1.75} />
+                          <span>Tesera</span>
+                          <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
+                        </a>
+                      )}
 
-                      {allBaseGames.length > 1 && (
+                      {isOwner && allBaseGames.length > 1 && (
                         <div className="flex items-center gap-1.5">
                           <select
                             value={nestingParentId}
@@ -956,6 +962,7 @@ export function GameDetailDrawer({
                           onClick={handleDiscoverRules}
                           className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
                         >
+                          <Sparkles className="h-3 w-3 text-accent" strokeWidth={1.75} />
                           <span>
                             {discoveringRules
                               ? lang === "ru"
@@ -1141,21 +1148,36 @@ export function GameDetailDrawer({
                 {/* Document Selector Pills if multiple docs exist */}
                 {filteredRules.length > 1 && (
                   <div className="flex flex-wrap gap-1.5 border-b border-border px-4 py-2 bg-bg-subtle/60">
-                    {filteredRules.map((doc) => (
-                      <button
-                        key={doc.id}
-                        type="button"
-                        onClick={() => setSelectedRuleId(doc.id)}
-                        className={cn(
-                          "rounded-md border px-2.5 py-1 text-xs cursor-pointer",
-                          currentRule?.id === doc.id
-                            ? "border-accent bg-accent-muted text-fg"
-                            : "border-border bg-surface text-fg-muted hover:text-fg"
-                        )}
-                      >
-                        {doc.title}
-                      </button>
-                    ))}
+                    {filteredRules.map((doc) => {
+                      const docUrl = doc.urlOrPath || "";
+                      const isYt = /youtube\.com|youtu\.be/i.test(docUrl);
+                      const isPdfDoc =
+                        docUrl.startsWith("/api/rulebooks/files/") || /\.pdf([?#].*)?$/i.test(docUrl);
+                      return (
+                        <button
+                          key={doc.id}
+                          type="button"
+                          onClick={() => setSelectedRuleId(doc.id)}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer",
+                            currentRule?.id === doc.id
+                              ? "border-accent bg-accent-muted text-fg"
+                              : "border-border bg-surface text-fg-muted hover:text-fg"
+                          )}
+                        >
+                          {isYt ? (
+                            <Play className="h-3 w-3 text-red-400 shrink-0 fill-current" />
+                          ) : doc.type === "markdown" ? (
+                            <BookOpen className="h-3 w-3 text-accent shrink-0" strokeWidth={1.75} />
+                          ) : isPdfDoc ? (
+                            <FileText className="h-3 w-3 text-accent shrink-0" strokeWidth={1.75} />
+                          ) : (
+                            <Globe className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                          )}
+                          <span>{doc.title}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 

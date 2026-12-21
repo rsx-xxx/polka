@@ -1462,11 +1462,17 @@ export function ShelfExplorer({
                             {displayGameTitle(game.titleEn, game.titleRu)}
                           </h3>
                           {(() => {
-                            const raw = pick(game.taglineEn, game.taglineRu);
+                            const raw = (
+                              pick(game.taglineEn, game.taglineRu) ||
+                              pick(game.descEn, game.descRu) ||
+                              ""
+                            )
+                              .replace(/\s+/g, " ")
+                              .trim();
                             if (!raw) return null;
                             const short = raw.split(/(?<=[.!?])\s+/)[0] || raw;
                             return (
-                              <p className="text-xs text-fg-muted line-clamp-1 leading-snug">
+                              <p className="text-xs text-fg-muted line-clamp-3 leading-snug">
                                 {short}
                               </p>
                             );

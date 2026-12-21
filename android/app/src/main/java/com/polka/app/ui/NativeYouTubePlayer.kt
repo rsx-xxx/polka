@@ -36,7 +36,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
-import coil3.compose.AsyncImage
+import coil.compose.AsyncImage
 import com.polka.app.data.ExtractedYouTubeStream
 import com.polka.app.data.YouTubeStreamExtractor
 import kotlinx.coroutines.launch

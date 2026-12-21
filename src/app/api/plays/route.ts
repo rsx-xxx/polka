@@ -42,10 +42,10 @@ export async function POST(req: Request) {
   const game = db
     .select()
     .from(games)
-    .where(and(eq(games.id, body.gameId), eq(games.ownerId, user.id)))
+    .where(eq(games.id, body.gameId))
     .get();
   if (!game) {
-    return NextResponse.json({ error: "Game not found on your shelf" }, { status: 404 });
+    return NextResponse.json({ error: "Game not found" }, { status: 404 });
   }
 
   const existingRoster = db

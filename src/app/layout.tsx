@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { Geist, Onest, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/providers";
-import type { Lang } from "@/lib/i18n";
+import type { Lang, ThemeMode } from "@/lib/i18n";
 
 const geist = Geist({
   subsets: ["latin"],
@@ -43,16 +43,18 @@ export default async function RootLayout({
   const jar = await cookies();
   const savedLang = jar.get("polka_lang")?.value;
   const initialLang: Lang = savedLang === "en" ? "en" : "ru";
+  const savedTheme = jar.get("polka_theme")?.value;
+  const initialTheme: ThemeMode = savedTheme === "light" ? "light" : "dark";
 
   return (
     <html
       lang={initialLang}
-      data-theme="dark"
+      data-theme={initialTheme}
       suppressHydrationWarning
       className={`${geist.variable} ${onest.variable} ${jetbrainsMono.variable}`}
     >
       <body className="min-h-screen bg-bg text-fg antialiased selection:bg-accent selection:text-accent-fg">
-        <Providers initialLang={initialLang}>{children}</Providers>
+        <Providers initialLang={initialLang} initialTheme={initialTheme}>{children}</Providers>
       </body>
     </html>
   );

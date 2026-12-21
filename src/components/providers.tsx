@@ -2,13 +2,15 @@
 
 import React, { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { UIPreferencesProvider, type Lang } from "@/lib/i18n";
+import { UIPreferencesProvider, type Lang, type ThemeMode } from "@/lib/i18n";
 
 export function Providers({
   initialLang,
+  initialTheme,
   children,
 }: {
   initialLang?: Lang;
+  initialTheme?: ThemeMode;
   children: React.ReactNode;
 }) {
   const [queryClient] = useState(
@@ -25,7 +27,7 @@ export function Providers({
 
   return (
     <QueryClientProvider client={queryClient}>
-      <UIPreferencesProvider initialLang={initialLang}>
+      <UIPreferencesProvider initialLang={initialLang} initialTheme={initialTheme}>
         {children}
       </UIPreferencesProvider>
     </QueryClientProvider>

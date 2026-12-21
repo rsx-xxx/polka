@@ -2,10 +2,14 @@ package com.polka.app
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import com.google.androidbrowserhelper.trusted.LauncherActivity
 import org.json.JSONArray
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -15,7 +19,8 @@ import java.net.URL
  * inheriting DNS-over-HTTPS (DoH), WebAuthn Passkeys, Safe Browsing, and native
  * .ics calendar intent handling.
  *
- * Includes a lightweight background auto-update check against GitHub Releases.
+ * Includes a native background self-updater (GitHub Releases -> signed APK -> FileProvider
+ * -> Android PackageInstaller) so sideloaded installs update seamlessly in-place.
  */
 class MainActivity : LauncherActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,15 +46,15 @@ class MainActivity : LauncherActivity() {
         val prefs = getSharedPreferences("polka_updates", MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val lastCheck = prefs.getLong("last_check_ms", 0L)
-        if (now - lastCheck < 6 * 60 * 60 * 1000L) return
+        if (now - lastCheck < 4 * 60 * 60 * 1000L) return
         prefs.edit().putLong("last_check_ms", now).apply()
 
         Thread {
             try {
-                val url = URL("https://api.github.com/repos/${BuildConfig.POLKA_GITHUB_REPO}/releases?per_page=1")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 5000
-                    readTimeout = 5000
+                val apiUrl = URL("https://api.github.com/repos/${BuildConfig.POLKA_GITHUB_REPO}/releases?per_page=1")
+                val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("User-Agent", "polka-android/${BuildConfig.VERSION_NAME}")
                 }
@@ -79,24 +84,84 @@ class MainActivity : LauncherActivity() {
                         }
                     }
                 }
-                val downloadUrl = apkUrl ?: latest.optString("html_url", "").takeIf { it.isNotBlank() } ?: return@Thread
-                prefs.edit().putString("prompted_tag", tag).apply()
-
-                runOnUiThread {
-                    Toast.makeText(
-                        applicationContext,
-                        "Polka $tag available — opening update",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    runCatching { startActivity(intent) }
+                val htmlUrl = latest.optString("html_url", "")
+                if (apkUrl.isNullOrBlank()) {
+                    if (htmlUrl.isNotBlank()) openFallbackUrl(htmlUrl, tag)
+                    return@Thread
                 }
+
+                val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+                val apkFile = File(updatesDir, "polka-$tag.apk")
+                val dlConn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 10000
+                    readTimeout = 30000
+                    setRequestProperty("User-Agent", "polka-android/${BuildConfig.VERSION_NAME}")
+                }
+                if (dlConn.responseCode != 200) {
+                    openFallbackUrl(apkUrl, tag)
+                    return@Thread
+                }
+                dlConn.inputStream.use { input ->
+                    apkFile.outputStream().use { output -> input.copyTo(output) }
+                }
+
+                prefs.edit().putString("prompted_tag", tag).apply()
+                installDownloadedApk(apkFile, tag, apkUrl)
             } catch (_: Exception) {
                 // Silent fail on offline/timeout
             }
         }.start()
+    }
+
+    private fun installDownloadedApk(apkFile: File, tag: String, fallbackUrl: String) {
+        runOnUiThread {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                Toast.makeText(
+                    applicationContext,
+                    "Polka $tag ready — allow installs for automatic updates",
+                    Toast.LENGTH_LONG
+                ).show()
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                runCatching { startActivity(permIntent) }
+                    .onFailure { openFallbackUrl(fallbackUrl, tag) }
+                return@runOnUiThread
+            }
+
+            val contentUri = FileProvider.getUriForFile(
+                applicationContext,
+                "$packageName.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            Toast.makeText(
+                applicationContext,
+                "Installing Polka $tag update…",
+                Toast.LENGTH_SHORT
+            ).show()
+            runCatching { startActivity(installIntent) }
+                .onFailure { openFallbackUrl(fallbackUrl, tag) }
+        }
+    }
+
+    private fun openFallbackUrl(url: String, tag: String) {
+        runOnUiThread {
+            Toast.makeText(
+                applicationContext,
+                "Polka $tag available — opening update",
+                Toast.LENGTH_LONG
+            ).show()
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { startActivity(intent) }
+        }
     }
 
     private fun isNewerVersion(latest: String, current: String): Boolean {

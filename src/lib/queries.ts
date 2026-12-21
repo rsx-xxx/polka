@@ -147,12 +147,57 @@ export async function getShelfDataByUsername(
     return url;
   };
 
+  // Cross-library expansion player-capacity index: if any user marked an expansion as
+  // expanding player count (higher maxPlayers or lower minPlayers), reflect it for all libraries.
+  const normExpKey = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, " ").trim();
+  const allExpansions = db
+    .select({
+      bggId: games.bggId,
+      teseraAlias: games.teseraAlias,
+      titleEn: games.titleEn,
+      minPlayers: games.minPlayers,
+      maxPlayers: games.maxPlayers,
+    })
+    .from(games)
+    .where(eq(games.isExpansion, true))
+    .all();
+
+  const sharedExpMax = new Map<string, number>();
+  const sharedExpMin = new Map<string, number>();
+  const expKeysFor = (e: { bggId: number | null; teseraAlias: string | null; titleEn: string }) => {
+    const keys: string[] = [];
+    if (e.bggId) keys.push(`bgg:${e.bggId}`);
+    if (e.teseraAlias) keys.push(`tes:${e.teseraAlias}`);
+    const tk = normExpKey(e.titleEn);
+    if (tk) keys.push(`t:${tk}`);
+    return keys;
+  };
+  for (const e of allExpansions) {
+    for (const k of expKeysFor(e)) {
+      const prevMax = sharedExpMax.get(k);
+      if (prevMax === undefined || e.maxPlayers > prevMax) sharedExpMax.set(k, e.maxPlayers);
+      const prevMin = sharedExpMin.get(k);
+      if (prevMin === undefined || e.minPlayers < prevMin) sharedExpMin.set(k, e.minPlayers);
+    }
+  }
+
   const expansionsByParent = new Map<number, Array<Game & { rulebooks: Rulebook[] }>>();
   for (const g of ownerGames) {
     if (g.isExpansion && g.parentGameId) {
+      let effMin = g.minPlayers;
+      let effMax = g.maxPlayers;
+      for (const k of expKeysFor(g)) {
+        const mMax = sharedExpMax.get(k);
+        if (mMax !== undefined && mMax > effMax) effMax = mMax;
+        const mMin = sharedExpMin.get(k);
+        if (mMin !== undefined && mMin < effMin) effMin = mMin;
+      }
       const list = expansionsByParent.get(g.parentGameId) || [];
       list.push({
         ...g,
+        minPlayers: effMin,
+        maxPlayers: effMax,
         coverUrl: proxyCover(g.coverUrl),
         rulebooks: rulebooksByGame.get(g.id) || [],
       });

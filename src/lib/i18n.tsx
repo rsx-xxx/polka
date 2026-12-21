@@ -164,13 +164,15 @@ const UIPreferencesContext = createContext<UIPreferencesContextValue | null>(nul
 
 export function UIPreferencesProvider({
   initialLang = "ru",
+  initialTheme = "dark",
   children,
 }: {
   initialLang?: Lang;
+  initialTheme?: ThemeMode;
   children: React.ReactNode;
 }) {
   const [lang, setLangState] = useState<Lang>(initialLang);
-  const [theme, setTheme] = useState<ThemeMode>("dark");
+  const [theme, setTheme] = useState<ThemeMode>(initialTheme);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
 
@@ -188,10 +190,15 @@ export function UIPreferencesProvider({
     if (savedTheme === "light" || savedTheme === "dark") {
       setTheme(savedTheme);
       document.documentElement.setAttribute("data-theme", savedTheme);
+      document.cookie = `polka_theme=${savedTheme}; path=/; max-age=31536000; samesite=lax`;
     } else {
-      document.documentElement.setAttribute("data-theme", "dark");
+      document.documentElement.setAttribute("data-theme", initialTheme);
     }
-  }, []);
+  }, [initialTheme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -214,6 +221,7 @@ export function UIPreferencesProvider({
     const next: ThemeMode = theme === "dark" ? "light" : "dark";
     setTheme(next);
     window.localStorage.setItem("polka_theme", next);
+    document.cookie = `polka_theme=${next}; path=/; max-age=31536000; samesite=lax`;
     document.documentElement.setAttribute("data-theme", next);
   };
 

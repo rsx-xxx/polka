@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root,
-[data-theme="dark"] {
+:root[data-theme="dark"] {
   --bg: #0a0a0d;
   --bg-subtle: #111116;
   --surface: #17171d;
@@ -21,7 +21,7 @@
   color-scheme: dark;
 }
 
-[data-theme="light"] {
+:root[data-theme="light"] {
   --bg: #f6f5f1;
   --bg-subtle: #eeece6;
   --surface: #ffffff;
@@ -173,13 +173,14 @@ select:-webkit-autofill {
   appearance: none;
   background: transparent;
   pointer-events: none;
+  touch-action: none;
 }
 .polka-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   pointer-events: auto;
-  height: 14px;
-  width: 14px;
+  height: 18px;
+  width: 18px;
   border-radius: 9999px;
   background: var(--accent);
   border: 2px solid var(--bg);
@@ -193,8 +194,8 @@ select:-webkit-autofill {
 }
 .polka-range::-moz-range-thumb {
   pointer-events: auto;
-  height: 14px;
-  width: 14px;
+  height: 18px;
+  width: 18px;
   border-radius: 9999px;
   background: var(--accent);
   border: 2px solid var(--bg);

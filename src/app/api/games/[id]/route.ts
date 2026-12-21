@@ -65,13 +65,21 @@ export async function PATCH(
   const existing = db
     .select()
     .from(games)
-    .where(and(eq(games.id, gameId), eq(games.ownerId, user.id)))
+    .where(eq(games.id, gameId))
     .get();
   if (!existing) {
-    return NextResponse.json({ error: "Game not found on your shelf" }, { status: 404 });
+    return NextResponse.json({ error: "Game not found" }, { status: 404 });
   }
 
   const { syncBggId, ...patch } = patchGameSchema.parse(await req.json());
+  const isPlayCountOnly =
+    syncBggId === undefined &&
+    Object.keys(patch).length === 1 &&
+    patch.playCount !== undefined;
+
+  if (existing.ownerId !== user.id && !isPlayCountOnly) {
+    return NextResponse.json({ error: "Game not found on your shelf" }, { status: 404 });
+  }
 
   // Validate parentGameId belongs to the same owner and isn't self
   if (patch.parentGameId !== undefined && patch.parentGameId !== null) {
@@ -210,6 +218,39 @@ export async function PATCH(
           )
         )
         .run();
+    }
+
+    // Share expansion player capacity edits across all libraries for matching expansions
+    if (
+      existing.isExpansion &&
+      (finalPatch.minPlayers !== undefined || finalPatch.maxPlayers !== undefined)
+    ) {
+      const expTitleKey = normalizeTitleKey(existing.titleEn);
+      const otherExpansions = db
+        .select({
+          id: games.id,
+          bggId: games.bggId,
+          teseraAlias: games.teseraAlias,
+          titleEn: games.titleEn,
+        })
+        .from(games)
+        .where(eq(games.isExpansion, true))
+        .all();
+
+      const capUpdate: { minPlayers?: number; maxPlayers?: number } = {};
+      if (finalPatch.minPlayers !== undefined) capUpdate.minPlayers = finalPatch.minPlayers;
+      if (finalPatch.maxPlayers !== undefined) capUpdate.maxPlayers = finalPatch.maxPlayers;
+
+      for (const other of otherExpansions) {
+        if (other.id === gameId) continue;
+        const matches =
+          (existing.bggId && other.bggId === existing.bggId) ||
+          (existing.teseraAlias && other.teseraAlias === existing.teseraAlias) ||
+          (expTitleKey && normalizeTitleKey(other.titleEn) === expTitleKey);
+        if (matches) {
+          db.update(games).set(capUpdate).where(eq(games.id, other.id)).run();
+        }
+      }
     }
   } else {
     updated = db.select().from(games).where(eq(games.id, gameId)).get() || existing;

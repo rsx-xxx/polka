@@ -958,6 +958,9 @@ export function ShelfExplorer({
                     value={playersFrom}
                     onChange={(e) => setPlayersFrom(Math.min(Number(e.target.value), playersTo))}
                     aria-label={lang === "ru" ? "Минимум игроков" : "Min players"}
+                    style={{
+                      zIndex: playersFrom === playersTo && playersFrom > 2 ? 25 : playersFrom > 5 ? 20 : 10,
+                    }}
                     className="polka-range absolute inset-0 w-full h-full m-0"
                   />
                   <input
@@ -968,6 +971,9 @@ export function ShelfExplorer({
                     value={playersTo}
                     onChange={(e) => setPlayersTo(Math.max(Number(e.target.value), playersFrom))}
                     aria-label={lang === "ru" ? "Максимум игроков" : "Max players"}
+                    style={{
+                      zIndex: playersFrom === playersTo && playersFrom === 2 ? 25 : 15,
+                    }}
                     className="polka-range absolute inset-0 w-full h-full m-0"
                   />
                 </div>
@@ -1018,77 +1024,6 @@ export function ShelfExplorer({
                     <span>{opt.label}</span>
                   </button>
                 ))}
-
-                <div className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-xs text-fg-muted hover:border-border-strong">
-                  <Gauge className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
-                  <select
-                    value={weightBand}
-                    onChange={(e) =>
-                      setWeightBand(e.target.value as "all" | "light" | "medium" | "heavy")
-                    }
-                    className="bg-transparent text-xs text-fg-muted outline-none hover:text-fg cursor-pointer"
-                  >
-                    <option value="all">{t("weightAny")}</option>
-                    <option value="light">{t("weightLight")}</option>
-                    <option value="medium">{t("weightMedium")}</option>
-                    <option value="heavy">{t("weightHeavy")}</option>
-                  </select>
-                </div>
-
-                {allMechanics.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMechanicsPicker((v) => !v);
-                      setShowSortPicker(false);
-                    }}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
-                      includedMechanics.length > 0 || excludedMechanics.length > 0 || showMechanicsPicker
-                        ? "border-accent bg-accent-muted text-accent font-medium"
-                        : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
-                    )}
-                  >
-                    <SlidersHorizontal className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                    <span>
-                      {lang === "ru" ? "Механики" : "Mechanics"}
-                      {(includedMechanics.length > 0 || excludedMechanics.length > 0) &&
-                        ` (${includedMechanics.length > 0 ? `+${includedMechanics.length}` : ""}${includedMechanics.length > 0 && excludedMechanics.length > 0 ? " / " : ""}${excludedMechanics.length > 0 ? `−${excludedMechanics.length}` : ""})`}
-                    </span>
-                    <ChevronDown
-                      className={cn("h-3 w-3 shrink-0 transition-transform", showMechanicsPicker && "rotate-180")}
-                      strokeWidth={1.75}
-                    />
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setOnlyRuRules((v) => !v)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
-                    onlyRuRules
-                      ? "border-accent bg-accent-muted text-accent font-medium"
-                      : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
-                  )}
-                >
-                  <Globe className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                  <span>{t("hasRuRules")}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setOnlyWithExpansions((v) => !v)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer transition-colors",
-                    onlyWithExpansions
-                      ? "border-accent bg-accent-muted text-accent font-medium"
-                      : "border-border bg-bg text-fg-muted hover:text-fg hover:border-border-strong"
-                  )}
-                >
-                  <Layers className="h-3 w-3" strokeWidth={1.75} />
-                  <span>{t("hasExpansions")}</span>
-                </button>
 
                 <button
                   type="button"
@@ -1501,12 +1436,6 @@ export function ShelfExplorer({
                               </span>
                             )}
                           </div>
-
-                          {hasRu && (
-                            <span className="rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-100">
-                              RU
-                            </span>
-                          )}
                         </div>
                       </div>
 
@@ -1526,11 +1455,16 @@ export function ShelfExplorer({
                           <h3 className="text-[15px] font-semibold tracking-tight text-fg leading-snug line-clamp-1 group-hover:text-accent transition-colors">
                             {pick(game.titleEn, game.titleRu)}
                           </h3>
-                          {pick(game.taglineEn, game.taglineRu) && (
-                            <p className="text-xs text-fg-muted line-clamp-2 leading-relaxed">
-                              {pick(game.taglineEn, game.taglineRu)}
-                            </p>
-                          )}
+                          {(() => {
+                            const raw = pick(game.taglineEn, game.taglineRu);
+                            if (!raw) return null;
+                            const short = raw.split(/(?<=[.!?])\s+/)[0] || raw;
+                            return (
+                              <p className="text-xs text-fg-muted line-clamp-1 leading-snug">
+                                {short}
+                              </p>
+                            );
+                          })()}
                         </div>
 
                         {/* Friends who also own or wishlisted this game */}
@@ -3081,6 +3015,7 @@ export function ShelfExplorer({
         onSelectGame={(slug) => setSelectedGameSlug(slug)}
         ownerUsername={owner.username}
         isOwner={isOwner}
+        canEditPlays={Boolean(currentUser)}
         onClose={() => setSelectedGameSlug(null)}
       />
 

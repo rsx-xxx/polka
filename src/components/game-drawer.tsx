@@ -57,6 +57,7 @@ export function GameDetailDrawer({
   onSelectGame,
   ownerUsername,
   isOwner,
+  canEditPlays,
   onClose,
 }: {
   game: ShelfGameDTO | null;
@@ -65,8 +66,10 @@ export function GameDetailDrawer({
   onSelectGame?: (slug: string) => void;
   ownerUsername: string;
   isOwner: boolean;
+  canEditPlays?: boolean;
   onClose: () => void;
 }) {
+  const allowPlayCountEdit = canEditPlays ?? isOwner;
   const { lang, setLang, t, pick } = useUI();
   const router = useRouter();
 
@@ -178,7 +181,7 @@ export function GameDetailDrawer({
   }, [game, allBaseGames]);
 
   const handleUpdatePlayCount = async (nextCount: number) => {
-    if (!game || !isOwner) return;
+    if (!game || !allowPlayCountEdit) return;
     const clamped = Math.max(0, Math.min(10000, Math.floor(nextCount)));
     setPlayCountLocal(clamped);
     await fetch(`/api/games/${game.id}`, {
@@ -818,7 +821,7 @@ export function GameDetailDrawer({
                       <Dices className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
                       <span>{lang === "ru" ? "Партий:" : "Plays:"}</span>
                     </span>
-                    {isOwner ? (
+                    {allowPlayCountEdit ? (
                       <div className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-1 py-0.5">
                         <button
                           type="button"

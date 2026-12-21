@@ -238,102 +238,29 @@ export function TopBar({
             )}
           </button>
 
-          {/* Account / Auth */}
+          {/* Settings / Auth (single unified entry — no redundant Account dropdown) */}
           {currentUser ? (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer"
-              >
-                {currentUser.avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={currentUser.avatarUrl}
-                    alt={`@${currentUser.username}`}
-                    className="h-4 w-4 rounded-full object-cover"
-                  />
-                ) : (
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: currentUser.avatarColor }}
-                  />
-                )}
-                <span className="max-w-[96px] truncate">@{currentUser.username}</span>
-              </button>
-
-              {menuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setMenuOpen(false)}
-                  />
-                  <div className="absolute right-0 mt-2 z-50 w-64 rounded-xl border border-border-strong bg-surface p-2 shadow-2xl space-y-1">
-                    <Link
-                      href={`/u/${currentUser.username}`}
-                      onClick={() => setMenuOpen(false)}
-                      className="block rounded-lg px-2.5 py-2 border-b border-border hover:bg-surface-hover transition-colors"
-                    >
-                      <p className="font-mono text-xs font-medium text-fg">
-                        @{currentUser.username}
-                      </p>
-                    </Link>
-
-                    <Link
-                      href="/settings"
-                      onClick={() => setMenuOpen(false)}
-                      className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg"
-                    >
-                      <Settings className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      <span>{lang === "ru" ? "Аккаунт" : "Account"}</span>
-                    </Link>
-
-                    <button
-                      type="button"
-                      onClick={handleCreateInvite}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2">
-                        <UserPlus className="h-3.5 w-3.5" strokeWidth={1.5} />
-                        <span>{t("inviteFriend")}</span>
-                      </span>
-                      {copied && <Check className="h-3.5 w-3.5 text-success" />}
-                    </button>
-
-                    {inviteUrl && (
-                      <div className="mx-1 rounded-lg border border-border bg-bg-subtle p-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <input
-                            readOnly
-                            value={inviteUrl}
-                            className="w-full bg-transparent font-mono text-[10px] text-fg-muted outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(inviteUrl);
-                              setCopied(true);
-                            }}
-                            className="text-fg-muted hover:text-fg cursor-pointer"
-                          >
-                            <Copy className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={handleSignOut}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-danger hover:bg-surface-hover cursor-pointer"
-                    >
-                      <LogOut className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      <span>{t("signOut")}</span>
-                    </button>
-                  </div>
-                </>
+            <Link
+              href="/settings"
+              title={lang === "ru" ? "Настройки" : "Settings"}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface-hover transition-colors"
+            >
+              {currentUser.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={currentUser.avatarUrl}
+                  alt={`@${currentUser.username}`}
+                  className="h-4 w-4 rounded-full object-cover"
+                />
+              ) : (
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: currentUser.avatarColor }}
+                />
               )}
-            </div>
+              <span className="max-w-[96px] truncate">@{currentUser.username}</span>
+              <Settings className="h-3.5 w-3.5 text-fg-subtle shrink-0" strokeWidth={1.5} />
+            </Link>
           ) : (
             <Link
               href="/login"

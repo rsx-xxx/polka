@@ -14,50 +14,60 @@ import {
   Calculator,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
-import type { PublicUser } from "@/lib/auth";
+import type { PublicUser, PublicEvent } from "@/lib/auth";
 import type { ShelfGameDTO } from "@/lib/queries";
-import type { GameNightEvent } from "@/db/schema";
 import { cn, formatPlayers, formatWeight } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
+import { triggerTelegramHaptic } from "./telegram-webapp-bridge";
 
 interface VoteRow {
   id: number;
   gameId: number;
   guestName: string;
-  guestToken: string;
+  isMine: boolean;
 }
 
 interface RsvpRow {
   id: number;
   guestName: string;
-  guestToken: string;
   status: "going" | "maybe";
+  isMine: boolean;
 }
+
+type PooledGameDTO = ShelfGameDTO & { shelfOwnerUsername?: string };
 
 export function GameNightPoll({
   event,
   owner,
+  currentUser = null,
+  pooledOwners = [],
   isOwner = false,
   games,
   initialRsvps,
   initialVotes,
 }: {
-  event: GameNightEvent;
+  event: PublicEvent;
   owner: PublicUser;
+  currentUser?: PublicUser | null;
+  pooledOwners?: string[];
   isOwner?: boolean;
-  games: ShelfGameDTO[];
+  games: PooledGameDTO[];
   initialRsvps: RsvpRow[];
   initialVotes: VoteRow[];
 }) {
   const { lang, t, pick } = useUI();
-  const [guestName, setGuestName] = useState("");
+  const [guestName, setGuestName] = useState(currentUser ? `@${currentUser.username}` : "");
   const [guestToken, setGuestToken] = useState("");
   const [rsvps, setRsvps] = useState<RsvpRow[]>(initialRsvps);
   const [votes, setVotes] = useState<VoteRow[]>(initialVotes);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [drawerGame, setDrawerGame] = useState<ShelfGameDTO | null>(null);
+  const [drawerGame, setDrawerGame] = useState<PooledGameDTO | null>(null);
 
   useEffect(() => {
+    if (currentUser) {
+      setGuestName(`@${currentUser.username}`);
+      return;
+    }
     let tok = window.localStorage.getItem("polka_guest_token");
     if (!tok) {
       tok = `guest-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
@@ -67,7 +77,7 @@ export function GameNightPoll({
 
     const savedName = window.localStorage.getItem("polka_guest_name");
     if (savedName) setGuestName(savedName);
-  }, []);
+  }, [currentUser]);
 
   const featuredGame = useMemo(
     () => (event.gameId ? games.find((g) => g.id === event.gameId) || null : null),
@@ -93,9 +103,7 @@ export function GameNightPoll({
           game: g,
           voteCount: gameVotes.length,
           voters: gameVotes.map((v) => v.guestName),
-          hasVoted: Boolean(
-            guestToken && gameVotes.some((v) => v.guestToken === guestToken)
-          ),
+          hasVoted: gameVotes.some((v) => v.isMine),
           isFeatured: Boolean(event.gameId && g.id === event.gameId),
         };
       })
@@ -103,23 +111,26 @@ export function GameNightPoll({
         if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
         return b.voteCount - a.voteCount;
       });
-  }, [games, event, votes, guestToken]);
+  }, [games, event, votes]);
 
   const handleVote = async (gameId: number) => {
-    const cleanName = guestName.trim();
+    const cleanName = currentUser ? `@${currentUser.username}` : guestName.trim();
     if (!cleanName) {
       const el = document.getElementById("guest-name-input");
       el?.focus();
       return;
     }
-    window.localStorage.setItem("polka_guest_name", cleanName);
+    if (!currentUser) {
+      window.localStorage.setItem("polka_guest_name", cleanName);
+    }
+    triggerTelegramHaptic("light");
 
     const res = await fetch(`/api/events/${event.slug}/vote`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         guestName: cleanName,
-        guestToken,
+        ...(currentUser ? {} : { guestToken }),
         gameId,
       }),
     });
@@ -219,19 +230,30 @@ export function GameNightPoll({
           </p>
         )}
 
-        {/* Zero-login Guest Name Bar + RSVP Roster */}
+        {/* Guest Name Bar (hidden when already signed in via Polka / Telegram Mini App) + RSVP Roster */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-border pt-3">
           <div className="flex items-center gap-2">
-            <input
-              id="guest-name-input"
-              value={guestName}
-              onChange={(e) => {
-                setGuestName(e.target.value);
-                window.localStorage.setItem("polka_guest_name", e.target.value);
-              }}
-              placeholder={t("yourName")}
-              className="w-56 rounded-lg border border-border-strong bg-bg px-3 py-1.5 text-xs text-fg placeholder:text-fg-subtle outline-none focus:border-accent"
-            />
+            {currentUser ? (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent-muted px-2.5 py-1 text-xs font-medium text-accent">
+                @{currentUser.username}
+              </span>
+            ) : (
+              <input
+                id="guest-name-input"
+                value={guestName}
+                onChange={(e) => {
+                  setGuestName(e.target.value);
+                  window.localStorage.setItem("polka_guest_name", e.target.value);
+                }}
+                placeholder={t("yourName")}
+                className="w-56 rounded-lg border border-border-strong bg-bg px-3 py-1.5 text-xs text-fg placeholder:text-fg-subtle outline-none focus:border-accent"
+              />
+            )}
+            {pooledOwners.length > 1 && (
+              <span className="text-[11px] font-mono text-fg-subtle">
+                {lang === "ru" ? "Полки:" : "Shelves:"} {pooledOwners.map((u) => `@${u}`).join(" + ")}
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">

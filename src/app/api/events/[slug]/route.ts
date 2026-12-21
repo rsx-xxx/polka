@@ -4,7 +4,7 @@ import { z } from "zod";
 import { and, eq, like } from "drizzle-orm";
 import { db } from "@/db";
 import { events, eventRsvps, eventVotes, games } from "@/db/schema";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, toPublicEvent } from "@/lib/auth";
 
 const updateEventSchema = z.object({
   title: z.string().trim().min(2).max(90).optional(),
@@ -149,7 +149,7 @@ export async function PATCH(
     }
   }
 
-  return NextResponse.json({ event: updated });
+  return NextResponse.json({ event: toPublicEvent(updated) });
 }
 
 export async function DELETE(

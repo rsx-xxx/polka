@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { UIPreferencesProvider, type Lang, type ThemeMode } from "@/lib/i18n";
+import { TelegramWebAppBridge } from "@/components/telegram-webapp-bridge";
 
 export function Providers({
   initialLang,
@@ -28,6 +29,7 @@ export function Providers({
   return (
     <QueryClientProvider client={queryClient}>
       <UIPreferencesProvider initialLang={initialLang} initialTheme={initialTheme}>
+        <TelegramWebAppBridge />
         {children}
       </UIPreferencesProvider>
     </QueryClientProvider>

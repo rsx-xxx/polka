@@ -105,7 +105,10 @@ export async function PATCH(req: Request) {
     if (body.bioRu !== undefined) updates.bioRu = body.bioRu;
 
     if (body.newPassword) {
-      if (body.currentPassword && fullUser.passwordHash) {
+      if (fullUser.passwordHash) {
+        if (!body.currentPassword) {
+          return NextResponse.json({ error: "Current password is required" }, { status: 400 });
+        }
         const ok = await verifyPassword(body.currentPassword, fullUser.passwordHash);
         if (!ok) {
           return NextResponse.json({ error: "Current password is incorrect" }, { status: 400 });

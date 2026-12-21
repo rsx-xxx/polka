@@ -53,6 +53,26 @@ export async function POST(req: Request) {
   }
 
   const bytes = Buffer.from(await file.arrayBuffer());
+  const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const isPng =
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47;
+  const isGif =
+    bytes.length >= 6 &&
+    (bytes.subarray(0, 6).toString("ascii") === "GIF87a" ||
+      bytes.subarray(0, 6).toString("ascii") === "GIF89a");
+  const isWebp =
+    bytes.length >= 12 &&
+    bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+    bytes.subarray(8, 12).toString("ascii") === "WEBP";
+  const isFtyp = bytes.length >= 12 && bytes.subarray(4, 8).toString("ascii") === "ftyp";
+  if (!isJpeg && !isPng && !isGif && !isWebp && !isFtyp) {
+    return NextResponse.json({ error: "Invalid image file content" }, { status: 400 });
+  }
+
   const filename = `u-${user.id}-${Date.now()}.${ext}`;
   const fullPath = path.join(avatarsDir(), filename);
   fs.writeFileSync(/*turbopackIgnore: true*/ fullPath, bytes);

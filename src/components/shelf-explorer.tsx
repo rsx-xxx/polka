@@ -41,7 +41,8 @@ import { BggLogo } from "./brand-icons";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
 import type { ShelfGameDTO, WishlistRecommendationDTO } from "@/lib/queries";
-import type { GameNightEvent, PlayResult } from "@/db/schema";
+import type { PlayResult } from "@/db/schema";
+import type { PublicEvent } from "@/lib/auth";
 import { cn, computeEffectivePlayers, formatPlayers, formatWeight } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
 import { CmdImportModal, type CandidateWithStatus } from "./cmd-import-modal";
@@ -119,7 +120,7 @@ export function ShelfExplorer({
   wishlist?: ShelfGameDTO[];
   recommendations?: WishlistRecommendationDTO[];
   plays: PlayHistoryItem[];
-  events: GameNightEvent[];
+  events: PublicEvent[];
   existingUsers?: PublicUser[];
   initialGameSlug?: string | null;
 }) {
@@ -374,7 +375,7 @@ export function ShelfExplorer({
     setCreatingNight(true);
   };
 
-  const openEditNightForm = (ev: GameNightEvent) => {
+  const openEditNightForm = (ev: PublicEvent) => {
     const start = new Date(ev.scheduledAt);
     setEditingNightSlug(ev.slug);
     setNightTitle(ev.title);
@@ -2754,7 +2755,7 @@ export function ShelfExplorer({
 
           {(() => {
             const nowMs = Date.now();
-            const isPastEvent = (ev: GameNightEvent) => {
+            const isPastEvent = (ev: PublicEvent) => {
               const endMs = ev.endsAt
                 ? new Date(ev.endsAt).getTime()
                 : new Date(ev.scheduledAt).getTime() + (ev.maxDurationMin || 180) * 60 * 1000;
@@ -2767,7 +2768,7 @@ export function ShelfExplorer({
               .filter((ev) => isPastEvent(ev))
               .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
 
-            const handleAddEventToCalendar = (ev: GameNightEvent, gameTitle?: string) => {
+            const handleAddEventToCalendar = (ev: PublicEvent, gameTitle?: string) => {
               const startMs = new Date(ev.scheduledAt).getTime();
               const endMs = ev.endsAt
                 ? new Date(ev.endsAt).getTime()
@@ -2819,7 +2820,7 @@ export function ShelfExplorer({
               window.location.href = `/api/events/calendar.ics?slug=${encodeURIComponent(ev.slug)}`;
             };
 
-            const renderEventCard = (ev: GameNightEvent, passed: boolean) => {
+            const renderEventCard = (ev: PublicEvent, passed: boolean) => {
               const linkedGame = ev.gameId ? games.find((g) => g.id === ev.gameId) : null;
               return (
                 <div

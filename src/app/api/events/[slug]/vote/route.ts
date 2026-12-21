@@ -3,10 +3,12 @@ import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { events, eventRsvps, eventVotes } from "@/db/schema";
+import { getCurrentUser } from "@/lib/auth";
+import { syncTelegramCardMessage } from "@/lib/telegram";
 
 const voteSchema = z.object({
-  guestName: z.string().trim().min(1).max(32),
-  guestToken: z.string().trim().min(6).max(64),
+  guestName: z.string().trim().min(1).max(32).optional(),
+  guestToken: z.string().trim().min(6).max(64).optional(),
   gameId: z.number().int().positive().optional(),
   rsvpStatus: z.enum(["going", "maybe"]).optional(),
 });
@@ -20,18 +22,35 @@ export async function POST(
   if (!event) return NextResponse.json({ error: "Event not found" }, { status: 404 });
 
   const body = voteSchema.parse(await req.json());
+  const currentUser = await getCurrentUser();
 
-  // Upsert RSVP automatically when voting or updating status
+  // Signed-in users get a server-derived token (cannot be forged or spoofed by guests)
+  const effectiveToken = currentUser ? `user-${currentUser.id}` : body.guestToken;
+  const effectiveName = currentUser ? `@${currentUser.username}` : body.guestName;
+
+  if (!effectiveToken || !effectiveName) {
+    return NextResponse.json({ error: "Name and token are required" }, { status: 400 });
+  }
+  // Prevent anonymous guests from impersonating server-derived tokens
+  if (
+    !currentUser &&
+    (effectiveToken.startsWith("user-") ||
+      effectiveToken.startsWith("host-") ||
+      effectiveToken.startsWith("tg-"))
+  ) {
+    return NextResponse.json({ error: "Invalid guest token" }, { status: 403 });
+  }
+
   const existingRsvp = db
     .select()
     .from(eventRsvps)
-    .where(and(eq(eventRsvps.eventId, event.id), eq(eventRsvps.guestToken, body.guestToken)))
+    .where(and(eq(eventRsvps.eventId, event.id), eq(eventRsvps.guestToken, effectiveToken)))
     .get();
 
   if (existingRsvp) {
     db.update(eventRsvps)
       .set({
-        guestName: body.guestName,
+        guestName: effectiveName,
         status: body.rsvpStatus || existingRsvp.status,
       })
       .where(eq(eventRsvps.id, existingRsvp.id))
@@ -40,8 +59,8 @@ export async function POST(
     db.insert(eventRsvps)
       .values({
         eventId: event.id,
-        guestName: body.guestName,
-        guestToken: body.guestToken,
+        guestName: effectiveName,
+        guestToken: effectiveToken,
         status: body.rsvpStatus || "going",
       })
       .run();
@@ -56,7 +75,7 @@ export async function POST(
         and(
           eq(eventVotes.eventId, event.id),
           eq(eventVotes.gameId, body.gameId),
-          eq(eventVotes.guestToken, body.guestToken)
+          eq(eventVotes.guestToken, effectiveToken)
         )
       )
       .get();
@@ -69,16 +88,41 @@ export async function POST(
         .values({
           eventId: event.id,
           gameId: body.gameId,
-          guestName: body.guestName,
-          guestToken: body.guestToken,
+          guestName: effectiveName,
+          guestToken: effectiveToken,
         })
         .run();
       voted = true;
     }
   }
 
-  const allRsvps = db.select().from(eventRsvps).where(eq(eventRsvps.eventId, event.id)).all();
-  const allVotes = db.select().from(eventVotes).where(eq(eventVotes.eventId, event.id)).all();
+  // Never expose raw guestTokens of other users!
+  const allRsvps = db
+    .select()
+    .from(eventRsvps)
+    .where(eq(eventRsvps.eventId, event.id))
+    .all()
+    .map((r) => ({
+      id: r.id,
+      guestName: r.guestName,
+      status: r.status,
+      isMine: r.guestToken === effectiveToken,
+    }));
+
+  const allVotes = db
+    .select()
+    .from(eventVotes)
+    .where(eq(eventVotes.eventId, event.id))
+    .all()
+    .map((v) => ({
+      id: v.id,
+      gameId: v.gameId,
+      guestName: v.guestName,
+      isMine: v.guestToken === effectiveToken,
+    }));
+
+  // Keep the live Telegram chat card in sync when someone votes from web/Mini App
+  syncTelegramCardMessage(event).catch(() => {});
 
   return NextResponse.json({ voted, rsvps: allRsvps, votes: allVotes });
 }

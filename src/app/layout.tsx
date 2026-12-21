@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { cookies } from "next/headers";
 import { Geist, Onest, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
@@ -54,6 +55,10 @@ export default async function RootLayout({
       className={`${geist.variable} ${onest.variable} ${jetbrainsMono.variable}`}
     >
       <body className="min-h-screen bg-bg text-fg antialiased selection:bg-accent selection:text-accent-fg">
+        <Script
+          src="https://telegram.org/js/telegram-web-app.js"
+          strategy="beforeInteractive"
+        />
         <Providers initialLang={initialLang} initialTheme={initialTheme}>{children}</Providers>
       </body>
     </html>

@@ -34,6 +34,7 @@ export async function GET(
     headers: {
       "Content-Type": MIME_BY_EXT[ext] || "application/octet-stream",
       "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

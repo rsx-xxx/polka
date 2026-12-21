@@ -4,7 +4,7 @@ import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { events, eventRsvps, eventVotes, games } from "@/db/schema";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, toPublicEvent } from "@/lib/auth";
 import { slugify } from "@/lib/utils";
 
 const createEventSchema = z.object({
@@ -103,5 +103,5 @@ export async function POST(req: Request) {
       .run();
   }
 
-  return NextResponse.json({ event: created }, { status: 201 });
+  return NextResponse.json({ event: toPublicEvent(created) }, { status: 201 });
 }

@@ -14,7 +14,7 @@ import {
   type Game,
   type Rulebook,
 } from "@/db/schema";
-import { toPublicUser } from "@/lib/auth";
+import { toPublicUser, toPublicEvent } from "@/lib/auth";
 import { seedDatabase } from "@/db/seed";
 import { BGG_RECOMMENDATION_CATALOG } from "@/lib/recommendations";
 
@@ -535,11 +535,11 @@ export async function getShelfDataByUsername(
     recommendations,
     players: ownerPlayers,
     plays: playHistory,
-    events: ownerEvents,
+    events: ownerEvents.map(toPublicEvent),
   };
 }
 
-export async function getGameNightBySlug(slug: string) {
+export async function getGameNightBySlug(slug: string, viewerUserId?: number | null) {
   await ensureInitialized();
   const event = db.select().from(events).where(eq(events.slug, slug)).get();
   if (!event) return null;
@@ -547,14 +547,74 @@ export async function getGameNightBySlug(slug: string) {
   const ownerRow = db.select().from(users).where(eq(users.id, event.ownerId)).get();
   if (!ownerRow) return null;
 
-  const shelf = await getShelfDataByUsername(ownerRow.username);
-  const rsvps = db.select().from(eventRsvps).where(eq(eventRsvps.eventId, event.id)).all();
-  const votes = db.select().from(eventVotes).where(eq(eventVotes.eventId, event.id)).all();
+  const shelf = await getShelfDataByUsername(ownerRow.username, viewerUserId);
+  const hostGames: Array<ShelfGameDTO & { shelfOwnerUsername?: string }> = (shelf?.games || []).map(
+    (g) => ({ ...g, shelfOwnerUsername: ownerRow.username })
+  );
+
+  // Pool games from confirmed Telegram attendees who also have a Polka account
+  const tgIds = Object.keys(event.telegramAnswers || {});
+  const pooledGames = [...hostGames];
+  const pooledOwners = [ownerRow.username];
+
+  if (tgIds.length > 0) {
+    const attendeeUsers = db
+      .select({ id: users.id, username: users.username })
+      .from(users)
+      .where(inArray(users.telegramId, tgIds))
+      .all()
+      .filter((u) => u.id !== ownerRow.id);
+
+    const seenKeys = new Set<string>(
+      hostGames.map((g) =>
+        g.bggId ? `bgg:${g.bggId}` : `t:${g.titleEn.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, " ").trim()}`
+      )
+    );
+
+    for (const attendee of attendeeUsers) {
+      pooledOwners.push(attendee.username);
+      const aShelf = await getShelfDataByUsername(attendee.username, viewerUserId);
+      for (const ag of aShelf?.games || []) {
+        const key = ag.bggId
+          ? `bgg:${ag.bggId}`
+          : `t:${ag.titleEn.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, " ").trim()}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        pooledGames.push({ ...ag, shelfOwnerUsername: attendee.username });
+      }
+    }
+  }
+
+  const viewerToken = viewerUserId ? `user-${viewerUserId}` : null;
+  const rsvps = db
+    .select()
+    .from(eventRsvps)
+    .where(eq(eventRsvps.eventId, event.id))
+    .all()
+    .map((r) => ({
+      id: r.id,
+      guestName: r.guestName,
+      status: r.status,
+      isMine: Boolean(viewerToken && r.guestToken === viewerToken),
+    }));
+
+  const votes = db
+    .select()
+    .from(eventVotes)
+    .where(eq(eventVotes.eventId, event.id))
+    .all()
+    .map((v) => ({
+      id: v.id,
+      gameId: v.gameId,
+      guestName: v.guestName,
+      isMine: Boolean(viewerToken && v.guestToken === viewerToken),
+    }));
 
   return {
-    event,
+    event: toPublicEvent(event),
     owner: toPublicUser(ownerRow),
-    games: shelf?.games || [],
+    pooledOwners,
+    games: pooledGames,
     rsvps,
     votes,
   };

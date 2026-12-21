@@ -93,10 +93,10 @@ export default async function GameNightPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const [currentUser, shelves, nightData] = await Promise.all([
-    getCurrentUser(),
+  const currentUser = await getCurrentUser();
+  const [shelves, nightData] = await Promise.all([
     getAllPublicShelves(),
-    getGameNightBySlug(slug),
+    getGameNightBySlug(slug, currentUser?.id ?? null),
   ]);
 
   if (!nightData) notFound();
@@ -111,6 +111,8 @@ export default async function GameNightPage({
       <GameNightPoll
         event={nightData.event}
         owner={nightData.owner}
+        currentUser={currentUser}
+        pooledOwners={nightData.pooledOwners}
         isOwner={currentUser?.id === nightData.owner.id}
         games={nightData.games}
         initialRsvps={nightData.rsvps}

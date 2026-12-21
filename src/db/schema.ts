@@ -228,6 +228,9 @@ export const events = sqliteTable("events", {
   googleEventId: text("google_event_id"),
   telegramPollUrl: text("telegram_poll_url"),
   telegramPollId: text("telegram_poll_id"),
+  telegramChatId: text("telegram_chat_id"),
+  telegramMessageId: integer("telegram_message_id"),
+  telegramGamePollId: text("telegram_game_poll_id"),
   telegramPollOptions: text("telegram_poll_options", { mode: "json" })
     .$type<string[]>()
     .notNull()

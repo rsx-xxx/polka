@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { eq, gt, and, lt } from "drizzle-orm";
 import { db } from "@/db";
-import { sessions, users, authChallenges, type User } from "@/db/schema";
+import { sessions, users, authChallenges, type User, type GameNightEvent } from "@/db/schema";
 
 export const SESSION_COOKIE = "polka_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -12,6 +12,40 @@ export type PublicUser = Pick<
   User,
   "id" | "username" | "displayName" | "bioEn" | "bioRu" | "avatarColor" | "avatarUrl" | "isAdmin"
 >;
+
+export type PublicEvent = Omit<
+  GameNightEvent,
+  | "telegramAnswers"
+  | "telegramPollId"
+  | "telegramChatId"
+  | "telegramMessageId"
+  | "telegramGamePollId"
+  | "googleEventId"
+> & {
+  hasTelegramPoll: boolean;
+};
+
+export function toPublicEvent(ev: GameNightEvent): PublicEvent {
+  return {
+    id: ev.id,
+    ownerId: ev.ownerId,
+    gameId: ev.gameId,
+    slug: ev.slug,
+    title: ev.title,
+    scheduledAt: ev.scheduledAt,
+    endsAt: ev.endsAt,
+    location: ev.location,
+    targetPlayers: ev.targetPlayers,
+    invitedPlayers: ev.invitedPlayers,
+    maxDurationMin: ev.maxDurationMin,
+    notes: ev.notes,
+    status: ev.status,
+    telegramPollUrl: ev.telegramPollUrl,
+    telegramPollOptions: ev.telegramPollOptions,
+    createdAt: ev.createdAt,
+    hasTelegramPoll: Boolean(ev.telegramPollId),
+  };
+}
 
 export function toPublicUser(u: User): PublicUser {
   return {
@@ -46,7 +80,11 @@ export function createSession(userId: number): { token: string; expiresAt: Date 
   return { token, expiresAt };
 }
 
-export async function setSessionCookie(token: string, expiresAt: Date) {
+export async function setSessionCookie(
+  token: string,
+  expiresAt: Date,
+  options?: { crossSite?: boolean }
+) {
   const jar = await cookies();
   const hdrs = await headers();
   const proto = hdrs.get("x-forwarded-proto") || "http";
@@ -54,7 +92,7 @@ export async function setSessionCookie(token: string, expiresAt: Date) {
 
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: options?.crossSite && isSecure ? "none" : "lax",
     secure: isSecure,
     path: "/",
     expires: expiresAt,

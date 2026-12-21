@@ -385,8 +385,9 @@ private fun NativePdfRulesReader(
         val cacheFile = File(File(context.cacheDir, "rulebooks"), "$hash.pdf")
 
         val validCache = cacheFile.exists() && cacheFile.length() > 100 && runCatching {
-            val h = ByteArray(4)
-            cacheFile.inputStream().use { it.read(h) == 4 && String(h) == "%PDF" }
+            val h = ByteArray(1024)
+            val n = cacheFile.inputStream().use { it.read(h) }
+            n >= 4 && String(h, 0, n, Charsets.ISO_8859_1).contains("%PDF-")
         }.getOrDefault(false)
 
         if (!validCache && cacheFile.exists()) cacheFile.delete()
@@ -394,7 +395,8 @@ private fun NativePdfRulesReader(
         val fileResult = if (validCache) {
             Result.success(cacheFile)
         } else {
-            api.downloadToFile(url, cacheFile)
+            val first = api.downloadToFile(url, cacheFile)
+            if (first.isSuccess) first else api.downloadToFile(url, cacheFile)
         }
 
         fileResult
@@ -513,14 +515,10 @@ private fun NativePdfRulesReader(
     }
 
     if (fallbackToWebViewer) {
-        val fullUrl = remember(url) {
-            val base = resolveRulebookFullUrl(url)
-            val encoded = java.net.URLEncoder.encode(base, "UTF-8")
-            "https://docs.google.com/gview?embedded=true&url=$encoded"
-        }
+        val directUrl = remember(url) { resolveRulebookFullUrl(url) }
         WebRulesReader(
             rulebook = rulebook,
-            url = fullUrl,
+            url = directUrl,
             onDismiss = onDismiss,
             onOpenExternal = { onOpenExternal(url) },
         )

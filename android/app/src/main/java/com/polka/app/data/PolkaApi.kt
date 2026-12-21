@@ -429,19 +429,37 @@ class PolkaApi(context: Context) {
         }
     }
 
+    private val downloadClient = client.newBuilder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    private fun normalizePdfDownloadUrl(rawUrl: String): String {
+        val resolved = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+            rawUrl
+        } else {
+            "$baseUrl/${rawUrl.trimStart('/')}"
+        }
+        val driveMatch = Regex("""drive\.google\.com/file/d/([^/?#]+)""").find(resolved)
+        if (driveMatch != null) {
+            val id = driveMatch.groupValues[1]
+            return "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t"
+        }
+        if (resolved.contains("dropbox.com/") && !resolved.contains("dl=1")) {
+            return if (resolved.contains("dl=0")) resolved.replace("dl=0", "dl=1")
+            else if (resolved.contains("?")) "$resolved&dl=1"
+            else "$resolved?dl=1"
+        }
+        // Avoid double-encoding already percent-encoded URLs (e.g. Cyrillic filenames)
+        return resolved.replace(" ", "%20")
+    }
+
     suspend fun downloadToFile(rawUrl: String, destFile: java.io.File): Result<java.io.File> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val resolved = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
-                    rawUrl
-                } else {
-                    "$baseUrl/${rawUrl.trimStart('/')}"
-                }
-                val encodedUrl = runCatching {
-                    val u = java.net.URL(resolved)
-                    java.net.URI(u.protocol, u.userInfo, u.host, u.port, u.path, u.query, u.ref).toASCIIString()
-                }.getOrDefault(resolved.replace(" ", "%20"))
-
+                val encodedUrl = normalizePdfDownloadUrl(rawUrl)
                 destFile.parentFile?.mkdirs()
                 val hostReferer = runCatching {
                     val u = java.net.URL(encodedUrl)
@@ -457,25 +475,22 @@ class PolkaApi(context: Context) {
                     .header("Accept", "application/pdf,application/octet-stream,*/*;q=0.8")
                     .header("Referer", hostReferer)
                     .build()
-                client.newCall(req).execute().use { res ->
+                downloadClient.newCall(req).execute().use { res ->
                     if (!res.isSuccessful) error("Download failed (HTTP ${res.code})")
                     val body = res.body ?: error("Empty response")
                     val tmp = java.io.File(destFile.parentFile, "${destFile.name}.tmp")
                     body.byteStream().use { input ->
                         tmp.outputStream().use { output -> input.copyTo(output) }
                     }
-                    // Verify actual PDF magic header (%PDF-) so HTML challenge pages fall back cleanly
-                    val header = ByteArray(5)
+                    // PDF spec allows %PDF- anywhere within the first 1024 bytes
+                    val header = ByteArray(1024)
                     val read = tmp.inputStream().use { it.read(header) }
-                    val isPdfMagic = read >= 4 &&
-                        header[0] == '%'.code.toByte() &&
-                        header[1] == 'P'.code.toByte() &&
-                        header[2] == 'D'.code.toByte() &&
-                        header[3] == 'F'.code.toByte()
+                    val isPdfMagic = read >= 4 && String(header, 0, read, Charsets.ISO_8859_1).contains("%PDF-")
                     if (!isPdfMagic) {
                         tmp.delete()
                         error("NON_PDF_RESPONSE")
                     }
+                    if (destFile.exists()) destFile.delete()
                     if (!tmp.renameTo(destFile)) {
                         tmp.copyTo(destFile, overwrite = true)
                         tmp.delete()

@@ -150,6 +150,7 @@ import com.polka.app.data.ReleaseInfo
 import com.polka.app.data.RulebookItem
 import com.polka.app.data.SearchCandidate
 import com.polka.app.data.ShelfPayload
+import com.polka.app.data.ShelfSummary
 import com.polka.app.data.SleeveSpec
 import com.polka.app.data.aggregateSleeves
 import com.polka.app.updater.AppUpdater

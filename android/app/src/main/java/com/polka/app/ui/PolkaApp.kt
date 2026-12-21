@@ -1,10 +1,15 @@
 package com.polka.app.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,6 +61,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -1474,7 +1480,102 @@ private fun GameDetailScreen(
                 }
             }
 
-            // Card Sleeves Section — STRICTLY Base Game + OWNED Expansions ONLY
+            // Rulebooks & YouTube Video Rules Section
+            val allRulebooks = game.rulebooks + ownedExpansions.flatMap { it.rulebooks }
+            val hasEnRules = allRulebooks.any { it.language.equals("en", ignoreCase = true) }
+            val hasRuRules = allRulebooks.any { it.language.equals("ru", ignoreCase = true) }
+            var selectedRuleLang by remember(game.id) {
+                mutableStateOf(if (hasRuRules) "ru" else "en")
+            }
+            val visibleRules = if (hasEnRules && hasRuRules) {
+                allRulebooks.filter { it.language.equals(selectedRuleLang, ignoreCase = true) }
+            } else {
+                allRulebooks
+            }
+            val ytRulebooks = visibleRules.mapNotNull { rb ->
+                extractYouTubeId(rb.urlOrPath)?.let { id -> rb to id }
+            }
+            val docRulebooks = visibleRules.filter { extractYouTubeId(it.urlOrPath) == null }
+
+            if (allRulebooks.isNotEmpty()) {
+                SectionCard(title = "Rules & Reference (${allRulebooks.size})", icon = Icons.AutoMirrored.Filled.MenuBook) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (hasEnRules && hasRuRules) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = selectedRuleLang == "ru",
+                                    onClick = { selectedRuleLang = "ru" },
+                                    label = { Text("RU") },
+                                )
+                                FilterChip(
+                                    selected = selectedRuleLang == "en",
+                                    onClick = { selectedRuleLang = "en" },
+                                    label = { Text("EN") },
+                                )
+                            }
+                        }
+
+                        // Inline YouTube Video Rules Snippets
+                        ytRulebooks.forEach { (rb, ytId) ->
+                            YouTubeSnippetCard(
+                                videoId = ytId,
+                                title = rb.title,
+                                onOpenExternal = { rb.urlOrPath?.let { openInCustomTab(context, it) } },
+                            )
+                        }
+
+                        // PDF & Markdown Rulebooks
+                        docRulebooks.forEach { rb ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (rb.type == "markdown" && !rb.content.isNullOrBlank()) {
+                                            openMarkdownRule = rb
+                                        } else if (!rb.urlOrPath.isNullOrBlank()) {
+                                            openInCustomTab(context, rb.urlOrPath)
+                                        }
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(rb.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            "${rb.language.uppercase()} · ${rb.category} · ${rb.type.uppercase()}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Host Notes
+            game.displayNotes()?.let { notes ->
+                SectionCard(title = "Host Notes", icon = Icons.Default.StickyNote2) {
+                    Text(notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            // Description
+            game.displayDesc()?.let { desc ->
+                SectionCard(title = "About", icon = Icons.Default.Casino) {
+                    Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            // Card Sleeves Section (lower part of card) — STRICTLY Base Game + OWNED Expansions ONLY
             val baseSleeves = sleevesById[game.id].orEmpty()
             val ownedExpSleeves = ownedExpansions.map { it to sleevesById[it.id].orEmpty() }.filter { it.second.isNotEmpty() }
             val activeExpSleeves = ownedExpSleeves.filter { it.first.id in activeExpIds }
@@ -1523,61 +1624,6 @@ private fun GameDetailScreen(
                             }
                         }
                     }
-                }
-            }
-
-            // Rulebooks Section
-            val allRulebooks = game.rulebooks + ownedExpansions.flatMap { it.rulebooks }
-            if (allRulebooks.isNotEmpty()) {
-                SectionCard(title = "Rules & Reference (${allRulebooks.size})", icon = Icons.AutoMirrored.Filled.MenuBook) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        allRulebooks.forEach { rb ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (rb.type == "markdown" && !rb.content.isNullOrBlank()) {
-                                            openMarkdownRule = rb
-                                        } else if (!rb.urlOrPath.isNullOrBlank()) {
-                                            openInCustomTab(context, rb.urlOrPath)
-                                        }
-                                    },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(rb.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text(
-                                            "${rb.language.uppercase()} · ${rb.category} · ${rb.type.uppercase()}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Host Notes
-            game.displayNotes()?.let { notes ->
-                SectionCard(title = "Host Notes", icon = Icons.Default.StickyNote2) {
-                    Text(notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            // Description
-            game.displayDesc()?.let { desc ->
-                SectionCard(title = "About", icon = Icons.Default.Casino) {
-                    Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -1701,16 +1747,152 @@ private fun GameDetailScreen(
     openMarkdownRule?.let { rb ->
         AlertDialog(
             onDismissRequest = { openMarkdownRule = null },
-            title = { Text(rb.title) },
+            title = { Text(rb.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
             text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(rb.content.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FormattedMarkdownText(rb.content.orEmpty())
                 }
             },
             confirmButton = {
                 TextButton(onClick = { openMarkdownRule = null }) { Text("Close") }
             },
         )
+    }
+}
+
+private fun extractYouTubeId(url: String?): String? {
+    if (url.isNullOrBlank()) return null
+    val regex = Regex("""(?:youtube\.com/(?:watch\?v=|embed/|shorts/)|youtu\.be/)([a-zA-Z0-9_-]{11})""")
+    return regex.find(url)?.groupValues?.getOrNull(1)
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun YouTubeSnippetCard(
+    videoId: String,
+    title: String,
+    onOpenExternal: () -> Unit,
+) {
+    var playingInline by remember(videoId) { mutableStateOf(false) }
+    val thumbUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
+                if (playingInline) {
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.mediaPlaybackRequiresUserGesture = false
+                                webChromeClient = WebChromeClient()
+                                webViewClient = WebViewClient()
+                                loadUrl("https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&rel=0")
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    AsyncImage(
+                        model = thumbUrl,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable { playingInline = true },
+                    )
+                    Surface(
+                        onClick = { playingInline = true },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .align(Alignment.Center),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.PlayArrow,
+                                contentDescription = "Play video",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onOpenExternal, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.OpenInNew, contentDescription = "Open in YouTube", modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormattedMarkdownText(markdown: String) {
+    val lines = remember(markdown) { markdown.lines() }
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        lines.forEach { raw ->
+            val line = raw.trim()
+            when {
+                line.isEmpty() -> Spacer(Modifier.height(2.dp))
+                line.startsWith("### ") -> Text(
+                    text = line.removePrefix("### ").replace("**", ""),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                line.startsWith("## ") -> Text(
+                    text = line.removePrefix("## ").replace("**", ""),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                line.startsWith("# ") -> Text(
+                    text = line.removePrefix("# ").replace("**", ""),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                line.startsWith("- ") || line.startsWith("* ") -> Text(
+                    text = "• " + line.drop(2).replace("**", ""),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                else -> Text(
+                    text = line.replace("**", ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

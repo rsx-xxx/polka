@@ -829,7 +829,11 @@ export async function POST(req: Request) {
           const name = c.game.titleRu || c.game.titleEn;
           const em = gamePollOptionEmoji(c);
           const tEm = timeEmojiFor(c.game.playTimeMin);
-          return `${em} ${name} (${tEm} ${c.game.playTimeMin}м)`.slice(0, 100);
+          const pRange =
+            c.game.minPlayers === c.game.maxPlayers
+              ? `${c.game.minPlayers}P`
+              : `${c.game.minPlayers}–${c.game.maxPlayers}P`;
+          return `${em} ${name} (${pRange} · ${tEm} ${c.game.playTimeMin}м)`.slice(0, 100);
         }),
         "🤷 Без разницы / N/A",
       ];
@@ -1181,7 +1185,11 @@ export async function POST(req: Request) {
           const name = m.game.titleRu || m.game.titleEn;
           const em = gamePollOptionEmoji(m);
           const tEm = timeEmojiFor(m.game.playTimeMin);
-          return `${em} ${name} (${tEm} ${m.game.playTimeMin}м)`.slice(0, 100);
+          const pRange =
+            m.minP === m.maxP
+              ? `${m.minP}P`
+              : `${m.minP}–${m.maxP}P`;
+          return `${em} ${name} (${pRange} · ${tEm} ${m.game.playTimeMin}м)`.slice(0, 100);
         }),
         "🤷 Без разницы / N/A",
       ];

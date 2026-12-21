@@ -959,7 +959,7 @@ export function ShelfExplorer({
                     className="polka-range absolute inset-0 w-full h-full m-0"
                   />
                 </div>
-                <span className="font-mono text-xs font-medium text-fg tabular-nums w-11 text-right shrink-0">
+                <span className="font-mono text-xs font-medium text-fg tabular-nums min-w-[3.25rem] text-right shrink-0">
                   {playersFrom === 2 && playersTo === 9
                     ? lang === "ru"
                       ? "Все"
@@ -971,8 +971,14 @@ export function ShelfExplorer({
                       : playersFrom === playersTo
                         ? playersFrom === 9
                           ? "9+"
-                          : `${playersFrom}P`
-                        : `${playersFrom}–${playersTo === 9 ? "9+" : playersTo}P`}
+                          : `${playersFrom}`
+                        : playersTo === 9
+                          ? `${playersFrom}+`
+                          : playersFrom === 2
+                            ? lang === "ru"
+                              ? `до ${playersTo}`
+                              : `up to ${playersTo}`
+                            : `${playersFrom}–${playersTo}`}
                 </span>
               </div>
             </div>
@@ -1593,11 +1599,6 @@ export function ShelfExplorer({
                                     />
                                   )}
                                   <span>{formatPlayers(minWithExps, maxWithExps, lang)}</span>
-                                  {maxWithExps > game.maxPlayers && (
-                                    <span className="rounded bg-accent-muted px-1 py-px text-[9px] font-mono text-accent">
-                                      +{maxWithExps - game.maxPlayers}
-                                    </span>
-                                  )}
                                 </span>
                                 <span
                                   className={cn("inline-flex items-center gap-1", timeColor)}

@@ -196,6 +196,20 @@ export async function PATCH(
       .returning()
       .all();
     updated = row;
+
+    // When owner edits minPlayers on a base game, propagate to child expansions that still
+    // had the old base minPlayers so computeEffectivePlayers doesn't clamp it back down.
+    if (finalPatch.minPlayers !== undefined && !existing.isExpansion) {
+      db.update(games)
+        .set({ minPlayers: finalPatch.minPlayers })
+        .where(
+          and(
+            eq(games.parentGameId, gameId),
+            eq(games.minPlayers, existing.minPlayers)
+          )
+        )
+        .run();
+    }
   } else {
     updated = db.select().from(games).where(eq(games.id, gameId)).get() || existing;
   }

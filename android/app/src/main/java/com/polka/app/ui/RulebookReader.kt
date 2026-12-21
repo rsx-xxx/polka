@@ -390,7 +390,8 @@ private fun NativePdfRulesReader(
                                 }
                             },
                     ) {
-                        val renderWidthPx = renderBucketWidth(with(density) { (maxWidth * zoom).roundToPx() })
+                        val viewportWidth = maxWidth
+                        val renderWidthPx = renderBucketWidth(with(density) { (viewportWidth * zoom).roundToPx() })
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()

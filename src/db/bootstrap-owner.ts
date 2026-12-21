@@ -12,6 +12,11 @@ async function main() {
   const credsFile = process.env.CREDENTIALS_OUT || "/srv/polka/state/credentials.txt";
 
   const db = createSqliteDb();
+  const anyUser = db.select({ id: users.id }).from(users).limit(1).get();
+  if (anyUser) {
+    console.log("Users already initialized; skipping bootstrap owner.");
+    return;
+  }
   const existing = db.select().from(users).where(eq(users.username, username)).get();
   if (existing) {
     console.log(`Owner @${username} already initialized.`);

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { comments } from "@/db/schema";
+import { comments, events, games } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 
 const patchCommentSchema = z.object({
@@ -60,7 +60,22 @@ export async function DELETE(
 
   const existing = db.select().from(comments).where(eq(comments.id, commentId)).get();
   if (!existing) return NextResponse.json({ error: "Comment not found" }, { status: 404 });
-  if (existing.authorId !== user.id && !user.isAdmin) {
+
+  let targetOwnerId: number | null = null;
+  if (existing.targetType === "game") {
+    targetOwnerId =
+      db.select({ ownerId: games.ownerId }).from(games).where(eq(games.id, existing.targetId)).get()
+        ?.ownerId ?? null;
+  } else if (existing.targetType === "event") {
+    targetOwnerId =
+      db
+        .select({ ownerId: events.ownerId })
+        .from(events)
+        .where(eq(events.id, existing.targetId))
+        .get()?.ownerId ?? null;
+  }
+
+  if (existing.authorId !== user.id && !user.isAdmin && targetOwnerId !== user.id) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

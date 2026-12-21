@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -22,8 +23,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
@@ -45,16 +50,24 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.polka.app.BuildConfig
 import com.polka.app.data.PolkaApi
 import com.polka.app.data.RulebookItem
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
 private const val PDF_MIN_ZOOM = 1f
@@ -156,6 +169,13 @@ private fun NativePdfRulesReader(
     var pageSizes by remember(url) { mutableStateOf<List<PdfPageSize>>(emptyList()) }
     var splitWidePages by remember(url) { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(PDF_MIN_ZOOM) }
+    var searchOpen by remember(url) { mutableStateOf(false) }
+    var searchQuery by remember(url) { mutableStateOf("") }
+    var pageTexts by remember(url) { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var indexingPages by remember(url) { mutableStateOf(false) }
+    var indexedCount by remember(url) { mutableIntStateOf(0) }
+    var ocrFallbackUsed by remember(url) { mutableStateOf(false) }
+    var activeMatchIdx by remember(url) { mutableIntStateOf(0) }
 
     val rendererMutex = remember(url) { Mutex() }
     var pfd by remember(url) { mutableStateOf<ParcelFileDescriptor?>(null) }
@@ -165,6 +185,85 @@ private fun NativePdfRulesReader(
     val density = LocalDensity.current
 
     val slots = remember(pageSizes, splitWidePages) { buildPdfSlots(pageSizes, splitWidePages) }
+
+    val matchingPages = remember(pageTexts, searchQuery, pageCount) {
+        val q = searchQuery.trim()
+        if (q.isEmpty() || pageCount == 0) emptyList()
+        else (0 until pageCount).filter { idx ->
+            pageTexts[idx]?.contains(q, ignoreCase = true) == true
+        }
+    }
+
+    LaunchedEffect(matchingPages) {
+        if (matchingPages.isEmpty()) {
+            activeMatchIdx = 0
+        } else {
+            activeMatchIdx = activeMatchIdx.coerceIn(0, matchingPages.lastIndex)
+            val targetPage = matchingPages[activeMatchIdx]
+            val slotIdx = slots.indexOfFirst { it.pageIndex == targetPage }
+            if (slotIdx >= 0) listState.scrollToItem(slotIdx)
+        }
+    }
+
+    // Lazily extract embedded PDF text via PDFBox, falling back to ML Kit OCR for scanned pages.
+    LaunchedEffect(searchOpen, pdfFile, renderer, pageCount) {
+        val file = pdfFile
+        val activeRenderer = renderer
+        if (!searchOpen || file == null || activeRenderer == null || pageCount == 0) return@LaunchedEffect
+        if (indexedCount >= pageCount) return@LaunchedEffect
+
+        indexingPages = true
+        val extracted = HashMap<Int, String>(pageTexts)
+        withContext(Dispatchers.IO) {
+            runCatching { PDFBoxResourceLoader.init(context.applicationContext) }
+            val pdfBoxTexts = runCatching {
+                PDDocument.load(file).use { doc ->
+                    val stripper = PDFTextStripper()
+                    (0 until doc.numberOfPages).associateWith { idx ->
+                        stripper.startPage = idx + 1
+                        stripper.endPage = idx + 1
+                        runCatching { stripper.getText(doc).orEmpty() }.getOrDefault("")
+                    }
+                }
+            }.getOrDefault(emptyMap())
+
+            var recognizer: com.google.mlkit.vision.text.TextRecognizer? = null
+            try {
+                for (i in 0 until pageCount) {
+                    val embedded = pdfBoxTexts[i].orEmpty()
+                    val text = if (embedded.isNotBlank()) {
+                        embedded
+                    } else {
+                        withContext(Dispatchers.Main) { ocrFallbackUsed = true }
+                        val rec = recognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).also {
+                            recognizer = it
+                        }
+                        val bmp = rendererMutex.withLock {
+                            runCatching { renderPdfSlice(activeRenderer, PdfSlot(i, -1), 1024) }.getOrNull()
+                        }
+                        if (bmp != null) {
+                            try {
+                                recognizeTextMlKit(rec, bmp)
+                            } finally {
+                                bmp.recycle()
+                            }
+                        } else {
+                            ""
+                        }
+                    }
+                    extracted[i] = text
+                    val snapshot = extracted.toMap()
+                    withContext(Dispatchers.Main) {
+                        pageTexts = snapshot
+                        indexedCount = i + 1
+                    }
+                }
+            } finally {
+                runCatching { recognizer?.close() }
+            }
+        }
+        indexingPages = false
+    }
 
     val currentPage by remember {
         derivedStateOf { (listState.firstVisibleItemIndex + 1).coerceAtLeast(1) }
@@ -255,50 +354,134 @@ private fun NativePdfRulesReader(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(rulebook.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            Column {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(rulebook.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                            if (pageCount > 0) {
+                                Text(
+                                    "Page $currentPage of ${slots.size} · ${(zoom * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close")
+                        }
+                    },
+                    actions = {
                         if (pageCount > 0) {
-                            Text(
-                                "Page $currentPage of ${slots.size} · ${(zoom * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            IconButton(onClick = { searchOpen = !searchOpen }) {
+                                Icon(
+                                    Icons.Default.Search,
+                                    contentDescription = if (searchOpen) "Close search" else "Search text",
+                                    tint = if (searchOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            IconButton(onClick = { splitWidePages = !splitWidePages }) {
+                                Icon(
+                                    Icons.Default.ViewColumn,
+                                    contentDescription = if (splitWidePages) "Show full pages" else "Split two-page spreads",
+                                    tint = if (splitWidePages) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            IconButton(onClick = {
+                                zoom = (zoom - 0.25f).coerceAtLeast(PDF_MIN_ZOOM)
+                            }) {
+                                Icon(Icons.Default.ZoomOut, contentDescription = "Zoom out")
+                            }
+                            IconButton(onClick = {
+                                zoom = (zoom + 0.25f).coerceAtMost(PDF_MAX_ZOOM)
+                            }) {
+                                Icon(Icons.Default.ZoomIn, contentDescription = "Zoom in")
+                            }
+                        }
+                        IconButton(onClick = { onOpenExternal(url) }) {
+                            Icon(Icons.Default.OpenInNew, contentDescription = "Open externally")
+                        }
+                    },
+                )
+                if (searchOpen && pageCount > 0) {
+                    Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = {
+                                    searchQuery = it
+                                    activeMatchIdx = 0
+                                },
+                                placeholder = {
+                                    Text(
+                                        if (indexingPages) {
+                                            if (ocrFallbackUsed) "OCR $indexedCount/$pageCount…" else "Indexing $indexedCount/$pageCount…"
+                                        } else {
+                                            "Search rulebook…"
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                trailingIcon = {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { searchQuery = "" }) {
+                                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                        }
+                                    }
+                                },
                             )
+                            val statusText = when {
+                                indexingPages && searchQuery.isBlank() -> "$indexedCount/$pageCount"
+                                searchQuery.isBlank() -> ""
+                                matchingPages.isEmpty() -> if (indexingPages) "…" else "0"
+                                else -> "${activeMatchIdx + 1}/${matchingPages.size}"
+                            }
+                            if (statusText.isNotEmpty()) {
+                                Text(
+                                    statusText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(
+                                enabled = matchingPages.isNotEmpty(),
+                                onClick = {
+                                    val next = (activeMatchIdx - 1 + matchingPages.size) % matchingPages.size
+                                    activeMatchIdx = next
+                                    val slotIdx = slots.indexOfFirst { it.pageIndex == matchingPages[next] }
+                                    if (slotIdx >= 0) scope.launch { listState.scrollToItem(slotIdx) }
+                                },
+                            ) {
+                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Previous match")
+                            }
+                            IconButton(
+                                enabled = matchingPages.isNotEmpty(),
+                                onClick = {
+                                    val next = (activeMatchIdx + 1) % matchingPages.size
+                                    activeMatchIdx = next
+                                    val slotIdx = slots.indexOfFirst { it.pageIndex == matchingPages[next] }
+                                    if (slotIdx >= 0) scope.launch { listState.scrollToItem(slotIdx) }
+                                },
+                            ) {
+                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next match")
+                            }
                         }
                     }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close")
-                    }
-                },
-                actions = {
-                    if (pageCount > 0) {
-                        IconButton(onClick = { splitWidePages = !splitWidePages }) {
-                            Icon(
-                                Icons.Default.ViewColumn,
-                                contentDescription = if (splitWidePages) "Show full pages" else "Split two-page spreads",
-                                tint = if (splitWidePages) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        IconButton(onClick = {
-                            zoom = (zoom - 0.25f).coerceAtLeast(PDF_MIN_ZOOM)
-                        }) {
-                            Icon(Icons.Default.ZoomOut, contentDescription = "Zoom out")
-                        }
-                        IconButton(onClick = {
-                            zoom = (zoom + 0.25f).coerceAtMost(PDF_MAX_ZOOM)
-                        }) {
-                            Icon(Icons.Default.ZoomIn, contentDescription = "Zoom in")
-                        }
-                    }
-                    IconButton(onClick = { onOpenExternal(url) }) {
-                        Icon(Icons.Default.OpenInNew, contentDescription = "Open externally")
-                    }
-                },
-            )
+                }
+            }
         },
         bottomBar = {
             if (slots.size > 1) {
@@ -410,12 +593,14 @@ private fun NativePdfRulesReader(
                                     key = { index -> "${slots[index].pageIndex}-${slots[index].half}" },
                                 ) { index ->
                                     val slot = slots[index]
+                                    val activeMatchPage = matchingPages.getOrNull(activeMatchIdx)
                                     PdfPageCard(
                                         renderer = activeRenderer,
                                         mutex = rendererMutex,
                                         slot = slot,
                                         pageSize = pageSizes[slot.pageIndex],
                                         renderWidthPx = renderWidthPx,
+                                        isActiveSearchMatch = searchOpen && activeMatchPage == slot.pageIndex,
                                     )
                                 }
                             }
@@ -434,6 +619,7 @@ private fun PdfPageCard(
     slot: PdfSlot,
     pageSize: PdfPageSize,
     renderWidthPx: Int,
+    isActiveSearchMatch: Boolean,
 ) {
     var bitmap by remember(slot.pageIndex, slot.half) { mutableStateOf<Bitmap?>(null) }
 
@@ -458,6 +644,7 @@ private fun PdfPageCard(
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = Color.White,
+        border = if (isActiveSearchMatch) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = Modifier.fillMaxWidth(),
     ) {
         val bmp = bitmap
@@ -514,6 +701,20 @@ private fun renderPdfSlice(renderer: PdfRenderer, slot: PdfSlot, targetWidthPx: 
         page.render(bmp, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
         bmp
     }
+
+private suspend fun recognizeTextMlKit(
+    recognizer: com.google.mlkit.vision.text.TextRecognizer,
+    bitmap: Bitmap,
+): String = suspendCancellableCoroutine { cont ->
+    val image = InputImage.fromBitmap(bitmap, 0)
+    recognizer.process(image)
+        .addOnSuccessListener { result ->
+            if (cont.isActive) cont.resume(result.text.orEmpty())
+        }
+        .addOnFailureListener {
+            if (cont.isActive) cont.resume("")
+        }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

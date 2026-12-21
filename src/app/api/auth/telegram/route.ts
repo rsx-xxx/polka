@@ -5,6 +5,7 @@ import { invites, users } from "@/db/schema";
 import { createSession, getCurrentUser, setSessionCookie, toPublicUser } from "@/lib/auth";
 import {
   getTelegramBotToken,
+  getTelegramBotUsername,
   isSafeTelegramPhotoUrl,
   sanitizeTelegramUsername,
   verifyTelegramLoginHash,
@@ -12,6 +13,13 @@ import {
 } from "@/lib/telegram";
 
 const AVATAR_COLORS = ["#E5A94C", "#60A5FA", "#4ADE80", "#F472B6", "#FB923C", "#A78BFA", "#2DD4BF"];
+
+export async function GET() {
+  return NextResponse.json(
+    { botUsername: getTelegramBotUsername() },
+    { headers: { "Cache-Control": "no-store" } }
+  );
+}
 
 export async function POST(req: Request) {
   const botToken = getTelegramBotToken();

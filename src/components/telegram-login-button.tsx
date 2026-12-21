@@ -21,7 +21,23 @@ export function TelegramLoginButton({
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
-  const botUsername = (process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || "").replace(/^@/, "");
+  const [botUsername, setBotUsername] = useState(
+    (process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || "").replace(/^@/, "")
+  );
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/telegram")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const name = (data?.botUsername || "").replace(/^@/, "").trim();
+        if (active && name) setBotUsername(name);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!botUsername || !containerRef.current) return;

@@ -1,12 +1,23 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
 import { getCurrentUser } from "@/lib/auth";
 import { getAllPublicShelves, getShelfDataByUsername } from "@/lib/queries";
-import { formatPlayers, formatWeight } from "@/lib/utils";
+import { formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
 import { TopBar } from "@/components/top-bar";
 import { ShelfExplorer } from "@/components/shelf-explorer";
 
 export const dynamic = "force-dynamic";
+
+async function resolveOrigin(): Promise<string> {
+  if (process.env.NEXT_PUBLIC_APP_URL) {
+    return process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  }
+  const h = await headers();
+  const proto = h.get("x-forwarded-proto") || "https";
+  const host = h.get("x-forwarded-host") || h.get("host") || "wiki.deltaclans.win";
+  return `${proto}://${host}`;
+}
 
 export async function generateMetadata({
   params,
@@ -17,7 +28,10 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { username } = await params;
   const { game: gameSlug } = await searchParams;
-  const shelfData = await getShelfDataByUsername(username);
+  const [origin, shelfData] = await Promise.all([
+    resolveOrigin(),
+    getShelfDataByUsername(username),
+  ]);
   if (!shelfData) return { title: "Polka" };
 
   if (gameSlug) {
@@ -25,28 +39,52 @@ export async function generateMetadata({
       shelfData.games.find((x) => x.slug === gameSlug) ||
       shelfData.wishlist.find((x) => x.slug === gameSlug);
     if (g) {
-      const title = g.titleRu && g.titleRu !== g.titleEn ? `${g.titleRu} (${g.titleEn})` : g.titleEn;
-      const desc = `${formatPlayers(g.minPlayers, g.maxPlayers)} · ${g.playTimeMin} min${
-        g.weight > 0 ? ` · Weight ${formatWeight(g.weight)}` : ""
-      } — @${shelfData.owner.username}'s shelf`;
+      const title =
+        g.titleRu && g.titleRu !== g.titleEn ? `${g.titleRu} (${g.titleEn})` : g.titleEn;
+      const parts = [
+        `👥 ${formatPlayers(g.minPlayers, g.maxPlayers)}`,
+        `⏱ ${g.playTimeMin} min`,
+        g.weight > 0 ? `⚖️ ${formatWeight(g.weight)} (${weightLabel(g.weight, "en")})` : null,
+        g.mechanics.length > 0 ? g.mechanics.slice(0, 3).join(", ") : null,
+      ].filter(Boolean);
+      const desc = `${parts.join(" · ")} — @${shelfData.owner.username}`;
+      const absCover = g.coverUrl
+        ? g.coverUrl.startsWith("http")
+          ? g.coverUrl
+          : `${origin}${g.coverUrl}`
+        : undefined;
       return {
+        metadataBase: new URL(origin),
         title: `${title} — @${shelfData.owner.username} · Polka`,
         description: desc,
         openGraph: {
+          type: "website",
+          siteName: "Polka",
           title: `🎲 ${title}`,
           description: desc,
-          images: g.coverUrl ? [{ url: g.coverUrl }] : undefined,
+          url: `${origin}/u/${shelfData.owner.username}?game=${encodeURIComponent(g.slug)}`,
+          images: absCover ? [{ url: absCover, alt: title }] : undefined,
+        },
+        twitter: {
+          card: "summary_large_image",
+          title: `🎲 ${title}`,
+          description: desc,
+          images: absCover ? [absCover] : undefined,
         },
       };
     }
   }
 
   return {
+    metadataBase: new URL(origin),
     title: `@${shelfData.owner.username} — Polka`,
     description: `${shelfData.games.length} board games on @${shelfData.owner.username}'s shelf`,
     openGraph: {
+      type: "website",
+      siteName: "Polka",
       title: `@${shelfData.owner.username} — Polka`,
       description: `${shelfData.games.length} board games on @${shelfData.owner.username}'s shelf`,
+      url: `${origin}/u/${shelfData.owner.username}`,
     },
   };
 }

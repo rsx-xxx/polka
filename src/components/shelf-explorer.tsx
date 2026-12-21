@@ -880,7 +880,6 @@ export function ShelfExplorer({
               [
                 { id: "shelf", label: t("shelf"), count: games.length },
                 { id: "wishlist", label: lang === "ru" ? "Вишлист" : "Wishlist", count: wishlist.length },
-                { id: "plays", label: t("plays"), count: plays.length },
                 { id: "nights", label: t("nights"), count: events.length },
               ] as const
             ).map((tab) => {
@@ -899,7 +898,6 @@ export function ShelfExplorer({
                 >
                   {tab.id === "shelf" && <Library className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />}
                   {tab.id === "wishlist" && <Bookmark className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />}
-                  {tab.id === "plays" && <Trophy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />}
                   {tab.id === "nights" && <CalendarDays className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />}
                   <span>{tab.label}</span>
                   <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
@@ -2316,7 +2314,7 @@ export function ShelfExplorer({
               )}
               <a
                 href={`/api/events/calendar.ics?u=${owner.username}`}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:text-fg hover:border-accent transition-colors"
+                className="sm:hidden inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:text-fg hover:border-accent transition-colors"
                 title={
                   lang === "ru"
                     ? "Подписаться на календарь (.ics)"
@@ -2883,17 +2881,12 @@ export function ShelfExplorer({
                     <button
                       type="button"
                       onClick={async () => {
-                        const snippet = formatGameNightSnippet(
-                          ev,
-                          linkedGame || null,
-                          window.location.origin,
-                          lang
-                        );
-                        await navigator.clipboard.writeText(snippet).catch(() => {});
+                        const url = `${window.location.origin}/night/${ev.slug}`;
+                        await navigator.clipboard.writeText(url).catch(() => {});
                         setCopiedNightId(ev.id);
                         setTimeout(() => setCopiedNightId(null), 1800);
                       }}
-                      title={lang === "ru" ? "Скопировать для Telegram" : "Copy Telegram snippet"}
+                      title={lang === "ru" ? "Скопировать ссылку" : "Copy link"}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg text-fg-muted hover:border-accent hover:text-accent transition-colors cursor-pointer"
                     >
                       {copiedNightId === ev.id ? (
@@ -3029,6 +3022,7 @@ export function ShelfExplorer({
       <GameDetailDrawer
         game={activeGame}
         allBaseGames={games}
+        gamePlays={activeGame ? plays.filter((p) => p.gameId === activeGame.id) : []}
         onSelectGame={(slug) => setSelectedGameSlug(slug)}
         ownerUsername={owner.username}
         isOwner={isOwner}

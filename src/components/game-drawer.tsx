@@ -32,13 +32,28 @@ import {
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
 import { cn, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
-import { formatGameSnippet } from "@/lib/telegram-share";
 import { MarkdownView } from "./markdown-view";
 import { BggLogo, PdfLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
+
+interface DrawerPlayItem {
+  id: number;
+  playedAt: Date | string;
+  durationMin: number | null;
+  notes: string | null;
+  results: Array<{
+    id: number;
+    playerName: string;
+    score: number;
+    isWinner: boolean;
+    avatarColor: string;
+    avatarUrl?: string | null;
+  }>;
+}
 
 export function GameDetailDrawer({
   game,
   allBaseGames = [],
+  gamePlays = [],
   onSelectGame,
   ownerUsername,
   isOwner,
@@ -46,6 +61,7 @@ export function GameDetailDrawer({
 }: {
   game: ShelfGameDTO | null;
   allBaseGames?: ShelfGameDTO[];
+  gamePlays?: DrawerPlayItem[];
   onSelectGame?: (slug: string) => void;
   ownerUsername: string;
   isOwner: boolean;
@@ -441,17 +457,12 @@ export function GameDetailDrawer({
                 <button
                   type="button"
                   onClick={async () => {
-                    const text = formatGameSnippet(
-                      game,
-                      ownerUsername,
-                      window.location.origin,
-                      lang
-                    );
-                    await navigator.clipboard.writeText(text).catch(() => {});
+                    const url = `${window.location.origin}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
+                    await navigator.clipboard.writeText(url).catch(() => {});
                     setCopiedShare(true);
                     setTimeout(() => setCopiedShare(false), 1800);
                   }}
-                  title={lang === "ru" ? "Скопировать для Telegram" : "Copy Telegram snippet"}
+                  title={lang === "ru" ? "Скопировать ссылку" : "Copy link"}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:border-accent hover:text-accent cursor-pointer transition-colors"
                 >
                   {copiedShare ? (
@@ -1666,6 +1677,77 @@ export function GameDetailDrawer({
                   )}
                 </div>
               </section>
+
+              {/* Play History for this Game */}
+              {gamePlays.length > 0 && (
+                <section className="space-y-2.5 pt-2 border-t border-border">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+                      {lang === "ru"
+                        ? `Партии (${gamePlays.length})`
+                        : `Play History (${gamePlays.length})`}
+                    </h3>
+                  </div>
+                  <div className="space-y-2">
+                    {gamePlays.map((pl) => (
+                      <div
+                        key={pl.id}
+                        className="rounded-xl border border-border bg-surface p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between text-[11px] font-mono text-fg-subtle">
+                          <span>
+                            {new Date(pl.playedAt).toLocaleDateString(
+                              lang === "ru" ? "ru-RU" : "en-US",
+                              { month: "short", day: "numeric", year: "numeric" }
+                            )}
+                            {pl.durationMin ? ` · ${pl.durationMin}m` : ""}
+                          </span>
+                          {isOwner && (
+                            <Link
+                              href={`/games/${game.slug}/score?u=${ownerUsername}&playId=${pl.id}`}
+                              className="text-fg-muted hover:text-accent"
+                            >
+                              {lang === "ru" ? "Изменить" : "Edit"}
+                            </Link>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {pl.results.map((r) => (
+                            <span
+                              key={r.id}
+                              className={cn(
+                                "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs",
+                                r.isWinner
+                                  ? "border-accent/60 bg-accent-muted text-accent font-medium"
+                                  : "border-border bg-bg text-fg-muted"
+                              )}
+                            >
+                              {r.avatarUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={r.avatarUrl}
+                                  alt={r.playerName}
+                                  className="h-4 w-4 rounded-full object-cover"
+                                />
+                              ) : (
+                                <span
+                                  className="h-2.5 w-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: r.avatarColor }}
+                                />
+                              )}
+                              <span>{r.playerName}</span>
+                              <span className="font-mono tabular-nums">{r.score}</span>
+                            </span>
+                          ))}
+                        </div>
+                        {pl.notes && (
+                          <p className="text-xs text-fg-muted">{pl.notes}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
           </motion.aside>
         </div>

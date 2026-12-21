@@ -193,13 +193,7 @@ export function GameNightPoll({
             <button
               type="button"
               onClick={() => {
-                const snippet = formatGameNightSnippet(
-                  event,
-                  featuredGame || null,
-                  window.location.origin,
-                  lang
-                );
-                navigator.clipboard.writeText(snippet);
+                navigator.clipboard.writeText(window.location.href);
                 setCopiedLink(true);
                 setTimeout(() => setCopiedLink(false), 2000);
               }}

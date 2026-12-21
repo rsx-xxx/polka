@@ -42,11 +42,6 @@ import type { PublicUser } from "@/lib/auth";
 import type { ShelfGameDTO, WishlistRecommendationDTO } from "@/lib/queries";
 import type { GameNightEvent, PlayResult } from "@/db/schema";
 import { cn, formatPlayers, formatWeight } from "@/lib/utils";
-import {
-  buildTelegramShareUrl,
-  formatGameNightSnippet,
-  formatScheduleSnippet,
-} from "@/lib/telegram-share";
 import { GameDetailDrawer } from "./game-drawer";
 import { CmdImportModal, type CandidateWithStatus } from "./cmd-import-modal";
 
@@ -134,9 +129,6 @@ export function ShelfExplorer({
   const [activeTab, setActiveTab] = useState<"shelf" | "wishlist" | "plays" | "nights">("shelf");
   const [selectedGameSlug, setSelectedGameSlug] = useState<string | null>(initialGameSlug);
   const [copiedNightId, setCopiedNightId] = useState<number | null>(null);
-  const [showScheduleShare, setShowScheduleShare] = useState(false);
-  const [selectedScheduleIds, setSelectedScheduleIds] = useState<number[]>([]);
-  const [copiedSchedule, setCopiedSchedule] = useState(false);
 
   // Instant Shelf Filter State
   const [search, setSearch] = useState("");
@@ -2280,38 +2272,6 @@ export function ShelfExplorer({
                 : "Share a zero-login Game Night link — guests enter their name and upvote games automatically filtered for the group size."}
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              {events.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!showScheduleShare) {
-                      const now = Date.now();
-                      const upcoming = events
-                        .filter((ev) => {
-                          const endMs = ev.endsAt
-                            ? new Date(ev.endsAt).getTime()
-                            : new Date(ev.scheduledAt).getTime() +
-                              (ev.maxDurationMin || 180) * 60_000;
-                          return endMs >= now;
-                        })
-                        .map((ev) => ev.id);
-                      setSelectedScheduleIds(
-                        upcoming.length > 0 ? upcoming : events.slice(0, 3).map((e) => e.id)
-                      );
-                    }
-                    setShowScheduleShare((v) => !v);
-                  }}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                    showScheduleShare
-                      ? "border-accent bg-accent-muted text-accent"
-                      : "border-border-strong bg-surface text-fg-muted hover:text-fg hover:border-accent"
-                  )}
-                >
-                  <Share2 className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
-                  <span>{lang === "ru" ? "Расписание для Telegram" : "Share Schedule"}</span>
-                </button>
-              )}
               <a
                 href={`/api/events/calendar.ics?u=${owner.username}`}
                 className="sm:hidden inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:text-fg hover:border-accent transition-colors"
@@ -2342,103 +2302,6 @@ export function ShelfExplorer({
             )}
             </div>
           </div>
-
-          {showScheduleShare && events.length > 0 && (() => {
-            const gamesMap = new Map(games.map((g) => [g.id, g]));
-            const chosen = events.filter((ev) => selectedScheduleIds.includes(ev.id));
-            const origin = typeof window !== "undefined" ? window.location.origin : "";
-            const snippet =
-              chosen.length > 0
-                ? formatScheduleSnippet(chosen, gamesMap, owner.username, origin, lang)
-                : "";
-            return (
-              <div className="rounded-xl border border-accent/40 bg-surface p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-fg">
-                    {lang === "ru"
-                      ? "Выберите игротеки для расписания в Telegram"
-                      : "Select Game Nights for Telegram schedule"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowScheduleShare(false)}
-                    className="text-fg-subtle hover:text-fg cursor-pointer"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {events.map((ev) => {
-                    const active = selectedScheduleIds.includes(ev.id);
-                    return (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        onClick={() =>
-                          setSelectedScheduleIds((prev) =>
-                            prev.includes(ev.id)
-                              ? prev.filter((id) => id !== ev.id)
-                              : [...prev, ev.id]
-                          )
-                        }
-                        className={cn(
-                          "rounded-md border px-2.5 py-1 text-xs transition-colors cursor-pointer",
-                          active
-                            ? "border-accent bg-accent-muted text-accent font-medium"
-                            : "border-border bg-bg text-fg-muted hover:text-fg"
-                        )}
-                      >
-                        {ev.title}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {snippet && (
-                  <>
-                    <pre className="whitespace-pre-wrap rounded-lg border border-border bg-bg p-3 font-mono text-[11px] leading-relaxed text-fg-muted overflow-x-auto">
-                      {snippet}
-                    </pre>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await navigator.clipboard.writeText(snippet).catch(() => {});
-                          setCopiedSchedule(true);
-                          setTimeout(() => setCopiedSchedule(false), 1800);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer"
-                      >
-                        {copiedSchedule ? (
-                          <Check className="h-3.5 w-3.5" />
-                        ) : (
-                          <Share2 className="h-3.5 w-3.5" />
-                        )}
-                        <span>
-                          {copiedSchedule
-                            ? lang === "ru"
-                              ? "Скопировано!"
-                              : "Copied!"
-                            : lang === "ru"
-                              ? "Скопировать для Telegram"
-                              : "Copy for Telegram"}
-                        </span>
-                      </button>
-                      <a
-                        href={buildTelegramShareUrl(snippet)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-3 py-1.5 text-xs font-medium text-fg hover:border-accent hover:text-accent transition-colors"
-                      >
-                        <span>{lang === "ru" ? "Открыть в Telegram" : "Open in Telegram"}</span>
-                      </a>
-                    </div>
-                  </>
-                )}
-              </div>
-            );
-          })()}
 
           {creatingNight && isOwner && (
             <form

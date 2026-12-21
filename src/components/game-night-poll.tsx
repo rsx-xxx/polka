@@ -18,7 +18,6 @@ import type { PublicUser } from "@/lib/auth";
 import type { ShelfGameDTO } from "@/lib/queries";
 import type { GameNightEvent } from "@/db/schema";
 import { cn, formatPlayers, formatWeight } from "@/lib/utils";
-import { buildTelegramShareUrl, formatGameNightSnippet } from "@/lib/telegram-share";
 import { GameDetailDrawer } from "./game-drawer";
 
 interface VoteRow {

@@ -129,6 +129,7 @@ export async function getShelfDataByUsername(
 
   const rulebooksByGame = new Map<number, Rulebook[]>();
   for (const rb of allRulebooks) {
+    if (rb.urlOrPath && /google\.com\/search/i.test(rb.urlOrPath)) continue;
     const arr = rulebooksByGame.get(rb.gameId) || [];
     arr.push(rb);
     rulebooksByGame.set(rb.gameId, arr);

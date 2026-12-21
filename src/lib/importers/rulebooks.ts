@@ -478,25 +478,6 @@ async function probeOfficialRulebookSearch(
     });
   }
 
-  const ruName = (titleRu || titleEn).trim();
-  if (ruName) {
-    out.push({
-      language: "ru",
-      category: isExpansion ? "expansion" : "base",
-      title: `${ruName} — Поиск PDF правил (RU)`,
-      urlOrPath: `https://www.google.com/search?q=${encodeURIComponent(`"${ruName}" правила настольной игры filetype:pdf`)}`,
-      type: "pdf",
-    });
-  }
-
-  out.push({
-    language: "en",
-    category: isExpansion ? "expansion" : "base",
-    title: `${titleEn} — Official PDF Rules Search (EN)`,
-    urlOrPath: `https://www.google.com/search?q=${encodeURIComponent(`"${titleEn}" board game rulebook filetype:pdf`)}`,
-    type: "pdf",
-  });
-
   return out;
 }
 

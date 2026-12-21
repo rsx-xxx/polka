@@ -9,6 +9,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -158,6 +159,7 @@ import com.polka.app.data.RulebookItem
 import com.polka.app.data.SearchCandidate
 import com.polka.app.data.ShelfPayload
 import com.polka.app.data.ShelfSummary
+import com.polka.app.data.computeEffectivePlayers
 import com.polka.app.data.SleeveSpec
 import com.polka.app.data.aggregateSleeves
 import com.polka.app.updater.AppUpdater
@@ -322,6 +324,7 @@ fun PolkaApp(
 
     val openGame = selectedGame
     if (openGame != null) {
+        BackHandler { selectedGame = null }
         CompositionLocalProvider(LocalAppLang provides appLang) {
             GameDetailScreen(
                 game = openGame,
@@ -347,6 +350,7 @@ fun PolkaApp(
 
     val openEvent = selectedEvent
     if (openEvent != null) {
+        BackHandler { selectedEvent = null }
         CompositionLocalProvider(LocalAppLang provides appLang) {
             EventDetailScreen(
                 event = openEvent,
@@ -358,6 +362,10 @@ fun PolkaApp(
             )
         }
         return
+    }
+
+    BackHandler(enabled = activeTab != BottomTab.Shelf) {
+        activeTab = BottomTab.Shelf
     }
 
     CompositionLocalProvider(LocalAppLang provides appLang) {
@@ -671,6 +679,7 @@ fun PolkaApp(
                     )
                     BottomTab.Nights -> NightsTab(
                         events = payload!!.events,
+                        games = payload!!.games + payload!!.wishlist,
                         onOpenEvent = { selectedEvent = it },
                     )
                     BottomTab.Account -> AccountTab(
@@ -1014,12 +1023,26 @@ private fun EventDetailScreen(
                                 Row(
                                     modifier = Modifier.padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    AsyncImage(
+                                        model = g.coverUrl,
+                                        contentDescription = g.displayTitle(),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.surface),
+                                    )
                                     Column(modifier = Modifier.weight(1f)) {
+                                        val (eMin, eMax, _) = computeEffectivePlayers(
+                                            g.minPlayers,
+                                            g.maxPlayers,
+                                            g.expansions.filter { it.isOwned },
+                                        )
                                         Text(g.displayTitle(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                         Text(
-                                            "${g.minPlayers}–${g.maxPlayers}P · ${g.playTimeMin}m",
+                                            "${eMin}–${eMax}P · ${g.playTimeMin}m",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontFamily = FontFamily.Monospace,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1277,8 +1300,8 @@ private fun ShelfTab(
                 g.titleEn.lowercase().contains(q) ||
                 (g.titleRu?.lowercase()?.contains(q) == true) ||
                 g.mechanics.any { it.lowercase().contains(q) }
-            val effMax = max(g.maxPlayers, g.expansions.filter { it.isOwned }.maxOfOrNull { it.maxPlayers } ?: g.maxPlayers)
-            val matchesPlayers = playerFilter == null || (g.minPlayers <= playerFilter!! && effMax >= playerFilter!!)
+            val (effMin, effMax, _) = computeEffectivePlayers(g.minPlayers, g.maxPlayers, g.expansions.filter { it.isOwned })
+            val matchesPlayers = playerFilter == null || (effMin <= playerFilter!! && effMax >= playerFilter!!)
             val matchesTime = !quickOnly || g.playTimeMin <= 45
             matchesQuery && matchesPlayers && matchesTime
         }
@@ -1492,8 +1515,9 @@ private fun CompactFilterPill(
 
 @Composable
 private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
-    val ownedExpCount = game.expansions.count { it.isOwned }
-    val effMax = max(game.maxPlayers, game.expansions.filter { it.isOwned }.maxOfOrNull { it.maxPlayers } ?: game.maxPlayers)
+    val ownedExpansions = game.expansions.filter { it.isOwned }
+    val ownedExpCount = ownedExpansions.size
+    val (effMin, effMax, playersExpanded) = computeEffectivePlayers(game.minPlayers, game.maxPlayers, ownedExpansions)
     val tColor = playTimeColor(game.playTimeMin)
     val wColor = weightColor(game.weight)
 
@@ -1574,10 +1598,11 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (game.minPlayers == effMax) "${game.minPlayers}P" else "${game.minPlayers}–${effMax}P",
+                        text = if (effMin == effMax) "${effMin}P" else "${effMin}–${effMax}P",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (playersExpanded) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (playersExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Surface(
                         shape = RoundedCornerShape(6.dp),
@@ -1675,11 +1700,13 @@ private fun WishlistTab(
 @Composable
 private fun NightsTab(
     events: List<EventItem>,
+    games: List<GameItem>,
     onOpenEvent: (EventItem) -> Unit,
 ) {
+    val gamesById = remember(games) { games.associateBy { it.id } }
     if (events.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No upcoming game nights", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("No upcoming game nights", "Пока нет игротек"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
@@ -1688,6 +1715,12 @@ private fun NightsTab(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(events, key = { it.id }) { ev ->
+            val nightGames = remember(ev, gamesById) {
+                val ids = LinkedHashSet<Int>()
+                ids.addAll(ev.gameIds)
+                ev.votes.forEach { ids.add(it.gameId) }
+                ids.mapNotNull { gamesById[it] }
+            }
             Card(
                 onClick = { onOpenEvent(ev) },
                 shape = RoundedCornerShape(14.dp),
@@ -1695,7 +1728,7 @@ private fun NightsTab(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1715,11 +1748,45 @@ private fun NightsTab(
                         )
                     }
                     Text(
-                        text = "${ev.scheduledAt.take(16).replace("T", " ")} · ${ev.rsvpCount}/${ev.targetPlayers} players · ${ev.votes.size} votes",
+                        text = "${ev.scheduledAt.take(16).replace("T", " ")} · ${ev.rsvpCount}/${ev.targetPlayers} ${tr("players", "игроков")} · ${ev.votes.size} ${tr("votes", "голосов")}",
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    if (nightGames.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            nightGames.take(5).forEach { g ->
+                                AsyncImage(
+                                    model = g.coverUrl,
+                                    contentDescription = g.displayTitle(),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                )
+                            }
+                            if (nightGames.size > 5) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.size(46.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "+${nightGames.size - 5}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (!ev.notes.isNullOrBlank()) {
                         Text(
                             text = ev.notes,
@@ -2230,9 +2297,10 @@ private fun GameDetailScreen(
         api.fetchComments(game.id, targetType = "game").onSuccess { comments = it }
     }
 
-    val effMaxPlayers = max(
+    val (effMinPlayers, effMaxPlayers, playersExpanded) = computeEffectivePlayers(
+        game.minPlayers,
         game.maxPlayers,
-        ownedExpansions.filter { it.id in activeExpIds }.maxOfOrNull { it.maxPlayers } ?: game.maxPlayers
+        ownedExpansions.filter { it.id in activeExpIds },
     )
 
     Scaffold(
@@ -2301,7 +2369,11 @@ private fun GameDetailScreen(
                         )
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        StatBadge(icon = Icons.Default.Groups, text = "${game.minPlayers}–${effMaxPlayers}P")
+                        StatBadge(
+                            icon = Icons.Default.Groups,
+                            text = if (effMinPlayers == effMaxPlayers) "${effMinPlayers}P" else "${effMinPlayers}–${effMaxPlayers}P",
+                            accent = if (playersExpanded) MaterialTheme.colorScheme.primary else null,
+                        )
                         StatBadge(
                             icon = Icons.Default.Schedule,
                             text = "${game.playTimeMin}m",

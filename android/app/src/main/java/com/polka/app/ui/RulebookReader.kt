@@ -1,6 +1,8 @@
 package com.polka.app.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.Matrix
@@ -15,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,6 +49,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material.icons.filled.ZoomIn
@@ -56,11 +60,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -76,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
@@ -99,6 +108,8 @@ import java.io.File
 import java.security.MessageDigest
 import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val PDF_MIN_ZOOM = 1f
@@ -115,11 +126,35 @@ private val ReaderChromeBg = Color(0xEB18181D)
 private val ReaderChromeBorder = Color(0x26FFFFFF)
 private val ReaderChipBg = Color(0xFF26262E)
 private val ReaderMutedText = Color(0xFFA1A1AA)
+private val HighlightFill = Color(0x66FFEB3B)
+private val ActiveHighlightFill = Color(0x99FF9800)
+private val ActiveHighlightStroke = Color(0xFFFF6D00)
 
 private data class PdfPageSize(val width: Float, val height: Float)
 
 // One logical page in the viewer. half: -1 = full page, 0 = left half, 1 = right half.
 private data class PdfSlot(val pageIndex: Int, val half: Int)
+
+// Normalized [0f..1f] rectangle on a full PDF page (origin top-left).
+private data class PdfNormRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    val centerX: Float get() = (left + right) / 2f
+}
+
+private data class PdfPageTextIndex(
+    val text: String,
+    val charBoxes: List<PdfNormRect?>,
+)
+
+private data class PdfSearchMatch(
+    val pageIndex: Int,
+    val rects: List<PdfNormRect>,
+) {
+    val preferredHalf: Int
+        get() {
+            val first = rects.firstOrNull() ?: return -1
+            return if (first.centerX < 0.5f) 0 else 1
+        }
+}
 
 private enum class TopicSource(val badge: String) {
     OUTLINE("PDF Outline"),
@@ -129,6 +164,38 @@ private enum class TopicSource(val badge: String) {
 
 private data class PdfTopic(val title: String, val pageIndex: Int, val depth: Int)
 private data class PdfTopicsResult(val topics: List<PdfTopic>, val source: TopicSource)
+
+private fun resolveRulebookFullUrl(url: String): String =
+    if (url.startsWith("http://") || url.startsWith("https://")) url
+    else "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/${url.trimStart('/')}"
+
+private fun sharePdfRulebook(context: Context, title: String, pdfFile: File?, url: String) {
+    val fullUrl = resolveRulebookFullUrl(url)
+    if (pdfFile != null && pdfFile.exists()) {
+        val shared = runCatching {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${BuildConfig.APPLICATION_ID}.fileprovider",
+                pdfFile,
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, "$title — $fullUrl")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share rules"))
+        }.isSuccess
+        if (shared) return
+    }
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, title)
+        putExtra(Intent.EXTRA_TEXT, "$title — $fullUrl")
+    }
+    context.startActivity(Intent.createChooser(intent, "Share rules"))
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -221,15 +288,14 @@ private fun NativePdfRulesReader(
     var bookMode by remember(url) { mutableStateOf(true) }
     var chromeVisible by remember(url) { mutableStateOf(true) }
 
-    // Scroll-mode zoom state & Book-mode active page zoom readout
     var scrollZoom by remember(url) { mutableFloatStateOf(PDF_MIN_ZOOM) }
     var bookPageZoom by remember(url) { mutableFloatStateOf(PDF_MIN_ZOOM) }
     var resetZoomNonce by remember(url) { mutableIntStateOf(0) }
 
-    // Search state
+    // Coordinate-aware search state
     var searchOpen by remember(url) { mutableStateOf(false) }
     var searchQuery by remember(url) { mutableStateOf("") }
-    var pageTexts by remember(url) { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var pageIndexes by remember(url) { mutableStateOf<Map<Int, PdfPageTextIndex>>(emptyMap()) }
     var indexingPages by remember(url) { mutableStateOf(false) }
     var indexedCount by remember(url) { mutableIntStateOf(0) }
     var ocrFallbackUsed by remember(url) { mutableStateOf(false) }
@@ -279,25 +345,31 @@ private fun NativePdfRulesReader(
         }
     }
 
-    fun jumpToPdfPage(pageIndex: Int) {
-        val slotIdx = slots.indexOfFirst { it.pageIndex == pageIndex }
+    fun jumpToPdfPage(pageIndex: Int, preferredHalf: Int = -1) {
+        val exact = if (preferredHalf >= 0) {
+            slots.indexOfFirst { it.pageIndex == pageIndex && it.half == preferredHalf }
+        } else {
+            -1
+        }
+        val slotIdx = if (exact >= 0) exact else slots.indexOfFirst { it.pageIndex == pageIndex }
         if (slotIdx >= 0) jumpToSlot(slotIdx)
     }
 
-    val matchingPages = remember(pageTexts, searchQuery, pageCount) {
-        val q = searchQuery.trim()
-        if (q.isEmpty() || pageCount == 0) emptyList()
-        else (0 until pageCount).filter { idx ->
-            pageTexts[idx]?.contains(q, ignoreCase = true) == true
-        }
+    val searchMatches = remember(pageIndexes, searchQuery, pageCount) {
+        findPdfSearchMatches(pageIndexes, searchQuery, pageCount)
     }
 
-    LaunchedEffect(matchingPages) {
-        if (matchingPages.isEmpty()) {
+    val matchesByPage = remember(searchMatches) {
+        searchMatches.withIndex().groupBy({ it.value.pageIndex }, { it })
+    }
+
+    LaunchedEffect(searchMatches) {
+        if (searchMatches.isEmpty()) {
             activeMatchIdx = 0
         } else {
-            activeMatchIdx = activeMatchIdx.coerceIn(0, matchingPages.lastIndex)
-            jumpToPdfPage(matchingPages[activeMatchIdx])
+            activeMatchIdx = activeMatchIdx.coerceIn(0, searchMatches.lastIndex)
+            val hit = searchMatches[activeMatchIdx]
+            jumpToPdfPage(hit.pageIndex, hit.preferredHalf)
         }
     }
 
@@ -361,7 +433,7 @@ private fun NativePdfRulesReader(
         loading = false
     }
 
-    // Load topics: PDF outline first, then smart font-size/heading detection, then OCR headings fallback.
+    // Load topics: PDF outline first, then high-accuracy visual-line heading detection, then OCR headings.
     LaunchedEffect(topicsOpen, pdfFile, renderer, pageCount) {
         val file = pdfFile
         val activeRenderer = renderer
@@ -389,7 +461,7 @@ private fun NativePdfRulesReader(
         loadingTopics = false
     }
 
-    // Lazily extract embedded PDF text via PDFBox, falling back to ML Kit OCR for scanned pages.
+    // Coordinate-aware text indexing (PDFBox TextPosition boxes + ML Kit OCR bounding boxes fallback)
     LaunchedEffect(searchOpen, pdfFile, renderer, pageCount) {
         val file = pdfFile
         val activeRenderer = renderer
@@ -397,25 +469,16 @@ private fun NativePdfRulesReader(
         if (indexedCount >= pageCount) return@LaunchedEffect
 
         indexingPages = true
-        val extracted = HashMap<Int, String>(pageTexts)
+        val extracted = HashMap<Int, PdfPageTextIndex>(pageIndexes)
         withContext(Dispatchers.IO) {
             runCatching { PDFBoxResourceLoader.init(context.applicationContext) }
-            val pdfBoxTexts = runCatching {
-                PDDocument.load(file).use { doc ->
-                    val stripper = PDFTextStripper()
-                    (0 until doc.numberOfPages).associateWith { idx ->
-                        stripper.startPage = idx + 1
-                        stripper.endPage = idx + 1
-                        runCatching { stripper.getText(doc).orEmpty() }.getOrDefault("")
-                    }
-                }
-            }.getOrDefault(emptyMap())
+            val pdfBoxIndexes = runCatching { extractPdfTextWithBoxes(file) }.getOrDefault(emptyMap())
 
             var recognizer: TextRecognizer? = null
             try {
                 for (i in 0 until pageCount) {
-                    val embedded = pdfBoxTexts[i].orEmpty()
-                    val text = if (embedded.isNotBlank()) {
+                    val embedded = pdfBoxIndexes[i]
+                    val pageIdx = if (embedded != null && embedded.text.isNotBlank()) {
                         embedded
                     } else {
                         withContext(Dispatchers.Main) { ocrFallbackUsed = true }
@@ -427,18 +490,18 @@ private fun NativePdfRulesReader(
                         }
                         if (bmp != null) {
                             try {
-                                recognizeTextMlKit(rec, bmp)
+                                recognizeTextWithBoxesMlKit(rec, bmp)
                             } finally {
                                 bmp.recycle()
                             }
                         } else {
-                            ""
+                            PdfPageTextIndex("", emptyList())
                         }
                     }
-                    extracted[i] = text
+                    extracted[i] = pageIdx
                     val snapshot = extracted.toMap()
                     withContext(Dispatchers.Main) {
-                        pageTexts = snapshot
+                        pageIndexes = snapshot
                         indexedCount = i + 1
                     }
                 }
@@ -451,8 +514,7 @@ private fun NativePdfRulesReader(
 
     if (fallbackToWebViewer) {
         val fullUrl = remember(url) {
-            val base = if (url.startsWith("http://") || url.startsWith("https://")) url
-            else "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/${url.trimStart('/')}"
+            val base = resolveRulebookFullUrl(url)
             val encoded = java.net.URLEncoder.encode(base, "UTF-8")
             "https://docs.google.com/gview?embedded=true&url=$encoded"
         }
@@ -479,7 +541,6 @@ private fun NativePdfRulesReader(
             .fillMaxSize()
             .background(ReaderCanvasBg),
     ) {
-        // Main PDF content canvas (edge-to-edge)
         when {
             loading -> {
                 Column(
@@ -513,7 +574,6 @@ private fun NativePdfRulesReader(
             }
             renderer != null && pageCount > 0 && slots.isNotEmpty() -> {
                 val activeRenderer = renderer!!
-                val activeMatchPage = matchingPages.getOrNull(activeMatchIdx)
 
                 if (bookMode) {
                     HorizontalPager(
@@ -527,12 +587,14 @@ private fun NativePdfRulesReader(
                     ) { pageIdx ->
                         val slot = slots[pageIdx]
                         val isCurrent = pagerState.currentPage == pageIdx
+                        val pageHits = if (searchOpen) matchesByPage[slot.pageIndex].orEmpty() else emptyList()
                         ZoomablePdfPage(
                             renderer = activeRenderer,
                             mutex = rendererMutex,
                             slot = slot,
                             pageSize = pageSizes[slot.pageIndex],
-                            isActiveSearchMatch = searchOpen && activeMatchPage == slot.pageIndex,
+                            pageMatches = pageHits,
+                            activeMatchGlobalIdx = activeMatchIdx,
                             resetNonce = if (isCurrent) resetZoomNonce else 0,
                             onZoomChanged = { z ->
                                 if (isCurrent) bookPageZoom = z
@@ -541,7 +603,6 @@ private fun NativePdfRulesReader(
                         )
                     }
                 } else {
-                    // Continuous vertical scroll mode with conflict-free 2-finger pinch zoom
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
@@ -603,13 +664,15 @@ private fun NativePdfRulesReader(
                                     key = { index -> "${slots[index].pageIndex}-${slots[index].half}" },
                                 ) { index ->
                                     val slot = slots[index]
+                                    val pageHits = if (searchOpen) matchesByPage[slot.pageIndex].orEmpty() else emptyList()
                                     PdfScrollPageCard(
                                         renderer = activeRenderer,
                                         mutex = rendererMutex,
                                         slot = slot,
                                         pageSize = pageSizes[slot.pageIndex],
                                         renderWidthPx = renderWidthPx,
-                                        isActiveSearchMatch = searchOpen && activeMatchPage == slot.pageIndex,
+                                        pageMatches = pageHits,
+                                        activeMatchGlobalIdx = activeMatchIdx,
                                     )
                                 }
                             }
@@ -645,7 +708,7 @@ private fun NativePdfRulesReader(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(onClick = onDismiss) {
@@ -697,6 +760,13 @@ private fun NativePdfRulesReader(
                                     tint = if (searchOpen) MaterialTheme.colorScheme.primary else Color.White,
                                 )
                             }
+                        }
+                        IconButton(onClick = { sharePdfRulebook(context, rulebook.title, pdfFile, url) }) {
+                            Icon(
+                                Icons.Default.Share,
+                                contentDescription = "Share rules",
+                                tint = Color.White,
+                            )
                         }
                         IconButton(onClick = { onOpenExternal(url) }) {
                             Icon(
@@ -764,8 +834,8 @@ private fun NativePdfRulesReader(
                                 val statusText = when {
                                     indexingPages && searchQuery.isBlank() -> "$indexedCount/$pageCount"
                                     searchQuery.isBlank() -> ""
-                                    matchingPages.isEmpty() -> if (indexingPages) "…" else "0"
-                                    else -> "${activeMatchIdx + 1}/${matchingPages.size}"
+                                    searchMatches.isEmpty() -> if (indexingPages) "…" else "0"
+                                    else -> "${activeMatchIdx + 1}/${searchMatches.size}"
                                 }
                                 if (statusText.isNotEmpty()) {
                                     Surface(
@@ -782,33 +852,35 @@ private fun NativePdfRulesReader(
                                     }
                                 }
                                 IconButton(
-                                    enabled = matchingPages.isNotEmpty(),
+                                    enabled = searchMatches.isNotEmpty(),
                                     onClick = {
-                                        val next = (activeMatchIdx - 1 + matchingPages.size) % matchingPages.size
+                                        val next = (activeMatchIdx - 1 + searchMatches.size) % searchMatches.size
                                         activeMatchIdx = next
-                                        jumpToPdfPage(matchingPages[next])
+                                        val hit = searchMatches[next]
+                                        jumpToPdfPage(hit.pageIndex, hit.preferredHalf)
                                     },
                                     modifier = Modifier.size(32.dp),
                                 ) {
                                     Icon(
                                         Icons.Default.KeyboardArrowUp,
                                         contentDescription = "Previous match",
-                                        tint = if (matchingPages.isNotEmpty()) Color.White else ReaderMutedText.copy(alpha = 0.4f),
+                                        tint = if (searchMatches.isNotEmpty()) Color.White else ReaderMutedText.copy(alpha = 0.4f),
                                     )
                                 }
                                 IconButton(
-                                    enabled = matchingPages.isNotEmpty(),
+                                    enabled = searchMatches.isNotEmpty(),
                                     onClick = {
-                                        val next = (activeMatchIdx + 1) % matchingPages.size
+                                        val next = (activeMatchIdx + 1) % searchMatches.size
                                         activeMatchIdx = next
-                                        jumpToPdfPage(matchingPages[next])
+                                        val hit = searchMatches[next]
+                                        jumpToPdfPage(hit.pageIndex, hit.preferredHalf)
                                     },
                                     modifier = Modifier.size(32.dp),
                                 ) {
                                     Icon(
                                         Icons.Default.KeyboardArrowDown,
                                         contentDescription = "Next match",
-                                        tint = if (matchingPages.isNotEmpty()) Color.White else ReaderMutedText.copy(alpha = 0.4f),
+                                        tint = if (searchMatches.isNotEmpty()) Color.White else ReaderMutedText.copy(alpha = 0.4f),
                                     )
                                 }
                                 IconButton(
@@ -936,7 +1008,6 @@ private fun NativePdfRulesReader(
                             }
                         }
 
-                        // Zoom indicator / controls
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -1130,7 +1201,7 @@ private fun NativePdfRulesReader(
 @Composable
 private fun ReaderPillToggle(
     active: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit,
 ) {
@@ -1163,18 +1234,69 @@ private fun ReaderPillToggle(
     }
 }
 
-/**
- * Full-screen interactive book page with smooth 2-finger pinch zoom around the focal point,
- * double-tap zoom, clamped 1-finger pan when zoomed, and crisp high-res bitmap re-rendering.
- * Leaves 1-finger horizontal swipes unconsumed at 1x so HorizontalPager turns pages natively.
- */
+@Composable
+private fun PdfHighlightsOverlay(
+    slot: PdfSlot,
+    pageMatches: List<IndexedValue<PdfSearchMatch>>,
+    activeMatchGlobalIdx: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (pageMatches.isEmpty()) return
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+        val pad = 2.dp.toPx()
+        val corner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+
+        for ((globalIdx, match) in pageMatches) {
+            val isActive = globalIdx == activeMatchGlobalIdx
+            for (r in match.rects) {
+                val (normL, normR) = when (slot.half) {
+                    0 -> {
+                        if (r.left >= 0.5f) continue
+                        (r.left * 2f).coerceIn(0f, 1f) to (r.right * 2f).coerceIn(0f, 1f)
+                    }
+                    1 -> {
+                        if (r.right <= 0.5f) continue
+                        ((r.left - 0.5f) * 2f).coerceIn(0f, 1f) to ((r.right - 0.5f) * 2f).coerceIn(0f, 1f)
+                    }
+                    else -> r.left to r.right
+                }
+                if (normR <= normL) continue
+                val left = (normL * w - pad).coerceAtLeast(0f)
+                val top = (r.top * h - pad).coerceAtLeast(0f)
+                val right = (normR * w + pad).coerceAtMost(w)
+                val bottom = (r.bottom * h + pad).coerceAtMost(h)
+                val rectSize = Size((right - left).coerceAtLeast(2f), (bottom - top).coerceAtLeast(2f))
+                drawRoundRect(
+                    color = if (isActive) ActiveHighlightFill else HighlightFill,
+                    topLeft = Offset(left, top),
+                    size = rectSize,
+                    cornerRadius = corner,
+                )
+                if (isActive) {
+                    drawRoundRect(
+                        color = ActiveHighlightStroke,
+                        topLeft = Offset(left, top),
+                        size = rectSize,
+                        cornerRadius = corner,
+                        style = Stroke(width = 1.5.dp.toPx()),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ZoomablePdfPage(
     renderer: PdfRenderer,
     mutex: Mutex,
     slot: PdfSlot,
     pageSize: PdfPageSize,
-    isActiveSearchMatch: Boolean,
+    pageMatches: List<IndexedValue<PdfSearchMatch>>,
+    activeMatchGlobalIdx: Int,
     resetNonce: Int,
     onZoomChanged: (Float) -> Unit,
     onSingleTap: () -> Unit,
@@ -1288,7 +1410,6 @@ private fun ZoomablePdfPage(
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = Color.White,
-            border = if (isActiveSearchMatch) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else null,
             modifier = Modifier
                 .padding(horizontal = 8.dp, vertical = 12.dp)
                 .graphicsLayer {
@@ -1301,12 +1422,20 @@ private fun ZoomablePdfPage(
         ) {
             val bmp = bitmap
             if (bmp != null) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = description,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.aspectRatio(aspect),
-                )
+                Box(modifier = Modifier.aspectRatio(aspect)) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = description,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    PdfHighlightsOverlay(
+                        slot = slot,
+                        pageMatches = pageMatches,
+                        activeMatchGlobalIdx = activeMatchGlobalIdx,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
             } else {
                 Box(
                     modifier = Modifier
@@ -1328,7 +1457,8 @@ private fun PdfScrollPageCard(
     slot: PdfSlot,
     pageSize: PdfPageSize,
     renderWidthPx: Int,
-    isActiveSearchMatch: Boolean,
+    pageMatches: List<IndexedValue<PdfSearchMatch>>,
+    activeMatchGlobalIdx: Int,
 ) {
     var bitmap by remember(slot.pageIndex, slot.half) { mutableStateOf<Bitmap?>(null) }
 
@@ -1352,18 +1482,29 @@ private fun PdfScrollPageCard(
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = Color.White,
-        border = if (isActiveSearchMatch) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary) else null,
         shadowElevation = 6.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         val bmp = bitmap
         if (bmp != null) {
-            Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = description,
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(aspect),
+            ) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = description,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                PdfHighlightsOverlay(
+                    slot = slot,
+                    pageMatches = pageMatches,
+                    activeMatchGlobalIdx = activeMatchGlobalIdx,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
         } else {
             Box(
                 modifier = Modifier
@@ -1393,6 +1534,109 @@ private fun renderBucketWidth(requestedPx: Int): Int =
     ((requestedPx + PDF_RENDER_BUCKET_PX - 1) / PDF_RENDER_BUCKET_PX * PDF_RENDER_BUCKET_PX)
         .coerceIn(PDF_RENDER_BUCKET_PX, PDF_MAX_RENDER_WIDTH_PX)
 
+// Extract per-character normalized bounding boxes for accurate search highlighting.
+private fun extractPdfTextWithBoxes(file: File): Map<Int, PdfPageTextIndex> =
+    PDDocument.load(file).use { doc ->
+        val result = HashMap<Int, PdfPageTextIndex>(doc.numberOfPages)
+        for (i in 0 until doc.numberOfPages) {
+            val page = doc.getPage(i)
+            val box = page.cropBox ?: page.mediaBox
+            val pageW = box.width.coerceAtLeast(1f)
+            val pageH = box.height.coerceAtLeast(1f)
+            val sb = StringBuilder()
+            val boxes = ArrayList<PdfNormRect?>()
+
+            val stripper = object : PDFTextStripper() {
+                override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
+                    if (!textPositions.isNullOrEmpty()) {
+                        for (tp in textPositions) {
+                            val u = tp.unicode ?: continue
+                            val charH = max(tp.heightDir, tp.fontSizeInPt * 0.85f).coerceAtLeast(2f)
+                            val l = (tp.xDirAdj / pageW).coerceIn(0f, 1f)
+                            val r = ((tp.xDirAdj + tp.widthDirAdj) / pageW).coerceIn(l, 1f)
+                            val b = (tp.yDirAdj / pageH).coerceIn(0f, 1f)
+                            val t = ((tp.yDirAdj - charH) / pageH).coerceIn(0f, b)
+                            val rect = if (r > l && b > t) PdfNormRect(l, t, r, b) else null
+                            for (ch in u) {
+                                sb.append(if (ch.isWhitespace()) ' ' else ch)
+                                boxes.add(if (ch.isWhitespace()) null else rect)
+                            }
+                        }
+                        if (sb.isNotEmpty() && sb.last() != ' ') {
+                            sb.append(' ')
+                            boxes.add(null)
+                        }
+                    }
+                    super.writeString(text, textPositions)
+                }
+            }
+            stripper.startPage = i + 1
+            stripper.endPage = i + 1
+            runCatching { stripper.getText(doc) }
+            result[i] = PdfPageTextIndex(sb.toString(), boxes)
+        }
+        result
+    }
+
+private fun findPdfSearchMatches(
+    pageIndexes: Map<Int, PdfPageTextIndex>,
+    rawQuery: String,
+    pageCount: Int,
+): List<PdfSearchMatch> {
+    val q = rawQuery.trim().replace(Regex("\\s+"), " ")
+    if (q.isEmpty() || pageCount == 0) return emptyList()
+    val matches = mutableListOf<PdfSearchMatch>()
+
+    for (pageIdx in 0 until pageCount) {
+        val index = pageIndexes[pageIdx] ?: continue
+        val text = index.text
+        if (text.isEmpty()) continue
+        var start = 0
+        while (start < text.length) {
+            val found = text.indexOf(q, startIndex = start, ignoreCase = true)
+            if (found < 0) break
+            val end = (found + q.length).coerceAtMost(index.charBoxes.size)
+            val rects = mergeMatchBoxesByLine(index.charBoxes, found, end)
+            matches += PdfSearchMatch(pageIdx, rects)
+            start = found + max(1, q.length)
+            if (matches.size >= 300) return matches
+        }
+    }
+    return matches
+}
+
+private fun mergeMatchBoxesByLine(
+    charBoxes: List<PdfNormRect?>,
+    start: Int,
+    end: Int,
+): List<PdfNormRect> {
+    val raw = mutableListOf<PdfNormRect>()
+    for (idx in start until end) {
+        charBoxes.getOrNull(idx)?.let { raw += it }
+    }
+    if (raw.isEmpty()) return emptyList()
+
+    val merged = mutableListOf<PdfNormRect>()
+    var cur = raw.first()
+    for (i in 1 until raw.size) {
+        val next = raw[i]
+        val sameLine = abs(next.top - cur.top) < 0.025f && abs(next.bottom - cur.bottom) < 0.025f
+        if (sameLine) {
+            cur = PdfNormRect(
+                left = min(cur.left, next.left),
+                top = min(cur.top, next.top),
+                right = max(cur.right, next.right),
+                bottom = max(cur.bottom, next.bottom),
+            )
+        } else {
+            merged += cur
+            cur = next
+        }
+    }
+    merged += cur
+    return merged
+}
+
 // Tier 1: Embedded PDF outline / bookmarks
 private fun readPdfOutlineTopics(file: File): List<PdfTopic> =
     PDDocument.load(file).use { doc ->
@@ -1414,78 +1658,148 @@ private fun readPdfOutlineTopics(file: File): List<PdfTopic> =
         result
     }
 
-private data class MeasuredLine(val pageIndex: Int, val text: String, val fontSize: Float)
+private data class VisualPdfLine(
+    val pageIndex: Int,
+    val text: String,
+    val fontSize: Float,
+    val yNorm: Float,
+)
 
-// Tier 2: Auto-detect section headings by comparing line font sizes to body text
+// Tier 2: High-accuracy heading detector using visual line reconstruction + running-header removal
 private fun detectPdfHeadingTopics(file: File): List<PdfTopic> =
     PDDocument.load(file).use { doc ->
-        val lines = mutableListOf<MeasuredLine>()
-        val stripper = object : PDFTextStripper() {
-            var currentPageIdx = 0
-            override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
-                val cleaned = text?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
-                if (cleaned.isNotEmpty() && !textPositions.isNullOrEmpty()) {
-                    var maxPt = 0f
-                    for (tp in textPositions) {
-                        val pt = maxOf(tp.fontSizeInPt, abs(tp.yScale))
-                        if (pt > maxPt) maxPt = pt
-                    }
-                    if (maxPt > 0f) {
-                        lines += MeasuredLine(currentPageIdx, cleaned, maxPt)
-                    }
-                }
-                super.writeString(text, textPositions)
-            }
-        }
-
+        val allLines = mutableListOf<VisualPdfLine>()
         val maxPagesToScan = doc.numberOfPages.coerceAtMost(120)
+
         for (i in 0 until maxPagesToScan) {
-            stripper.currentPageIdx = i
+            val page = doc.getPage(i)
+            val box = page.cropBox ?: page.mediaBox
+            val pageH = box.height.coerceAtLeast(1f)
+            val glyphs = mutableListOf<TextPosition>()
+
+            val stripper = object : PDFTextStripper() {
+                override fun writeString(text: String?, textPositions: MutableList<TextPosition>?) {
+                    if (!textPositions.isNullOrEmpty()) glyphs.addAll(textPositions)
+                    super.writeString(text, textPositions)
+                }
+            }
             stripper.startPage = i + 1
             stripper.endPage = i + 1
             runCatching { stripper.getText(doc) }
-        }
-        if (lines.isEmpty()) return@use emptyList()
+            if (glyphs.isEmpty()) continue
 
-        // Estimate body font size using the median font size of normal-length lines
-        val bodyCandidates = lines.filter { it.text.length >= 16 }.map { it.fontSize }.sorted()
+            // Cluster glyphs into true visual lines by vertical coordinate (yDirAdj)
+            val sortedByY = glyphs.sortedBy { it.yDirAdj }
+            val lineClusters = mutableListOf<MutableList<TextPosition>>()
+            for (g in sortedByY) {
+                val pt = max(g.fontSizeInPt, abs(g.yScale))
+                val tolerance = max(3.5f, pt * 0.45f)
+                val lastCluster = lineClusters.lastOrNull()
+                if (lastCluster != null && abs(g.yDirAdj - lastCluster[0].yDirAdj) <= tolerance) {
+                    lastCluster.add(g)
+                } else {
+                    lineClusters.add(mutableListOf(g))
+                }
+            }
+
+            for (cluster in lineClusters) {
+                cluster.sortBy { it.xDirAdj }
+                val sb = StringBuilder()
+                var prevRight = Float.NaN
+                var weightedSizeSum = 0f
+                var letterCount = 0
+                for (g in cluster) {
+                    val u = g.unicode ?: continue
+                    if (!prevRight.isNaN()) {
+                        val gap = g.xDirAdj - prevRight
+                        val spaceThresh = max(2f, g.widthOfSpace * 0.45f)
+                        if (gap > spaceThresh && sb.isNotEmpty() && sb.last() != ' ') {
+                            sb.append(' ')
+                        }
+                    }
+                    sb.append(u)
+                    prevRight = g.xDirAdj + g.widthDirAdj
+                    if (u.any { it.isLetter() }) {
+                        weightedSizeSum += max(g.fontSizeInPt, abs(g.yScale))
+                        letterCount++
+                    }
+                }
+                val text = sb.toString().replace(Regex("\\s+"), " ").trim()
+                if (text.isEmpty() || letterCount == 0) continue
+                val avgFontSize = weightedSizeSum / letterCount
+                val yNorm = (cluster[0].yDirAdj / pageH).coerceIn(0f, 1f)
+                allLines += VisualPdfLine(i, text, avgFontSize, yNorm)
+            }
+        }
+        if (allLines.isEmpty()) return@use emptyList()
+
+        // Remove running headers/footers that repeat on 3+ distinct pages
+        val pagesPerLine = HashMap<String, MutableSet<Int>>()
+        for (l in allLines) {
+            val norm = l.text.lowercase()
+            pagesPerLine.getOrPut(norm) { HashSet() }.add(l.pageIndex)
+        }
+        val repeatedNoise = pagesPerLine.filterValues { it.size >= 3 }.keys
+
+        // Estimate body font size from normal paragraph lines (>= 28 chars)
+        val bodyCandidates = allLines
+            .filter { it.text.length >= 28 && it.text.lowercase() !in repeatedNoise }
+            .map { it.fontSize }
+            .sorted()
         val bodySize = if (bodyCandidates.isNotEmpty()) {
             bodyCandidates[bodyCandidates.size / 2]
         } else {
-            val allSorted = lines.map { it.fontSize }.sorted()
+            val allSorted = allLines.map { it.fontSize }.sorted()
             allSorted[allSorted.size / 2]
         }
 
-        val primaryThreshold = bodySize * 1.42f
-        val subThreshold = bodySize * 1.20f
-        val seen = HashSet<String>()
-        val topics = mutableListOf<PdfTopic>()
+        val primaryThreshold = bodySize * 1.50f
+        val subThreshold = bodySize * 1.30f
+        val numberedRegex = Regex("^(\\d{1,2}(\\.\\d{1,2})?|[IVX]{1,4})[.)]\\s+[A-Za-zА-Яа-яЁё].{2,44}$")
 
-        for (line in lines) {
+        val perPageCandidates = LinkedHashMap<Int, MutableList<VisualPdfLine>>()
+        for (line in allLines) {
             val t = line.text
-            if (t.length !in 3..68) continue
-            if (t.all { it.isDigit() || it in ".-/•·|:" }) continue
+            val norm = t.lowercase()
+            if (norm in repeatedNoise) continue
+            if (line.yNorm < 0.05f || line.yNorm > 0.94f) continue
+            if (t.length !in 3..58) continue
+            val words = t.split(' ')
+            if (words.size > 7) continue
+            if (t.endsWith('.') || t.endsWith(',') || t.endsWith(';')) continue
             if (t.startsWith("http", ignoreCase = true) || t.startsWith("www.", ignoreCase = true)) continue
-            val letterCount = t.count { it.isLetter() }
-            if (letterCount < 3) continue
+            val letters = t.count { it.isLetter() }
+            if (letters < 3 || letters.toFloat() / t.length < 0.55f) continue
 
-            val isLargerFont = line.fontSize >= subThreshold
-            val isNumberedHeading = Regex("^\\d+(\\.\\d+)?[.)]?\\s+[A-Za-zА-Яа-яЁё].{2,48}$").matches(t)
-            val isShortAllCaps = t.length in 4..40 && t.none { it.isLowerCase() } && t.count { it == ' ' } <= 6
+            val isLarge = line.fontSize >= subThreshold
+            val isNumbered = line.fontSize >= bodySize * 1.12f && numberedRegex.matches(t)
+            if (isLarge || isNumbered) {
+                perPageCandidates.getOrPut(line.pageIndex) { mutableListOf() }.add(line)
+            }
+        }
 
-            if (isLargerFont || (line.fontSize >= bodySize * 1.05f && (isNumberedHeading || isShortAllCaps))) {
-                val key = "${line.pageIndex}:${t.lowercase()}"
-                if (seen.add(key)) {
+        val seenGlobal = HashSet<String>()
+        val topics = mutableListOf<PdfTopic>()
+        for ((pageIdx, pageLines) in perPageCandidates) {
+            // Keep at most top 3 largest headings per page, ordered top-to-bottom
+            val bestForPage = pageLines
+                .sortedByDescending { it.fontSize }
+                .take(3)
+                .sortedBy { it.yNorm }
+
+            for (line in bestForPage) {
+                val key = line.text.lowercase()
+                if (seenGlobal.add(key)) {
                     val depth = if (line.fontSize >= primaryThreshold) 0 else 1
-                    topics += PdfTopic(t, line.pageIndex, depth)
+                    topics += PdfTopic(line.text, pageIdx, depth)
                 }
             }
-            if (topics.size >= 80) break
+            if (topics.size >= 60) break
         }
         topics
     }
 
-// Tier 3: OCR heading detection for scanned/image-only PDFs (top prominent text blocks per page)
+// Tier 3: OCR heading detection for scanned/image-only PDFs
 private suspend fun detectOcrHeadingTopics(
     renderer: PdfRenderer,
     mutex: Mutex,
@@ -1530,17 +1844,43 @@ private fun renderPdfSlice(renderer: PdfRenderer, slot: PdfSlot, targetWidthPx: 
         bmp
     }
 
-private suspend fun recognizeTextMlKit(
+private suspend fun recognizeTextWithBoxesMlKit(
     recognizer: TextRecognizer,
     bitmap: Bitmap,
-): String = suspendCancellableCoroutine { cont ->
+): PdfPageTextIndex = suspendCancellableCoroutine { cont ->
+    val w = bitmap.width.toFloat().coerceAtLeast(1f)
+    val h = bitmap.height.toFloat().coerceAtLeast(1f)
     val image = InputImage.fromBitmap(bitmap, 0)
     recognizer.process(image)
         .addOnSuccessListener { result ->
-            if (cont.isActive) cont.resume(result.text.orEmpty())
+            val sb = StringBuilder()
+            val boxes = ArrayList<PdfNormRect?>()
+            for (block in result.textBlocks) {
+                for (line in block.lines) {
+                    for (el in line.elements) {
+                        val txt = el.text
+                        val b = el.boundingBox
+                        val rect = b?.let {
+                            PdfNormRect(
+                                (it.left / w).coerceIn(0f, 1f),
+                                (it.top / h).coerceIn(0f, 1f),
+                                (it.right / w).coerceIn(0f, 1f),
+                                (it.bottom / h).coerceIn(0f, 1f),
+                            )
+                        }
+                        for (ch in txt) {
+                            sb.append(ch)
+                            boxes.add(rect)
+                        }
+                        sb.append(' ')
+                        boxes.add(null)
+                    }
+                }
+            }
+            if (cont.isActive) cont.resume(PdfPageTextIndex(sb.toString(), boxes))
         }
         .addOnFailureListener {
-            if (cont.isActive) cont.resume("")
+            if (cont.isActive) cont.resume(PdfPageTextIndex("", emptyList()))
         }
 }
 
@@ -1556,7 +1896,8 @@ private suspend fun recognizeTopHeadingMlKit(
                 .mapNotNull { line ->
                     val txt = line.text.replace(Regex("\\s+"), " ").trim()
                     val h = line.boundingBox?.height() ?: 0
-                    if (txt.length in 3..60 && txt.count { it.isLetter() } >= 3) txt to h else null
+                    val words = txt.split(' ').size
+                    if (txt.length in 3..52 && words <= 7 && txt.count { it.isLetter() } >= 3) txt to h else null
                 }
                 .maxByOrNull { it.second }
                 ?.first
@@ -1574,6 +1915,7 @@ private fun MarkdownRulesReader(
     rulebook: RulebookItem,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     var fontScale by remember { mutableFloatStateOf(1f) }
     val lines = remember(rulebook.content) { rulebook.content.orEmpty().lines() }
 
@@ -1592,6 +1934,16 @@ private fun MarkdownRulesReader(
                     }
                     IconButton(onClick = { fontScale = (fontScale + 0.1f).coerceAtMost(1.6f) }) {
                         Icon(Icons.Default.Add, contentDescription = "Larger text")
+                    }
+                    IconButton(onClick = {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, rulebook.title)
+                            putExtra(Intent.EXTRA_TEXT, "${rulebook.title}\n\n${rulebook.content.orEmpty()}")
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share rules"))
+                    }) {
+                        Icon(Icons.Default.Share, contentDescription = "Share rules")
                     }
                 },
             )
@@ -1660,10 +2012,8 @@ private fun WebRulesReader(
     onDismiss: () -> Unit,
     onOpenExternal: (String) -> Unit,
 ) {
-    val fullUrl = remember(url) {
-        if (url.startsWith("http://") || url.startsWith("https://")) url
-        else "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/${url.trimStart('/')}"
-    }
+    val context = LocalContext.current
+    val fullUrl = remember(url) { resolveRulebookFullUrl(url) }
     var progress by remember { mutableIntStateOf(0) }
 
     Scaffold(
@@ -1676,6 +2026,16 @@ private fun WebRulesReader(
                     }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, rulebook.title)
+                            putExtra(Intent.EXTRA_TEXT, "${rulebook.title} — $fullUrl")
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share rules"))
+                    }) {
+                        Icon(Icons.Default.Share, contentDescription = "Share rules")
+                    }
                     IconButton(onClick = { onOpenExternal(fullUrl) }) {
                         Icon(Icons.Default.OpenInNew, contentDescription = "Open externally")
                     }

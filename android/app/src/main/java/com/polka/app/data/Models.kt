@@ -256,6 +256,25 @@ fun resolvePolkaUrl(raw: String?): String? {
     return if (raw.startsWith("/")) "$base$raw" else "$base/$raw"
 }
 
+fun computeEffectivePlayers(
+    baseMin: Int,
+    baseMax: Int,
+    expansions: List<ExpansionItem>,
+): Triple<Int, Int, Boolean> {
+    var minP = baseMin
+    var extraMax = 0
+    for (e in expansions) {
+        if (e.minPlayers > 0 && e.minPlayers < minP) {
+            minP = e.minPlayers
+        }
+        if (e.maxPlayers > baseMax) {
+            extraMax += (e.maxPlayers - baseMax)
+        }
+    }
+    val maxP = baseMax + extraMax
+    return Triple(minP, maxP, maxP > baseMax || minP < baseMin)
+}
+
 fun aggregateSleeves(lists: List<List<SleeveSpec>>): List<SleeveSpec> {
     val map = LinkedHashMap<String, SleeveSpec>()
     for (list in lists) {

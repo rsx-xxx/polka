@@ -6,15 +6,66 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 /**
+ * Strips generic noise words like "Board Game", "Card Game", "Настольная игра", "Карточная игра"
+ * from game titles by default.
+ */
+export function cleanGameTitle(raw: string): string {
+  const original = raw.trim();
+  if (!original) return "";
+  let s = original
+    // Leading phrases (with optional colon/dash/quotes)
+    .replace(
+      /^(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|dice\s+game)\s*[:—–-]*\s*/i,
+      ""
+    )
+    // Trailing phrases (with optional colon/dash/parens)
+    .replace(
+      /\s*(?:[:—–-]\s*|\(\s*)?(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|dice\s+game)\s*\)?$/i,
+      ""
+    )
+    .trim();
+  // Unwrap outer matching quotes if stripping left «Title» or "Title"
+  if (
+    (s.startsWith("«") && s.endsWith("»")) ||
+    (s.startsWith('"') && s.endsWith('"')) ||
+    (s.startsWith("'") && s.endsWith("'"))
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  return s || original;
+}
+
+/**
  * Always prefers the English game title whenever present; falls back to Russian only for RU-only games.
  */
 export function displayGameTitle(
   titleEn?: string | null,
   titleRu?: string | null
 ): string {
-  const en = (titleEn || "").trim();
+  const en = cleanGameTitle(titleEn || "");
   if (en) return en;
-  return (titleRu || "").trim() || "Untitled";
+  return cleanGameTitle(titleRu || "") || "Untitled";
+}
+
+/**
+ * Ensures English rulebooks are never misclassified as Russian.
+ */
+export function effectiveRulebookLanguage(rb: {
+  language: "en" | "ru" | string;
+  title?: string | null;
+  urlOrPath?: string | null;
+  content?: string | null;
+}): "en" | "ru" {
+  const title = (rb.title || "").trim();
+  const content = (rb.content || "").trim();
+  const url = (rb.urlOrPath || "").trim();
+  const hasCyrillic = /[а-яё]/i.test(title) || /[а-яё]/i.test(content);
+  const explicitlyEnglish =
+    /\b(?:english|en\b|how to play|official rulebook|rulebook|rules of play|player aid|cheat sheet)\b/i.test(title) ||
+    /(?:[_-](?:en|eng)\b|\.en\.pdf)/i.test(url);
+  if (explicitlyEnglish && !/[а-яё]{3,}/i.test(title)) return "en";
+  if (!hasCyrillic && /[a-z]{3,}/i.test(title)) return "en";
+  return rb.language === "ru" ? "ru" : "en";
 }
 
 export function slugify(input: string): string {

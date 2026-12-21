@@ -34,7 +34,15 @@ import {
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
 import { aggregateSleeves, formatMm, labelSleeveSize, type SleeveSpec } from "@/lib/sleeves";
-import { displayGameTitle, cn, computeEffectivePlayers, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
+import {
+  displayGameTitle,
+  effectiveRulebookLanguage,
+  cn,
+  computeEffectivePlayers,
+  formatPlayers,
+  formatWeight,
+  weightLabel,
+} from "@/lib/utils";
 import { MarkdownView } from "./markdown-view";
 import { BggLogo, PdfLogo, SourceLogo, TelegramLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
 import { CommentsSection } from "./comments-section";
@@ -481,6 +489,20 @@ export function GameDetailDrawer({
     return [...baseRules, ...expRules];
   }, [game, ownedExpansions, pick]);
 
+  const hasEnRules = useMemo(
+    () => allRulebooks.some((r) => effectiveRulebookLanguage(r) === "en"),
+    [allRulebooks]
+  );
+  const hasRuRules = useMemo(
+    () => allRulebooks.some((r) => effectiveRulebookLanguage(r) === "ru"),
+    [allRulebooks]
+  );
+
+  // Never put English rules into the Russian section: if only one language exists, show that language;
+  // when both exist, strictly filter by the active language tab.
+  const effectiveRuleLang: "en" | "ru" =
+    hasEnRules && hasRuRules ? lang : hasRuRules ? "ru" : "en";
+
   const filteredRules = useMemo(() => {
     const rankVisualFirst = (list: typeof allRulebooks) =>
       [...list].sort((a, b) => {
@@ -495,20 +517,13 @@ export function GameDetailDrawer({
         return score(a) - score(b);
       });
 
-    const byLangAndTab = allRulebooks.filter(
-      (r) => r.language === lang && r.category === ruleTab
+    const byLang = allRulebooks.filter(
+      (r) => effectiveRulebookLanguage(r) === effectiveRuleLang
     );
-    if (byLangAndTab.length > 0) return rankVisualFirst(byLangAndTab);
-    const byLang = allRulebooks.filter((r) => r.language === lang);
-    if (byLang.length > 0) return rankVisualFirst(byLang);
-    // If this game only has materials in the other language, show them instead of an empty state
-    const byTabAnyLang = allRulebooks.filter((r) => r.category === ruleTab);
-    if (byTabAnyLang.length > 0) return rankVisualFirst(byTabAnyLang);
-    return rankVisualFirst(allRulebooks);
-  }, [allRulebooks, lang, ruleTab]);
-
-  const hasEnRules = useMemo(() => allRulebooks.some((r) => r.language === "en"), [allRulebooks]);
-  const hasRuRules = useMemo(() => allRulebooks.some((r) => r.language === "ru"), [allRulebooks]);
+    const byTab = byLang.filter((r) => r.category === ruleTab);
+    if (byTab.length > 0) return rankVisualFirst(byTab);
+    return rankVisualFirst(byLang);
+  }, [allRulebooks, effectiveRuleLang, ruleTab]);
 
   const currentRule =
     filteredRules.find((r) => r.id === selectedRuleId) || filteredRules[0] || null;

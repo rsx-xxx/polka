@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { isSafeTelegramPhotoUrl } from "@/lib/telegram";
 import { tryDownloadTelegramPostPdfViaMtproto } from "@/lib/telegram-mtproto";
-import { sanitizeEnRuText } from "@/lib/utils";
+import { cleanGameTitle, sanitizeEnRuText } from "@/lib/utils";
 
 function decodeEntities(raw: string): string {
   return raw
@@ -220,12 +220,14 @@ export async function POST(req: Request) {
   ];
   const uniqueVideos = Array.from(new Set(videoUrls));
 
-  // Clean Telegram's default "Telegram: Contact @..." prefix if present
-  const cleanTitle = sanitizeEnRuText(
-    ogTitle
-      .replace(/^Telegram:\s*(Contact|View)\s*@?/i, "")
-      .replace(/\s*[–—-]\s*Telegram$/i, "")
-      .trim()
+  // Clean Telegram's default "Telegram: Contact @..." prefix and generic "Board Game / Карточная игра" words
+  const cleanTitle = cleanGameTitle(
+    sanitizeEnRuText(
+      ogTitle
+        .replace(/^Telegram:\s*(Contact|View)\s*@?/i, "")
+        .replace(/\s*[–—-]\s*Telegram$/i, "")
+        .trim()
+    )
   );
 
   const isCyrillic = /[а-яё]/i.test(cleanTitle);

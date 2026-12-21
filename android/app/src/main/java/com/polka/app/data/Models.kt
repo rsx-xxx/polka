@@ -78,6 +78,28 @@ data class SleeveSpec(
     }
 }
 
+fun cleanGameTitle(raw: String?): String {
+    val original = raw?.trim().orEmpty()
+    if (original.isEmpty()) return ""
+    var s = original
+        .replace(
+            Regex("""^(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|dice\s+game)\s*[:—–-]*\s*""", RegexOption.IGNORE_CASE),
+            ""
+        )
+        .replace(
+            Regex("""\s*(?:[:—–-]\s*|\(\s*)?(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|dice\s+game)\s*\)?$""", RegexOption.IGNORE_CASE),
+            ""
+        )
+        .trim()
+    if ((s.startsWith("«") && s.endsWith("»")) ||
+        (s.startsWith("\"") && s.endsWith("\"")) ||
+        (s.startsWith("'") && s.endsWith("'"))
+    ) {
+        s = s.substring(1, s.length - 1).trim()
+    }
+    return s.ifEmpty { original }
+}
+
 data class RulebookItem(
     val id: Int,
     val language: String,
@@ -86,7 +108,17 @@ data class RulebookItem(
     val urlOrPath: String?,
     val type: String,
     val content: String?,
-)
+) {
+    fun effectiveLanguage(): String {
+        val hasCyrillic = Regex("[а-яёА-ЯЁ]").containsMatchIn(title) ||
+            (content != null && Regex("[а-яёА-ЯЁ]").containsMatchIn(content))
+        val explicitlyEn = Regex("""\b(?:english|en|how to play|official rulebook|rulebook|rules of play|player aid|cheat sheet)\b""", RegexOption.IGNORE_CASE).containsMatchIn(title) ||
+            (urlOrPath != null && Regex("""(?:[_-](?:en|eng)\b|\.en\.pdf)""", RegexOption.IGNORE_CASE).containsMatchIn(urlOrPath))
+        if (explicitlyEn && !Regex("[а-яёА-ЯЁ]{3,}").containsMatchIn(title)) return "en"
+        if (!hasCyrillic && Regex("[a-zA-Z]{3,}").containsMatchIn(title)) return "en"
+        return if (language.equals("ru", ignoreCase = true)) "ru" else "en"
+    }
+}
 
 data class ExpansionItem(
     val id: Int,
@@ -103,7 +135,10 @@ data class ExpansionItem(
     val sleeves: List<SleeveSpec>,
     val rulebooks: List<RulebookItem>,
 ) {
-    fun displayTitle(): String = titleEn.takeIf { it.isNotBlank() && it != "Untitled" } ?: titleRu ?: "Untitled"
+    fun displayTitle(): String =
+        cleanGameTitle(titleEn).takeIf { it.isNotBlank() && it != "Untitled" }
+            ?: cleanGameTitle(titleRu).takeIf { it.isNotBlank() }
+            ?: "Untitled"
 }
 
 data class GameItem(
@@ -140,7 +175,10 @@ data class GameItem(
     val expansions: List<ExpansionItem>,
     val rulebooks: List<RulebookItem>,
 ) {
-    fun displayTitle(): String = titleEn.takeIf { it.isNotBlank() && it != "Untitled" } ?: titleRu ?: "Untitled"
+    fun displayTitle(): String =
+        cleanGameTitle(titleEn).takeIf { it.isNotBlank() && it != "Untitled" }
+            ?: cleanGameTitle(titleRu).takeIf { it.isNotBlank() }
+            ?: "Untitled"
     fun displayTagline(): String? = taglineRu ?: taglineEn
     fun displayDesc(): String? = descRu ?: descEn
     fun displayNotes(): String? = hostNotesRu ?: hostNotesEn
@@ -176,7 +214,10 @@ data class SearchCandidate(
     val yearPublished: Int?,
     val coverUrl: String?,
 ) {
-    fun displayTitle(): String = titleEn.takeIf { it.isNotBlank() && it != "Untitled" } ?: titleRu ?: "Untitled"
+    fun displayTitle(): String =
+        cleanGameTitle(titleEn).takeIf { it.isNotBlank() && it != "Untitled" }
+            ?: cleanGameTitle(titleRu).takeIf { it.isNotBlank() }
+            ?: "Untitled"
 }
 
 data class ShelfPayload(

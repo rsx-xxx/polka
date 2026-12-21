@@ -18,7 +18,7 @@ export async function tryDownloadTelegramPostPdfViaMtproto(
   channel: string,
   postId: number
 ): Promise<{ localUrl: string; fileName: string } | null> {
-  const apiId = process.env.TELEGRAM_API_ID?.trim();
+  const apiId = (process.env.TELEGRAM_API_ID || process.env.TELEGRAM_APP_ID)?.trim();
   const apiHash = process.env.TELEGRAM_API_HASH?.trim();
   const sessionString = process.env.TELEGRAM_SESSION_STRING?.trim();
   if (!apiId || !apiHash || !sessionString) {

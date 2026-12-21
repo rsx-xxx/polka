@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { games, rulebooks } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
-import { slugify } from "@/lib/utils";
+import { cleanGameTitle, slugify } from "@/lib/utils";
 
 const ALLOWED_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -75,7 +75,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Game title is required" }, { status: 400 });
   }
 
-  const effectiveTitleEn = titleEn || titleRu!;
+  const effectiveTitleEn = cleanGameTitle(titleEn || titleRu!);
   const desc = String(form.get("description") || "").trim().slice(0, 1200) || null;
   const minPlayers = Math.max(1, Math.min(30, Number(form.get("minPlayers") || 2) || 2));
   const maxPlayers = Math.max(minPlayers, Math.min(30, Number(form.get("maxPlayers") || 4) || 4));

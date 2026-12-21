@@ -1482,13 +1482,13 @@ private fun GameDetailScreen(
 
             // Rulebooks & YouTube Video Rules Section
             val allRulebooks = game.rulebooks + ownedExpansions.flatMap { it.rulebooks }
-            val hasEnRules = allRulebooks.any { it.language.equals("en", ignoreCase = true) }
-            val hasRuRules = allRulebooks.any { it.language.equals("ru", ignoreCase = true) }
+            val hasEnRules = allRulebooks.any { it.effectiveLanguage() == "en" }
+            val hasRuRules = allRulebooks.any { it.effectiveLanguage() == "ru" }
             var selectedRuleLang by remember(game.id) {
                 mutableStateOf(if (hasRuRules) "ru" else "en")
             }
             val visibleRules = if (hasEnRules && hasRuRules) {
-                allRulebooks.filter { it.language.equals(selectedRuleLang, ignoreCase = true) }
+                allRulebooks.filter { it.effectiveLanguage() == selectedRuleLang }
             } else {
                 allRulebooks
             }

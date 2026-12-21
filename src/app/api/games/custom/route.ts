@@ -3,7 +3,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { games } from "@/db/schema";
+import { games, rulebooks } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { slugify } from "@/lib/utils";
 
@@ -84,8 +84,25 @@ export async function POST(req: Request) {
   const yearRaw = Number(form.get("yearPublished") || 0);
   const yearPublished = yearRaw >= 1900 && yearRaw <= 2100 ? yearRaw : null;
   const isWishlisted = String(form.get("wishlist") || "false") === "true";
+  const rawTgUrl = String(form.get("telegramUrl") || "").trim().slice(0, 300);
+  const telegramUrl = rawTgUrl
+    ? rawTgUrl.startsWith("@")
+      ? `https://t.me/${rawTgUrl.slice(1)}`
+      : /^https?:\/\/(t\.me|telegram\.me)\//i.test(rawTgUrl)
+        ? rawTgUrl
+        : null
+    : null;
+  const remoteCoverRaw = String(form.get("remoteCoverUrl") || "").trim();
 
   let coverUrl: string | null = null;
+  if (
+    remoteCoverRaw &&
+    /^https:\/\/([a-z0-9-]+\.)?(t\.me|telegram\.org|telesco\.pe|cdn-telegram\.org)\//i.test(
+      remoteCoverRaw
+    )
+  ) {
+    coverUrl = remoteCoverRaw;
+  }
   const coverFile = form.get("cover");
   if (coverFile instanceof File && coverFile.size > 0) {
     if (coverFile.size > MAX_BYTES) {
@@ -135,10 +152,26 @@ export async function POST(req: Request) {
       isExpansion: false,
       isOwned: !isWishlisted,
       isWishlisted,
+      telegramUrl,
       scoreTemplateKey: "generic",
     })
     .returning()
     .all();
+
+  // If the Telegram link points to a specific post (e.g. https://t.me/RussianPoliticum/107),
+  // also attach it as a direct readable rulebook entry.
+  if (telegramUrl && /^https?:\/\/(t\.me|telegram\.me)\/[a-z0-9_]+\/\d+/i.test(telegramUrl)) {
+    db.insert(rulebooks)
+      .values({
+        gameId: created.id,
+        language: titleRu ? "ru" : "en",
+        category: "base",
+        title: titleRu ? "Правила в Telegram" : "Rules on Telegram",
+        urlOrPath: telegramUrl,
+        type: "pdf",
+      })
+      .run();
+  }
 
   return NextResponse.json({ game: created }, { status: 201 });
 }

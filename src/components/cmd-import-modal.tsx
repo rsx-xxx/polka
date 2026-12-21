@@ -38,6 +38,9 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
   const [cWeight, setCWeight] = useState("2.0");
   const [cYear, setCYear] = useState("");
   const [cDesc, setCDesc] = useState("");
+  const [cTelegramUrl, setCTelegramUrl] = useState("");
+  const [cRemoteCover, setCRemoteCover] = useState<string | null>(null);
+  const [cFetchingTg, setCFetchingTg] = useState(false);
   const [cCover, setCCover] = useState<File | null>(null);
   const [cSaving, setCSaving] = useState(false);
   const [createdCustom, setCreatedCustom] = useState<{
@@ -171,6 +174,38 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
     }
   };
 
+  const handleFetchTelegramLink = async () => {
+    if (!cTelegramUrl.trim()) return;
+    setCFetchingTg(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/import/telegram-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input: cTelegramUrl.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback(data.error || "Could not fetch from Telegram");
+        return;
+      }
+      setCTelegramUrl(data.telegramUrl || cTelegramUrl);
+      if (data.titleEn && !cTitleEn) setCTitleEn(data.titleEn);
+      if (data.titleRu && !cTitleRu) setCTitleRu(data.titleRu);
+      if (data.description && !cDesc) setCDesc(data.description);
+      if (data.coverUrl) setCRemoteCover(data.coverUrl);
+      setFeedback(
+        lang === "ru"
+          ? `Подтянуто из Telegram (${data.isPost ? "пост с правилами" : "канал автора"})`
+          : `Fetched from Telegram (${data.isPost ? "rules post" : "author channel"})`
+      );
+    } catch {
+      setFeedback(lang === "ru" ? "Ошибка сети" : "Network error");
+    } finally {
+      setCFetchingTg(false);
+    }
+  };
+
   const handleCreateCustom = async (e: React.FormEvent, wishlist = false) => {
     e.preventDefault();
     if (!cTitleEn.trim() && !cTitleRu.trim()) return;
@@ -186,6 +221,8 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       fd.set("weight", cWeight);
       if (cYear.trim()) fd.set("yearPublished", cYear.trim());
       if (cDesc.trim()) fd.set("description", cDesc.trim());
+      if (cTelegramUrl.trim()) fd.set("telegramUrl", cTelegramUrl.trim());
+      if (cRemoteCover && !cCover) fd.set("remoteCoverUrl", cRemoteCover);
       fd.set("wishlist", String(wishlist));
       if (cCover) fd.set("cover", cCover);
 
@@ -204,6 +241,8 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       setCTitleEn("");
       setCTitleRu("");
       setCDesc("");
+      setCTelegramUrl("");
+      setCRemoteCover(null);
       setCCover(null);
       router.refresh();
     } finally {
@@ -333,6 +372,32 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
 
             {customMode && (
               <form onSubmit={(e) => handleCreateCustom(e, false)} className="p-4 sm:p-5 space-y-4">
+                {/* Auto-fetch from Telegram author channel or rules post */}
+                <div className="space-y-1">
+                  <label className="text-[11px] text-fg-muted">
+                    {lang === "ru"
+                      ? "Telegram-канал автора или пост с правилами (@SnailDashaT, https://t.me/...)"
+                      : "Author's Telegram channel or rules post (@SnailDashaT, https://t.me/...)"}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={cTelegramUrl}
+                      onChange={(e) => setCTelegramUrl(e.target.value)}
+                      placeholder="@SnailDashaT или https://t.me/RussianPoliticum/107"
+                      className="flex-1 rounded-md border border-border bg-surface px-3 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+                    />
+                    <button
+                      type="button"
+                      disabled={cFetchingTg || !cTelegramUrl.trim()}
+                      onClick={handleFetchTelegramLink}
+                      className="inline-flex items-center gap-1.5 shrink-0 rounded-md border border-accent/50 bg-accent-muted px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent hover:text-accent-fg transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {cFetchingTg && <Loader2 className="h-3 w-3 animate-spin" />}
+                      <span>{lang === "ru" ? "Подтянуть" : "Fetch"}</span>
+                    </button>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="text-[11px] text-fg-muted">

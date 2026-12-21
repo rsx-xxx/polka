@@ -1,16 +1,18 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { and, asc, desc, eq, like } from "drizzle-orm";
+import { and, asc, desc, eq, gte, like } from "drizzle-orm";
 import { db } from "@/db";
 import { eventRsvps, events, eventVotes, games, rulebooks, users, type Game } from "@/db/schema";
 import { slugify } from "@/lib/utils";
 import {
   buildGameNightCard,
   buildMainMenuCard,
+  buildYouTubeRulesUrl,
   escapeHtml,
   getAppBaseUrl,
   getPooledEligibleGames,
   getTelegramBotUsername,
+  resolvePublicCoverUrl,
   syncTelegramCardMessage,
   tgApi,
   timingSafeSecretEqual,
@@ -125,16 +127,40 @@ function buildPickKeyboard(): { inline_keyboard: Array<Array<Record<string, unkn
   };
 }
 
+function findSoonestUpcomingEvent(chatId?: number | string) {
+  const cutoff = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  if (chatId !== undefined) {
+    const chatUpcoming = db
+      .select()
+      .from(events)
+      .where(and(eq(events.telegramChatId, String(chatId)), gte(events.scheduledAt, cutoff)))
+      .orderBy(asc(events.scheduledAt))
+      .limit(1)
+      .get();
+    if (chatUpcoming) return chatUpcoming;
+  }
+  return (
+    db
+      .select()
+      .from(events)
+      .where(gte(events.scheduledAt, cutoff))
+      .orderBy(asc(events.scheduledAt))
+      .limit(1)
+      .get() || null
+  );
+}
+
 function buildPickForPlayersResult(count: number, isPrivate: boolean): {
   text: string;
+  covers: Array<{ media: string; caption: string }>;
   reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
 } {
   const appUrl = getAppBaseUrl();
-  const botUsername = getTelegramBotUsername();
   const ownerId = resolveDefaultOwnerId();
   if (!ownerId) {
     return {
       text: "Полка пока пустая.",
+      covers: [],
       reply_markup: buildPickKeyboard(),
     };
   }
@@ -171,12 +197,20 @@ function buildPickForPlayersResult(count: number, isPrivate: boolean): {
 
   const label = count >= 6 ? "6+" : String(count);
   const lines = [`🎯 <b>Игры на ${label} игроков (${matching.length}):</b>`, ``];
-  for (const m of matching.slice(0, 7)) {
-    const title = escapeHtml(m.game.titleRu || m.game.titleEn);
+  const covers: Array<{ media: string; caption: string }> = [];
+  for (const m of matching.slice(0, 6)) {
+    const title = m.game.titleRu || m.game.titleEn;
     const star = m.isBest ? " ⭐" : "";
     lines.push(
-      `• <b>${title}</b>${star} — ${m.minP}–${m.maxP}P · ${m.game.playTimeMin}м · W ${m.game.weight.toFixed(1)}`
+      `• <b>${escapeHtml(title)}</b>${star} — ${m.minP}–${m.maxP}P · ${m.game.playTimeMin}м · W ${m.game.weight.toFixed(1)}`
     );
+    const cov = resolvePublicCoverUrl(m.game.coverUrl);
+    if (cov) {
+      covers.push({
+        media: cov,
+        caption: `${title}${star} · ${m.minP}–${m.maxP}P · ${m.game.playTimeMin}м`,
+      });
+    }
   }
   if (matching.length === 0) {
     lines.push(`<i>Подходящих игр на полке не найдено.</i>`);
@@ -185,13 +219,11 @@ function buildPickForPlayersResult(count: number, isPrivate: boolean): {
   const shelfUrl = owner ? `${appUrl}/u/${owner.username}` : appUrl;
   const openBtn: Record<string, unknown> = isPrivate
     ? { text: "🎲 Открыть полку", web_app: { url: shelfUrl } }
-    : {
-        text: "🎲 Открыть полку",
-        url: botUsername ? `https://t.me/${botUsername}?startapp=shelf` : shelfUrl,
-      };
+    : { text: "🎲 Открыть полку", url: shelfUrl };
 
   return {
     text: lines.join("\n"),
+    covers,
     reply_markup: {
       inline_keyboard: [
         [
@@ -270,11 +302,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  // 1. Inline mode: `@rsx_tg_bot <game>` in any chat
+  // 1. Inline mode: `@rsx_tg_bot <game>` in any chat — with box cover thumbnails, readable rules & YouTube!
   if (update.inline_query) {
     const iq = update.inline_query;
     const appUrl = getAppBaseUrl();
-    const botUsername = getTelegramBotUsername();
     const matches = searchShelfGames(iq.query);
 
     const results = matches.map(({ game, ownerUsername, rulebookUrl }) => {
@@ -283,11 +314,10 @@ export async function POST(req: Request) {
         ? rulebookUrl.startsWith("http")
           ? rulebookUrl
           : `${appUrl}${rulebookUrl}`
-        : null;
+        : game.telegramUrl || `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
+      const ytUrl = buildYouTubeRulesUrl(title);
       const scoreUrl = `${appUrl}/games/${game.slug}/score?u=${ownerUsername}`;
-      const shelfUrl = botUsername
-        ? `https://t.me/${botUsername}?startapp=shelf`
-        : `${appUrl}/u/${ownerUsername}`;
+      const coverUrl = resolvePublicCoverUrl(game.coverUrl);
 
       const msgLines = [
         `🎲 <b>${escapeHtml(title)}</b>${
@@ -302,26 +332,32 @@ export async function POST(req: Request) {
       if (game.taglineRu || game.taglineEn) {
         msgLines.push(``, escapeHtml((game.taglineRu || game.taglineEn || "").slice(0, 180)));
       }
+      msgLines.push(
+        ``,
+        `📖 <a href="${escapeHtml(absRuleUrl)}">Читать правила</a> · ▶️ <a href="${escapeHtml(ytUrl)}">Видео-правила на YouTube</a>`
+      );
 
-      const buttons: Array<Record<string, unknown>> = [
-        { text: "🎲 Polka", url: shelfUrl },
-        { text: "🧮 Счёт", url: scoreUrl },
+      const row1: Array<Record<string, unknown>> = [
+        { text: "📖 Правила", url: absRuleUrl },
+        { text: "▶️ YouTube", url: ytUrl },
       ];
-      if (absRuleUrl) {
-        buttons.unshift({ text: "📖 Правила", url: absRuleUrl });
-      }
+      const row2: Array<Record<string, unknown>> = [
+        { text: "🧮 Счёт", url: scoreUrl },
+        { text: "🎲 Polka", url: `${appUrl}/u/${ownerUsername}` },
+      ];
 
       return {
         type: "article",
         id: `game-${game.id}`,
         title,
         description: `${game.minPlayers}–${game.maxPlayers}P · ${game.playTimeMin}m · W ${game.weight.toFixed(1)}`,
+        ...(coverUrl ? { thumbnail_url: coverUrl } : {}),
         input_message_content: {
           message_text: msgLines.join("\n"),
           parse_mode: "HTML",
-          disable_web_page_preview: true,
+          disable_web_page_preview: false,
         },
-        reply_markup: { inline_keyboard: [buttons] },
+        reply_markup: { inline_keyboard: [row1, row2] },
       };
     });
 
@@ -465,20 +501,11 @@ export async function POST(req: Request) {
     }
 
     if (data === "menu:tonight" && chatId && msgId) {
-      const chatBound = db
-        .select()
-        .from(events)
-        .where(eq(events.telegramChatId, String(chatId)))
-        .orderBy(desc(events.createdAt))
-        .limit(1)
-        .get();
-      const latest =
-        chatBound ||
-        db.select().from(events).orderBy(desc(events.createdAt)).limit(1).get();
+      const latest = findSoonestUpcomingEvent(chatId);
       if (!latest) {
         await tgApi("answerCallbackQuery", {
           callback_query_id: cq.id,
-          text: "Игротек пока нет — создайте опрос в чате!",
+          text: "Предстоящих игротек пока нет — создайте опрос в чате!",
         });
         return NextResponse.json({ ok: true });
       }
@@ -553,6 +580,23 @@ export async function POST(req: Request) {
         disable_web_page_preview: true,
         reply_markup: res.reply_markup,
       });
+      if (res.covers.length >= 2) {
+        await tgApi("sendMediaGroup", {
+          chat_id: chatId,
+          media: res.covers.map((c, idx) => ({
+            type: "photo",
+            media: c.media,
+            caption: idx === 0 ? res.text.slice(0, 1000) : c.caption.slice(0, 200),
+            ...(idx === 0 ? { parse_mode: "HTML" } : {}),
+          })),
+        });
+      } else if (res.covers.length === 1) {
+        await tgApi("sendPhoto", {
+          chat_id: chatId,
+          photo: res.covers[0].media,
+          caption: res.covers[0].caption,
+        });
+      }
       await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
       return NextResponse.json({ ok: true });
     }
@@ -690,20 +734,11 @@ export async function POST(req: Request) {
     }
 
     if (cmd === "/tonight") {
-      const chatBound = db
-        .select()
-        .from(events)
-        .where(eq(events.telegramChatId, String(msg.chat.id)))
-        .orderBy(desc(events.createdAt))
-        .limit(1)
-        .get();
-      const latest =
-        chatBound ||
-        db.select().from(events).orderBy(desc(events.createdAt)).limit(1).get();
+      const latest = findSoonestUpcomingEvent(msg.chat.id);
       if (!latest) {
         await tgApi("sendMessage", {
           chat_id: msg.chat.id,
-          text: "📅 Активных игротек пока нет. Просто создайте опрос в чате — я сам его подхвачу!",
+          text: "📅 Предстоящих игротек пока нет. Просто создайте опрос в чате — я сам его подхвачу!",
         });
       } else {
         const card = buildGameNightCard(latest, isPrivate);
@@ -727,6 +762,23 @@ export async function POST(req: Request) {
       const n = Number(args[0]);
       if (Number.isInteger(n) && n >= 1 && n <= 12) {
         const res = buildPickForPlayersResult(n, isPrivate);
+        if (res.covers.length >= 2) {
+          await tgApi("sendMediaGroup", {
+            chat_id: msg.chat.id,
+            media: res.covers.map((c, idx) => ({
+              type: "photo",
+              media: c.media,
+              caption: idx === 0 ? res.text.slice(0, 1000) : c.caption.slice(0, 200),
+              ...(idx === 0 ? { parse_mode: "HTML" } : {}),
+            })),
+          });
+        } else if (res.covers.length === 1) {
+          await tgApi("sendPhoto", {
+            chat_id: msg.chat.id,
+            photo: res.covers[0].media,
+            caption: res.covers[0].caption,
+          });
+        }
         await tgApi("sendMessage", {
           chat_id: msg.chat.id,
           text: res.text,
@@ -756,28 +808,48 @@ export async function POST(req: Request) {
         });
         return NextResponse.json({ ok: true });
       }
-      const rows = matches.map(({ game, ownerUsername, rulebookUrl }) => {
-        const title = game.titleRu || game.titleEn;
-        if (cmd === "/score") {
+      if (cmd === "/score") {
+        const rows = matches.map(({ game, ownerUsername }) => {
+          const title = game.titleRu || game.titleEn;
           const url = `${appUrl}/games/${game.slug}/score?u=${ownerUsername}`;
           return [
             isPrivate
               ? { text: `🧮 ${title}`, web_app: { url } }
               : { text: `🧮 ${title}`, url },
           ];
-        }
+        });
+        await tgApi("sendMessage", {
+          chat_id: msg.chat.id,
+          text: "🧮 <b>Калькулятор счёта:</b>",
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: rows },
+        });
+        return NextResponse.json({ ok: true });
+      }
+
+      const lines = ["📖 <b>Правила и видео-разборы:</b>", ""];
+      const rows = matches.map(({ game, ownerUsername, rulebookUrl }) => {
+        const title = game.titleRu || game.titleEn;
         const absRule = rulebookUrl
           ? rulebookUrl.startsWith("http")
             ? rulebookUrl
             : `${appUrl}${rulebookUrl}`
-          : `${appUrl}/u/${ownerUsername}`;
-        return [{ text: `📖 ${title}`, url: absRule }];
+          : game.telegramUrl || `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
+        const ytUrl = buildYouTubeRulesUrl(title);
+        lines.push(
+          `• <b>${escapeHtml(title)}</b> — <a href="${escapeHtml(absRule)}">Читать правила</a> · <a href="${escapeHtml(ytUrl)}">YouTube</a>`
+        );
+        return [
+          { text: `📖 ${title.slice(0, 22)}`, url: absRule },
+          { text: "▶️ YouTube", url: ytUrl },
+        ];
       });
 
       await tgApi("sendMessage", {
         chat_id: msg.chat.id,
-        text: cmd === "/score" ? "🧮 <b>Калькулятор счёта:</b>" : "📖 <b>Правила игр:</b>",
+        text: lines.join("\n"),
         parse_mode: "HTML",
+        disable_web_page_preview: false,
         reply_markup: { inline_keyboard: rows },
       });
       return NextResponse.json({ ok: true });

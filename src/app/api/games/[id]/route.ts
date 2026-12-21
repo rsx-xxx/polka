@@ -23,6 +23,7 @@ const patchGameSchema = z.object({
   weight: z.number().min(0).max(5).optional(),
   playCount: z.number().int().min(0).max(10000).optional(),
   scoreTemplateKey: z.string().max(40).optional(),
+  telegramUrl: z.string().trim().max(300).nullable().optional(),
   syncBggId: z.number().int().positive().optional(),
 });
 

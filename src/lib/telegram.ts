@@ -40,6 +40,32 @@ export function getAppBaseUrl(): string {
   return (process.env.NEXT_PUBLIC_APP_URL || "https://wiki.deltaclans.win").replace(/\/$/, "");
 }
 
+export function resolvePublicCoverUrl(coverUrl: string | null | undefined): string | null {
+  if (!coverUrl) return null;
+  if (coverUrl.startsWith("https://") || coverUrl.startsWith("http://")) return coverUrl;
+  if (coverUrl.startsWith("/")) return `${getAppBaseUrl()}${coverUrl}`;
+  return null;
+}
+
+export function buildYouTubeRulesUrl(title: string): string {
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(
+    `${title} правила как играть`
+  )}`;
+}
+
+export function formatEventDateTimeRu(d: Date | number | string): string {
+  const dt = d instanceof Date ? d : new Date(d);
+  if (Number.isNaN(dt.getTime())) return "";
+  return dt.toLocaleString("ru-RU", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Moscow",
+  });
+}
+
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
@@ -310,10 +336,18 @@ export function buildGameNightCard(
   const attendees = Object.values(event.telegramAnswers || {}).map((a) => a.username);
   const displayPlayers =
     attendees.length > 0 ? attendees : event.invitedPlayers || [];
+  const chosenSet = new Set<number>(
+    Array.isArray(event.gameIds) && event.gameIds.length > 0
+      ? event.gameIds
+      : event.gameId
+        ? [event.gameId]
+        : []
+  );
+  const whenStr = formatEventDateTimeRu(event.scheduledAt);
 
   const lines: string[] = [
     `🎲 <b>${escapeHtml(event.title)}</b>`,
-    ``,
+    ...(whenStr ? [`🗓 <b>${escapeHtml(whenStr)}</b>`] : []),
     `👥 <b>${event.targetPlayers}P</b>${
       displayPlayers.length > 0
         ? ` · ${escapeHtml(displayPlayers.slice(0, 10).join(", "))}`
@@ -331,10 +365,11 @@ export function buildGameNightCard(
     lines.push(`<b>Подходят на ${event.targetPlayers}P (${candidates.length}):</b>`);
     for (const c of top) {
       const title = escapeHtml(c.game.titleRu || c.game.titleEn);
+      const picked = chosenSet.has(c.game.id) ? "✅ " : "";
       const star = c.isBest ? " ⭐" : "";
       const voteBadge = c.votes > 0 ? ` · 👍 ${c.votes}` : "";
       lines.push(
-        `• <b>${title}</b>${star} — ${c.effMin}–${c.effMax}P · ${c.game.playTimeMin}м${voteBadge}`
+        `• ${picked}<b>${title}</b>${star} — ${c.effMin}–${c.effMax}P · ${c.game.playTimeMin}м${voteBadge}`
       );
     }
   } else {
@@ -343,13 +378,9 @@ export function buildGameNightCard(
   }
 
   const nightUrl = `${appUrl}/night/${event.slug}`;
-  const miniAppLink = botUsername
-    ? `https://t.me/${botUsername}?startapp=night_${event.slug}`
-    : nightUrl;
-
   const openButton: Record<string, unknown> = isPrivateChat
     ? { text: "🗳 Открыть Polka", web_app: { url: nightUrl } }
-    : { text: "🗳 Открыть Polka", url: miniAppLink };
+    : { text: "🗳 Открыть Polka", url: nightUrl };
 
   const keyboard: Array<Array<Record<string, unknown>>> = [[openButton]];
 
@@ -409,10 +440,7 @@ export function buildMainMenuCard(isPrivateChat: boolean): {
   const botUsername = getTelegramBotUsername();
   const openBtn: Record<string, unknown> = isPrivateChat
     ? { text: "🎲 Открыть полку Polka", web_app: { url: appUrl } }
-    : {
-        text: "🎲 Открыть полку Polka",
-        url: botUsername ? `https://t.me/${botUsername}?startapp=shelf` : appUrl,
-      };
+    : { text: "🎲 Открыть полку Polka", url: appUrl };
 
   return {
     text: [

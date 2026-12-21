@@ -119,6 +119,7 @@ export const games = sqliteTable(
       onDelete: "cascade",
     }),
     scoreTemplateKey: text("score_template_key"),
+    telegramUrl: text("telegram_url"),
     hostNotesEn: text("host_notes_en"),
     hostNotesRu: text("host_notes_ru"),
     playCount: integer("play_count").notNull().default(0),

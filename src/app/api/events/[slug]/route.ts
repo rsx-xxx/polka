@@ -11,6 +11,7 @@ const updateEventSchema = z.object({
   scheduledAt: z.string().optional(),
   endsAt: z.string().nullable().optional(),
   gameId: z.number().int().positive().nullable().optional(),
+  gameIds: z.array(z.number().int().positive()).max(16).optional(),
   targetPlayers: z.number().int().min(1).max(16).optional(),
   invitedPlayers: z.array(z.string().trim().min(1).max(40)).max(16).optional(),
   maxDurationMin: z.number().int().min(15).max(1440).nullable().optional(),
@@ -65,10 +66,30 @@ export async function PATCH(
       ? body.maxDurationMin
       : existing.maxDurationMin;
 
-  let validatedGameId: number | null = existing.gameId ?? null;
-  if (body.gameId !== undefined) {
+  let validatedGameIds: number[] =
+    Array.isArray(existing.gameIds) && existing.gameIds.length > 0
+      ? existing.gameIds
+      : existing.gameId
+        ? [existing.gameId]
+        : [];
+  const gamesChanged = body.gameIds !== undefined || body.gameId !== undefined;
+  if (body.gameIds !== undefined) {
+    const nextIds: number[] = [];
+    for (const gid of Array.from(new Set(body.gameIds))) {
+      const owned = db
+        .select({ id: games.id })
+        .from(games)
+        .where(and(eq(games.id, gid), eq(games.ownerId, user.id)))
+        .get();
+      if (!owned) {
+        return NextResponse.json({ error: "Selected game is not on your shelf" }, { status: 404 });
+      }
+      nextIds.push(owned.id);
+    }
+    validatedGameIds = nextIds;
+  } else if (body.gameId !== undefined) {
     if (body.gameId === null) {
-      validatedGameId = null;
+      validatedGameIds = [];
     } else {
       const owned = db
         .select({ id: games.id })
@@ -78,9 +99,10 @@ export async function PATCH(
       if (!owned) {
         return NextResponse.json({ error: "Selected game is not on your shelf" }, { status: 404 });
       }
-      validatedGameId = owned.id;
+      validatedGameIds = [owned.id];
     }
   }
+  const validatedGameId = validatedGameIds[0] ?? null;
 
   const dedupedPlayers =
     body.invitedPlayers !== undefined
@@ -99,6 +121,7 @@ export async function PATCH(
       scheduledAt: scheduledDate,
       endsAt: endsDate,
       gameId: validatedGameId,
+      gameIds: validatedGameIds,
       targetPlayers,
       invitedPlayers: dedupedPlayers,
       maxDurationMin: computedDurationMin,
@@ -133,18 +156,19 @@ export async function PATCH(
     }
   }
 
-  if (body.gameId !== undefined && validatedGameId !== existing.gameId) {
+  if (gamesChanged) {
     db.delete(eventVotes)
       .where(and(eq(eventVotes.eventId, existing.id), eq(eventVotes.guestToken, `host-${user.id}`)))
       .run();
-    if (validatedGameId) {
+    for (const gid of validatedGameIds) {
       db.insert(eventVotes)
         .values({
           eventId: existing.id,
-          gameId: validatedGameId,
+          gameId: gid,
           guestName: `@${user.username}`,
           guestToken: `host-${user.id}`,
         })
+        .onConflictDoNothing()
         .run();
     }
   }

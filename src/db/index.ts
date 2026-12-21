@@ -210,6 +210,9 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   if (!userCols.includes("telegram_id")) {
     sqlite.exec("ALTER TABLE users ADD COLUMN telegram_id TEXT;");
   }
+  if (!userCols.includes("bgg_username")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN bgg_username TEXT;");
+  }
   if (!userCols.includes("google_id")) {
     sqlite.exec("ALTER TABLE users ADD COLUMN google_id TEXT;");
   }
@@ -246,6 +249,12 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   );
   if (!eventCols.includes("game_id")) {
     sqlite.exec("ALTER TABLE events ADD COLUMN game_id INTEGER;");
+  }
+  if (!eventCols.includes("game_ids")) {
+    sqlite.exec("ALTER TABLE events ADD COLUMN game_ids TEXT NOT NULL DEFAULT '[]';");
+    sqlite.exec(
+      "UPDATE events SET game_ids = '[' || game_id || ']' WHERE game_id IS NOT NULL AND game_ids = '[]';"
+    );
   }
   if (!eventCols.includes("invited_players")) {
     sqlite.exec("ALTER TABLE events ADD COLUMN invited_players TEXT NOT NULL DEFAULT '[]';");

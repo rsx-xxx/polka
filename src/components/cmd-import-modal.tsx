@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Search, Loader2, Plus, Check, X, ExternalLink, Layers, Heart } from "lucide-react";
+import { Search, Loader2, Plus, Check, X, ExternalLink, Layers, Heart, ImagePlus, Sparkles } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { ImportSearchCandidate } from "@/lib/importers/types";
 import { cn } from "@/lib/utils";
@@ -27,6 +27,27 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
   } | null>(null);
   const [selectedExpIds, setSelectedExpIds] = useState<number[]>([]);
   const [addingExps, setAddingExps] = useState(false);
+
+  // Custom game creation tab state
+  const [customMode, setCustomMode] = useState(false);
+  const [cTitleEn, setCTitleEn] = useState("");
+  const [cTitleRu, setCTitleRu] = useState("");
+  const [cMinP, setCMinP] = useState("2");
+  const [cMaxP, setCMaxP] = useState("4");
+  const [cTime, setCTime] = useState("45");
+  const [cWeight, setCWeight] = useState("2.0");
+  const [cYear, setCYear] = useState("");
+  const [cDesc, setCDesc] = useState("");
+  const [cCover, setCCover] = useState<File | null>(null);
+  const [cSaving, setCSaving] = useState(false);
+  const [createdCustom, setCreatedCustom] = useState<{
+    titleEn: string;
+    minPlayers: number;
+    maxPlayers: number;
+    playTimeMin: number;
+    yearPublished: number | null;
+    descEn: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!cmdOpen || !enabled) return;
@@ -150,6 +171,46 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
     }
   };
 
+  const handleCreateCustom = async (e: React.FormEvent, wishlist = false) => {
+    e.preventDefault();
+    if (!cTitleEn.trim() && !cTitleRu.trim()) return;
+    setCSaving(true);
+    setFeedback(null);
+    try {
+      const fd = new FormData();
+      fd.set("titleEn", cTitleEn.trim());
+      fd.set("titleRu", cTitleRu.trim());
+      fd.set("minPlayers", cMinP);
+      fd.set("maxPlayers", cMaxP);
+      fd.set("playTimeMin", cTime);
+      fd.set("weight", cWeight);
+      if (cYear.trim()) fd.set("yearPublished", cYear.trim());
+      if (cDesc.trim()) fd.set("description", cDesc.trim());
+      fd.set("wishlist", String(wishlist));
+      if (cCover) fd.set("cover", cCover);
+
+      const res = await fetch("/api/games/custom", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback(data.error || "Could not create custom game");
+        return;
+      }
+      setCreatedCustom(data.game);
+      setFeedback(
+        lang === "ru"
+          ? `Своя игра добавлена на полку: ${data.game.titleRu || data.game.titleEn}`
+          : `Custom game added to shelf: ${data.game.titleEn}`
+      );
+      setCTitleEn("");
+      setCTitleRu("");
+      setCDesc("");
+      setCCover(null);
+      router.refresh();
+    } finally {
+      setCSaving(false);
+    }
+  };
+
   const trimmedQuery = cmdQuery.trim();
   const bggSearchHref = `https://boardgamegeek.com/geeksearch.php?action=search&objecttype=boardgame&q=${encodeURIComponent(trimmedQuery)}`;
 
@@ -173,33 +234,66 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
             transition={{ duration: 0.14 }}
             className="relative z-10 w-full max-w-3xl overflow-hidden rounded-lg border border-border-strong bg-bg"
           >
-            {/* Search input bar */}
+            {/* Search input bar + Custom Game mode toggle */}
             <div className="flex items-center gap-3 border-b border-border bg-surface px-4 py-3.5">
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin text-accent shrink-0" />
+              {!customMode ? (
+                <>
+                  {loading ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-accent shrink-0" />
+                  ) : (
+                    <Search className="h-4 w-4 text-fg-muted shrink-0" strokeWidth={1.75} />
+                  )}
+                  <input
+                    autoFocus
+                    value={cmdQuery}
+                    onChange={(e) => setCmdQuery(e.target.value)}
+                    placeholder={t("importCmdHint")}
+                    className="w-full bg-transparent text-sm text-fg placeholder:text-fg-subtle outline-none"
+                  />
+                  {cmdQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCmdQuery("");
+                        setResults([]);
+                        setFeedback(null);
+                      }}
+                      className="rounded px-1.5 py-0.5 font-mono text-[11px] text-fg-subtle hover:text-fg cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </>
               ) : (
-                <Search className="h-4 w-4 text-fg-muted shrink-0" strokeWidth={1.75} />
+                <div className="flex items-center gap-2 w-full">
+                  <Sparkles className="h-4 w-4 text-accent shrink-0" />
+                  <span className="text-sm font-medium text-fg">
+                    {lang === "ru" ? "Добавить свою игру на полку" : "Add Custom Game to Shelf"}
+                  </span>
+                </div>
               )}
-              <input
-                autoFocus
-                value={cmdQuery}
-                onChange={(e) => setCmdQuery(e.target.value)}
-                placeholder={t("importCmdHint")}
-                className="w-full bg-transparent text-sm text-fg placeholder:text-fg-subtle outline-none"
-              />
-              {cmdQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCmdQuery("");
-                    setResults([]);
-                    setFeedback(null);
-                  }}
-                  className="rounded px-1.5 py-0.5 font-mono text-[11px] text-fg-subtle hover:text-fg cursor-pointer"
-                >
-                  Clear
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomMode((v) => !v);
+                  setFeedback(null);
+                  setCreatedCustom(null);
+                }}
+                className={cn(
+                  "shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                  customMode
+                    ? "border-accent bg-accent text-accent-fg"
+                    : "border-border-strong bg-bg text-fg-muted hover:text-fg hover:border-accent"
+                )}
+              >
+                {customMode
+                  ? lang === "ru"
+                    ? "← Поиск BGG/Tesera"
+                    : "← Search BGG/Tesera"
+                  : lang === "ru"
+                    ? "+ Своя игра"
+                    : "+ Custom game"}
+              </button>
               <button
                 type="button"
                 onClick={() => setCmdOpen(false)}
@@ -210,9 +304,172 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
             </div>
 
             {feedback && (
-              <div className="border-b border-border bg-accent-muted px-4 py-2 font-mono text-xs text-accent">
-                {feedback}
+              <div className="border-b border-border bg-accent-muted px-4 py-2 font-mono text-xs text-accent flex flex-wrap items-center justify-between gap-2">
+                <span>{feedback}</span>
+                {createdCustom && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const summary = [
+                        `Name: ${createdCustom.titleEn}`,
+                        createdCustom.yearPublished ? `Year: ${createdCustom.yearPublished}` : null,
+                        `Players: ${createdCustom.minPlayers}-${createdCustom.maxPlayers}`,
+                        `Playing Time: ${createdCustom.playTimeMin} min`,
+                        createdCustom.descEn ? `Description: ${createdCustom.descEn}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join("\n");
+                      navigator.clipboard?.writeText(summary).catch(() => {});
+                      window.open("https://boardgamegeek.com/item/create/boardgame", "_blank", "noopener");
+                    }}
+                    className="inline-flex items-center gap-1 rounded bg-accent px-2.5 py-1 text-[11px] font-medium text-accent-fg hover:opacity-90 cursor-pointer"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>{lang === "ru" ? "Отправить на BGG (скопирует данные)" : "Submit to BGG (copies details)"}</span>
+                  </button>
+                )}
               </div>
+            )}
+
+            {customMode && (
+              <form onSubmit={(e) => handleCreateCustom(e, false)} className="p-4 sm:p-5 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-fg-muted">
+                      {lang === "ru" ? "Название (EN)" : "Title (EN)"}
+                    </label>
+                    <input
+                      value={cTitleEn}
+                      onChange={(e) => setCTitleEn(e.target.value)}
+                      placeholder="My Homebrew Dungeon"
+                      className="w-full rounded-md border border-border bg-surface px-3 py-2 text-xs text-fg outline-none focus:border-accent"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-fg-muted">
+                      {lang === "ru" ? "Название (RU, опционально)" : "Title (RU, optional)"}
+                    </label>
+                    <input
+                      value={cTitleRu}
+                      onChange={(e) => setCTitleRu(e.target.value)}
+                      placeholder="Своя настолка"
+                      className="w-full rounded-md border border-border bg-surface px-3 py-2 text-xs text-fg outline-none focus:border-accent"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-fg-muted">Min P</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={cMinP}
+                      onChange={(e) => setCMinP(e.target.value)}
+                      className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-fg-muted">Max P</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={cMaxP}
+                      onChange={(e) => setCMaxP(e.target.value)}
+                      className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-fg-muted">{lang === "ru" ? "Время (м)" : "Time (m)"}</label>
+                    <input
+                      type="number"
+                      min={5}
+                      max={1200}
+                      value={cTime}
+                      onChange={(e) => setCTime(e.target.value)}
+                      className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-fg-muted">{lang === "ru" ? "Вес (0-5)" : "Weight"}</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={5}
+                      value={cWeight}
+                      onChange={(e) => setCWeight(e.target.value)}
+                      className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-fg-muted">{lang === "ru" ? "Год" : "Year"}</label>
+                    <input
+                      type="number"
+                      min={1900}
+                      max={2100}
+                      value={cYear}
+                      onChange={(e) => setCYear(e.target.value)}
+                      placeholder="2026"
+                      className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] text-fg-muted">
+                    {lang === "ru" ? "Описание / заметки" : "Description / notes"}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={cDesc}
+                    onChange={(e) => setCDesc(e.target.value)}
+                    placeholder={lang === "ru" ? "Коротко об игре..." : "Short summary of the game..."}
+                    className="w-full rounded-md border border-border bg-surface px-3 py-2 text-xs text-fg outline-none focus:border-accent resize-none"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <label className="inline-flex items-center gap-2 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs text-fg hover:border-accent cursor-pointer">
+                    <ImagePlus className="h-3.5 w-3.5 text-accent" />
+                    <span className="truncate max-w-[200px]">
+                      {cCover
+                        ? cCover.name
+                        : lang === "ru"
+                          ? "Загрузить обложку"
+                          : "Upload cover image"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => setCCover(e.target.files?.[0] || null)}
+                      className="hidden"
+                    />
+                  </label>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={cSaving || (!cTitleEn.trim() && !cTitleRu.trim())}
+                      onClick={(e) => handleCreateCustom(e, true)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg hover:border-accent cursor-pointer disabled:opacity-50"
+                    >
+                      <Heart className="h-3.5 w-3.5" />
+                      <span>{lang === "ru" ? "В вишлист" : "Wishlist"}</span>
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={cSaving || (!cTitleEn.trim() && !cTitleRu.trim())}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-accent px-4 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+                    >
+                      {cSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                      <span>{lang === "ru" ? "Добавить на полку" : "Add to shelf"}</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
             )}
 
             {offeredExpansions && offeredExpansions.items.length > 0 && (

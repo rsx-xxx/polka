@@ -10,7 +10,15 @@ const SESSION_RENEW_THRESHOLD_MS = 15 * 24 * 60 * 60 * 1000;
 
 export type PublicUser = Pick<
   User,
-  "id" | "username" | "displayName" | "bioEn" | "bioRu" | "avatarColor" | "avatarUrl" | "isAdmin"
+  | "id"
+  | "username"
+  | "displayName"
+  | "bioEn"
+  | "bioRu"
+  | "avatarColor"
+  | "avatarUrl"
+  | "bggUsername"
+  | "isAdmin"
 >;
 
 export type PublicEvent = Omit<
@@ -26,10 +34,17 @@ export type PublicEvent = Omit<
 };
 
 export function toPublicEvent(ev: GameNightEvent): PublicEvent {
+  const normalizedGameIds =
+    Array.isArray(ev.gameIds) && ev.gameIds.length > 0
+      ? ev.gameIds
+      : ev.gameId
+        ? [ev.gameId]
+        : [];
   return {
     id: ev.id,
     ownerId: ev.ownerId,
     gameId: ev.gameId,
+    gameIds: normalizedGameIds,
     slug: ev.slug,
     title: ev.title,
     scheduledAt: ev.scheduledAt,
@@ -56,6 +71,7 @@ export function toPublicUser(u: User): PublicUser {
     bioRu: u.bioRu,
     avatarColor: u.avatarColor,
     avatarUrl: u.avatarUrl,
+    bggUsername: u.bggUsername ?? null,
     isAdmin: u.isAdmin,
   };
 }

@@ -62,6 +62,14 @@ export function GameNightPoll({
   const [votes, setVotes] = useState<VoteRow[]>(initialVotes);
   const [copiedLink, setCopiedLink] = useState(false);
   const [drawerGame, setDrawerGame] = useState<PooledGameDTO | null>(null);
+  const [chosenGameIds, setChosenGameIds] = useState<number[]>(
+    event.gameIds && event.gameIds.length > 0
+      ? event.gameIds
+      : event.gameId
+        ? [event.gameId]
+        : []
+  );
+  const [togglingPickId, setTogglingPickId] = useState<number | null>(null);
 
   useEffect(() => {
     if (currentUser) {
@@ -80,15 +88,39 @@ export function GameNightPoll({
   }, [currentUser]);
 
   const featuredGame = useMemo(
-    () => (event.gameId ? games.find((g) => g.id === event.gameId) || null : null),
-    [games, event.gameId]
+    () => (chosenGameIds[0] ? games.find((g) => g.id === chosenGameIds[0]) || null : null),
+    [games, chosenGameIds]
   );
+
+  const chosenSet = useMemo(() => new Set(chosenGameIds), [chosenGameIds]);
+
+  const handleToggleChosenGame = async (gameId: number) => {
+    if (!isOwner) return;
+    setTogglingPickId(gameId);
+    const next = chosenSet.has(gameId)
+      ? chosenGameIds.filter((id) => id !== gameId)
+      : [...chosenGameIds, gameId];
+    setChosenGameIds(next);
+    triggerTelegramHaptic("light");
+    try {
+      const res = await fetch(`/api/events/${event.slug}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gameIds: next }),
+      });
+      if (!res.ok) setChosenGameIds(chosenGameIds);
+    } catch {
+      setChosenGameIds(chosenGameIds);
+    } finally {
+      setTogglingPickId(null);
+    }
+  };
 
   const eligibleGames = useMemo(() => {
     const count = event.targetPlayers;
     return games
       .filter((g) => {
-        if (event.gameId && g.id === event.gameId) return true;
+        if (chosenSet.has(g.id)) return true;
         const ownedExps = g.expansions.filter((e) => e.isOwned);
         const minP = Math.min(g.minPlayers, ...ownedExps.map((e) => e.minPlayers));
         const maxP = Math.max(g.maxPlayers, ...ownedExps.map((e) => e.maxPlayers));
@@ -104,14 +136,14 @@ export function GameNightPoll({
           voteCount: gameVotes.length,
           voters: gameVotes.map((v) => v.guestName),
           hasVoted: gameVotes.some((v) => v.isMine),
-          isFeatured: Boolean(event.gameId && g.id === event.gameId),
+          isFeatured: chosenSet.has(g.id),
         };
       })
       .sort((a, b) => {
         if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
         return b.voteCount - a.voteCount;
       });
-  }, [games, event, votes]);
+  }, [games, event, votes, chosenSet]);
 
   const handleVote = async (gameId: number) => {
     const cleanName = currentUser ? `@${currentUser.username}` : guestName.trim();
@@ -274,7 +306,7 @@ export function GameNightPoll({
 
       {/* Filtered Candidate Boxes for Group Size */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {eligibleGames.map(({ game, voteCount, voters, hasVoted }) => {
+        {eligibleGames.map(({ game, voteCount, voters, hasVoted, isFeatured }) => {
           const isBest = game.bestPlayers.includes(event.targetPlayers);
           return (
             <motion.div
@@ -282,9 +314,11 @@ export function GameNightPoll({
               layout
               className={cn(
                 "flex gap-3.5 rounded-xl border p-3.5 transition-colors",
-                hasVoted
-                  ? "border-accent bg-surface"
-                  : "border-border bg-surface hover:border-border-strong"
+                isFeatured
+                  ? "border-accent ring-1 ring-accent/30 bg-surface"
+                  : hasVoted
+                    ? "border-accent/60 bg-surface"
+                    : "border-border bg-surface hover:border-border-strong"
               )}
             >
               <button
@@ -349,6 +383,30 @@ export function GameNightPoll({
                   </span>
 
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {isOwner && game.ownerId === owner.id && (
+                      <button
+                        type="button"
+                        disabled={togglingPickId === game.id}
+                        onClick={() => handleToggleChosenGame(game.id)}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-colors cursor-pointer",
+                          isFeatured
+                            ? "bg-success/15 border border-success/40 text-success"
+                            : "border border-border-strong bg-bg text-fg-muted hover:border-accent hover:text-accent"
+                        )}
+                      >
+                        <Check className="h-3 w-3" strokeWidth={2} />
+                        <span>
+                          {isFeatured
+                            ? lang === "ru"
+                              ? "Выбрано"
+                              : "Picked"
+                            : lang === "ru"
+                              ? "Выбрать"
+                              : "Pick"}
+                        </span>
+                      </button>
+                    )}
                     {isOwner && (
                       <Link
                         href={`/games/${game.slug}/score?u=${owner.username}&night=${event.slug}`}

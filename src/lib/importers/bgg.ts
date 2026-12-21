@@ -402,3 +402,113 @@ export async function searchBggXml(
     return [];
   }
 }
+
+export interface BggCollectionEntry {
+  bggId: number;
+  titleEn: string;
+  yearPublished?: number;
+  coverUrl?: string;
+  isOwned: boolean;
+  isWishlisted: boolean;
+  isExpansion: boolean;
+  minPlayers: number;
+  maxPlayers: number;
+  minPlayTime: number;
+  maxPlayTime: number;
+  bggRating?: number;
+  playCount: number;
+}
+
+export async function fetchBggCollection(username: string): Promise<BggCollectionEntry[]> {
+  const cleanUser = username.trim();
+  if (!cleanUser || !/^[a-z0-9._-]{2,40}$/i.test(cleanUser)) {
+    throw new Error("Invalid BGG username");
+  }
+
+  const token = process.env.BGG_API_TOKEN?.trim();
+  const headers: Record<string, string> = {
+    "User-Agent": "PolkaShelf/1.0 (+self-hosted)",
+    Accept: "application/xml, text/xml",
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const url = `https://boardgamegeek.com/xmlapi2/collection?username=${encodeURIComponent(
+    cleanUser
+  )}&stats=1`;
+
+  let xmlText = "";
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
+    if (res.status === 202) {
+      await new Promise((r) => setTimeout(r, 1400 * (attempt + 1)));
+      continue;
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(
+        "BoardGameGeek requires BGG_API_TOKEN on the server for XML API2 collection sync"
+      );
+    }
+    if (!res.ok) {
+      throw new Error(`BoardGameGeek returned HTTP ${res.status}`);
+    }
+    xmlText = await res.text();
+    break;
+  }
+
+  if (!xmlText) {
+    throw new Error("BoardGameGeek is still preparing your collection — try again in a few seconds");
+  }
+
+  const parsed = xmlParser.parse(xmlText);
+  if (parsed?.errors?.error) {
+    const msg = asArray(parsed.errors.error)[0]?.message || "BGG user not found";
+    throw new Error(String(msg));
+  }
+
+  const rawItems = asArray(parsed?.items?.item);
+  const results: BggCollectionEntry[] = [];
+  for (const item of rawItems) {
+    const status = item.status || {};
+    const isOwned = String(status["@_own"] || "0") === "1";
+    const isWishlisted = !isOwned && String(status["@_wishlist"] || "0") === "1";
+    if (!isOwned && !isWishlisted) continue;
+
+    const bggId = Number(item["@_objectid"]);
+    if (!bggId) continue;
+
+    const nameVal =
+      typeof item.name === "string"
+        ? item.name
+        : item.name?.["#text"] || item.name?.["@_value"] || "";
+    const titleEn = decodeHtmlEntities(String(nameVal));
+    if (!titleEn) continue;
+
+    const stats = item.stats || {};
+    const minPlayers = Math.max(1, Number(stats["@_minplayers"] || 1));
+    const maxPlayers = Math.max(minPlayers, Number(stats["@_maxplayers"] || minPlayers));
+    const minPlayTime = Math.max(5, Number(stats["@_minplaytime"] || stats["@_playingtime"] || 30));
+    const maxPlayTime = Math.max(
+      minPlayTime,
+      Number(stats["@_maxplaytime"] || stats["@_playingtime"] || minPlayTime)
+    );
+    const avgRating = Number(stats.rating?.average?.["@_value"] || 0);
+
+    results.push({
+      bggId,
+      titleEn,
+      yearPublished: Number(item.yearpublished) || undefined,
+      coverUrl: item.image || item.thumbnail || undefined,
+      isOwned,
+      isWishlisted,
+      isExpansion: item["@_subtype"] === "boardgameexpansion",
+      minPlayers,
+      maxPlayers,
+      minPlayTime,
+      maxPlayTime,
+      bggRating: avgRating > 0 ? Number(avgRating.toFixed(2)) : undefined,
+      playCount: Math.max(0, Number(item.numplays || 0)),
+    });
+  }
+
+  return results;
+}

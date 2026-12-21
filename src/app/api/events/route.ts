@@ -12,6 +12,7 @@ const createEventSchema = z.object({
   scheduledAt: z.string(),
   endsAt: z.string().nullable().optional(),
   gameId: z.number().int().positive().nullable().optional(),
+  gameIds: z.array(z.number().int().positive()).max(16).optional(),
   targetPlayers: z.number().int().min(1).max(16).default(4),
   invitedPlayers: z.array(z.string().trim().min(1).max(40)).max(16).default([]),
   maxDurationMin: z.number().int().min(15).max(1440).nullable().optional(),
@@ -42,18 +43,25 @@ export async function POST(req: Request) {
     ? Math.round((endsDate.getTime() - scheduledDate.getTime()) / 60000)
     : (body.maxDurationMin ?? null);
 
-  let validatedGameId: number | null = null;
-  if (body.gameId) {
+  const requestedIds = Array.from(
+    new Set([
+      ...(body.gameIds || []),
+      ...(body.gameId ? [body.gameId] : []),
+    ])
+  );
+  const validatedGameIds: number[] = [];
+  for (const gid of requestedIds) {
     const owned = db
       .select({ id: games.id })
       .from(games)
-      .where(and(eq(games.id, body.gameId), eq(games.ownerId, user.id)))
+      .where(and(eq(games.id, gid), eq(games.ownerId, user.id)))
       .get();
     if (!owned) {
       return NextResponse.json({ error: "Selected game is not on your shelf" }, { status: 404 });
     }
-    validatedGameId = owned.id;
+    validatedGameIds.push(owned.id);
   }
+  const validatedGameId = validatedGameIds[0] ?? null;
 
   const dedupedPlayers = Array.from(
     new Map(body.invitedPlayers.map((p) => [p.toLowerCase(), p])).values()
@@ -64,6 +72,7 @@ export async function POST(req: Request) {
     .values({
       ownerId: user.id,
       gameId: validatedGameId,
+      gameIds: validatedGameIds,
       slug,
       title: body.title,
       scheduledAt: scheduledDate,
@@ -91,15 +100,16 @@ export async function POST(req: Request) {
       .run();
   }
 
-  // If host picked a specific game from their library, pre-seed a host vote for it
-  if (validatedGameId) {
+  // Pre-seed host votes for all selected games
+  for (const gid of validatedGameIds) {
     db.insert(eventVotes)
       .values({
         eventId: created.id,
-        gameId: validatedGameId,
+        gameId: gid,
         guestName: `@${user.username}`,
         guestToken: `host-${user.id}`,
       })
+      .onConflictDoNothing()
       .run();
   }
 

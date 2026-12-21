@@ -18,6 +18,7 @@ export const users = sqliteTable("users", {
   avatarColor: text("avatar_color").notNull().default("#E5A94C"),
   avatarUrl: text("avatar_url"),
   telegramId: text("telegram_id"),
+  bggUsername: text("bgg_username"),
   googleId: text("google_id"),
   googleEmail: text("google_email"),
   googleAccessToken: text("google_access_token"),
@@ -215,6 +216,7 @@ export const events = sqliteTable("events", {
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
   gameId: integer("game_id").references(() => games.id, { onDelete: "set null" }),
+  gameIds: text("game_ids", { mode: "json" }).$type<number[]>().notNull().default([]),
   slug: text("slug").notNull().unique(),
   title: text("title").notNull(),
   scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }).notNull(),

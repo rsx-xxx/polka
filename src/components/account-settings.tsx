@@ -54,6 +54,40 @@ export function AccountSettings({ user }: { user: PublicUser }) {
 
   // App update check state
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [bggUsername, setBggUsername] = useState(user.bggUsername || "");
+  const [bggSyncing, setBggSyncing] = useState(false);
+  const [bggMsg, setBggMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleSyncBggCollection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bggUsername.trim()) return;
+    setBggSyncing(true);
+    setBggMsg(null);
+    try {
+      const res = await fetch("/api/import/bgg-collection", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bggUsername: bggUsername.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBggMsg({ ok: false, text: data.error || "BGG sync failed" });
+        return;
+      }
+      setBggMsg({
+        ok: true,
+        text:
+          lang === "ru"
+            ? `Готово: импортировано ${data.imported} из ${data.total} (уже на полке: ${data.skipped})`
+            : `Synced: imported ${data.imported} of ${data.total} (already on shelf: ${data.skipped})`,
+      });
+      router.refresh();
+    } catch {
+      setBggMsg({ ok: false, text: lang === "ru" ? "Ошибка сети" : "Network error" });
+    } finally {
+      setBggSyncing(false);
+    }
+  };
   const [updateInfo, setUpdateInfo] = useState<{
     tag?: string;
     htmlUrl?: string;
@@ -693,6 +727,39 @@ export function AccountSettings({ user }: { user: PublicUser }) {
               </>
             )}
           </div>
+        )}
+      </section>
+
+      {/* BoardGameGeek Account Sync */}
+      <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-fg">BoardGameGeek</h2>
+          <p className="text-xs text-fg-subtle">
+            {lang === "ru"
+              ? "Привяжите аккаунт BGG и импортируйте коллекцию и вишлист на свою полку."
+              : "Link your BGG username to import your owned collection & wishlist onto your shelf."}
+          </p>
+        </div>
+        <form onSubmit={handleSyncBggCollection} className="flex flex-wrap items-center gap-2">
+          <input
+            value={bggUsername}
+            onChange={(e) => setBggUsername(e.target.value)}
+            placeholder={lang === "ru" ? "Ник на BGG" : "BGG username"}
+            className="w-56 rounded-md border border-border bg-bg px-3 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+          />
+          <button
+            type="submit"
+            disabled={bggSyncing || !bggUsername.trim()}
+            className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+          >
+            {bggSyncing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <span>{lang === "ru" ? "Синхронизировать BGG" : "Sync BGG Collection"}</span>
+          </button>
+        </form>
+        {bggMsg && (
+          <p className={bggMsg.ok ? "text-xs text-success" : "text-xs text-danger"}>
+            {bggMsg.text}
+          </p>
         )}
       </section>
 

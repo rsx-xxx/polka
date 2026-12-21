@@ -40,7 +40,8 @@ export async function GET(
     .select()
     .from(games)
     .where(eq(games.parentGameId, base.id))
-    .all();
+    .all()
+    .filter((e) => e.isOwned);
 
   const resolveForRow = async (row: typeof base): Promise<SleeveSpec[]> => {
     const existing = Array.isArray(row.sleeves) ? row.sleeves : [];

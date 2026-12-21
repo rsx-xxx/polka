@@ -15,6 +15,18 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState<"passkey" | "password" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const isMobileFlow =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("mobile") === "1";
+
+  const finishSignIn = (signedInUsername: string) => {
+    if (isMobileFlow) {
+      window.location.href = "/api/auth/mobile-callback";
+      return;
+    }
+    router.push(`/u/${signedInUsername}`);
+    router.refresh();
+  };
 
   const handlePasskeySignIn = async () => {
     setBusy("passkey");
@@ -38,8 +50,7 @@ export default function LoginPage() {
       if (!verRes.ok) {
         throw new Error(data.error || "Passkey login failed");
       }
-      router.push(`/u/${data.user.username}`);
-      router.refresh();
+      finishSignIn(data.user.username);
     } catch (err) {
       setError(
         err instanceof Error
@@ -68,8 +79,7 @@ export default function LoginPage() {
         setError(data.error || "Invalid credentials");
         return;
       }
-      router.push(`/u/${data.user.username}`);
-      router.refresh();
+      finishSignIn(data.user.username);
     } finally {
       setBusy(null);
     }

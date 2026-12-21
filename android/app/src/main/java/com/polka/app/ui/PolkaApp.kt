@@ -36,24 +36,34 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Comment
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -64,6 +74,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +85,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -97,11 +109,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.polka.app.BuildConfig
+import com.polka.app.data.CommentItem
 import com.polka.app.data.EventItem
 import com.polka.app.data.GameItem
 import com.polka.app.data.PolkaApi
+import com.polka.app.data.PolkaUser
 import com.polka.app.data.ReleaseInfo
 import com.polka.app.data.RulebookItem
+import com.polka.app.data.SearchCandidate
 import com.polka.app.data.ShelfPayload
 import com.polka.app.data.SleeveSpec
 import com.polka.app.data.aggregateSleeves
@@ -129,17 +144,21 @@ private fun openInCustomTab(context: Context, url: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PolkaApp(initialUsername: String? = null) {
+fun PolkaApp(
+    initialUsername: String? = null,
+    authEpoch: Int = 0,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val api = remember { PolkaApi(context.applicationContext) }
 
     var activeTab by remember { mutableStateOf(BottomTab.Shelf) }
-    var selectedUsername by remember { mutableStateOf(initialUsername) }
+    var selectedUsername by remember(initialUsername) { mutableStateOf(initialUsername) }
     var payload by remember { mutableStateOf(api.loadCachedShelf(initialUsername)) }
     var loading by remember { mutableStateOf(payload == null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var selectedGame by remember { mutableStateOf<GameItem?>(null) }
+    var showAddGameDialog by remember { mutableStateOf(false) }
 
     // In-app update state
     var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
@@ -163,12 +182,11 @@ fun PolkaApp(initialUsername: String? = null) {
         }
     }
 
-    LaunchedEffect(selectedUsername) {
+    LaunchedEffect(selectedUsername, authEpoch) {
         payload = api.loadCachedShelf(selectedUsername) ?: payload
         refreshShelf(selectedUsername)
     }
 
-    // Automatic background check for newer APK release on launch
     LaunchedEffect(Unit) {
         val latest = AppUpdater.fetchLatestRelease()
         if (latest != null && AppUpdater.isNewerVersion(latest.version, BuildConfig.VERSION_NAME)) {
@@ -180,6 +198,7 @@ fun PolkaApp(initialUsername: String? = null) {
     if (openGame != null) {
         GameDetailScreen(
             game = openGame,
+            viewer = payload?.viewer,
             ownerUsername = payload?.owner?.username ?: "",
             api = api,
             onBack = { selectedGame = null },
@@ -192,11 +211,14 @@ fun PolkaApp(initialUsername: String? = null) {
                     )
                 }
             },
+            onRefreshNeeded = { refreshShelf() },
         )
         return
     }
 
     var shelfMenuExpanded by remember { mutableStateOf(false) }
+    val viewer = payload?.viewer
+    val isViewingOwnShelf = viewer != null && payload?.owner?.id == viewer.id
 
     Scaffold(
         topBar = {
@@ -257,6 +279,28 @@ fun PolkaApp(initialUsername: String? = null) {
                     }
                 },
                 actions = {
+                    // Explicit Signed-In vs Guest status chip
+                    Surface(
+                        onClick = { activeTab = BottomTab.Account },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (viewer != null) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                    ) {
+                        Text(
+                            text = if (viewer != null) "@${viewer.username}" else "Sign in",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = if (viewer != null) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                     IconButton(onClick = { refreshShelf() }) {
                         if (loading) {
                             CircularProgressIndicator(
@@ -269,6 +313,17 @@ fun PolkaApp(initialUsername: String? = null) {
                     }
                 },
             )
+        },
+        floatingActionButton = {
+            if ((activeTab == BottomTab.Shelf || activeTab == BottomTab.Wishlist) && viewer != null) {
+                FloatingActionButton(
+                    onClick = { showAddGameDialog = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add game")
+                }
+            }
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
@@ -304,7 +359,6 @@ fun PolkaApp(initialUsername: String? = null) {
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // Live in-app update banner whenever a newer semver APK is published
             availableUpdate?.let { rel ->
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -359,10 +413,7 @@ fun PolkaApp(initialUsername: String? = null) {
             }
 
             if (errorMsg != null && payload == null) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -394,6 +445,9 @@ fun PolkaApp(initialUsername: String? = null) {
                         availableUpdate = availableUpdate,
                         downloadingUpdate = downloadingUpdate,
                         onAuthChanged = { refreshShelf(null) },
+                        onViewerUpdated = { updatedViewer ->
+                            payload = payload?.copy(viewer = updatedViewer)
+                        },
                         onCheckUpdate = {
                             scope.launch {
                                 val latest = AppUpdater.fetchLatestRelease()
@@ -401,7 +455,11 @@ fun PolkaApp(initialUsername: String? = null) {
                                     availableUpdate = latest
                                     Toast.makeText(context, "Found ${latest.tag}", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    Toast.makeText(context, "You are on the latest version (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        "You are on the latest version (v${BuildConfig.VERSION_NAME})",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         },
@@ -419,6 +477,147 @@ fun PolkaApp(initialUsername: String? = null) {
             }
         }
     }
+
+    if (showAddGameDialog && (viewer != null || isViewingOwnShelf)) {
+        AddGameDialog(
+            api = api,
+            defaultWishlist = activeTab == BottomTab.Wishlist,
+            onDismiss = { showAddGameDialog = false },
+            onImported = {
+                showAddGameDialog = false
+                refreshShelf()
+            },
+        )
+    }
+}
+
+@Composable
+private fun AddGameDialog(
+    api: PolkaApi,
+    defaultWishlist: Boolean,
+    onDismiss: () -> Unit,
+    onImported: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<List<SearchCandidate>>(emptyList()) }
+    var importingKey by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Game (BGG / Tesera)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search game title...") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        enabled = !searching && query.trim().length >= 2,
+                        onClick = {
+                            scope.launch {
+                                searching = true
+                                api.searchCatalog(query)
+                                    .onSuccess { results = it }
+                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                                searching = false
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        if (searching) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Search, contentDescription = "Search")
+                        }
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier.height(280.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(results) { item ->
+                        val key = "${item.source}-${item.bggId}-${item.teseraAlias}"
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AsyncImage(
+                                    model = item.coverUrl,
+                                    contentDescription = item.displayTitle(),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(6.dp)),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.displayTitle(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${item.source.uppercase()}" +
+                                            (item.yearPublished?.let { " · $it" } ?: ""),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Button(
+                                    enabled = importingKey == null,
+                                    onClick = {
+                                        scope.launch {
+                                            importingKey = key
+                                            api.importGame(item, defaultWishlist)
+                                                .onSuccess {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Added ${item.displayTitle()}",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                    onImported()
+                                                }
+                                                .onFailure {
+                                                    Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
+                                                }
+                                            importingKey = null
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        if (importingKey == key) "..." else if (defaultWishlist) "Wish" else "Add",
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
 }
 
 @Composable
@@ -738,6 +937,7 @@ private fun AccountTab(
     availableUpdate: ReleaseInfo?,
     downloadingUpdate: Boolean,
     onAuthChanged: () -> Unit,
+    onViewerUpdated: (PolkaUser) -> Unit,
     onCheckUpdate: () -> Unit,
     onInstallUpdate: (ReleaseInfo) -> Unit,
 ) {
@@ -755,15 +955,19 @@ private fun AccountTab(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Profile / Sign-In Card
+        val viewer = payload.viewer
+
+        // Clear Signed-In vs Guest Status Card
         Card(
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            border = BorderStroke(
+                1.dp,
+                if (viewer != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+            ),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val viewer = payload.viewer
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (viewer != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (viewer.avatarUrl != null) {
@@ -772,13 +976,13 @@ private fun AccountTab(
                                 contentDescription = viewer.displayName,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(50.dp)
                                     .clip(CircleShape),
                             )
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(50.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center,
@@ -790,11 +994,34 @@ private fun AccountTab(
                                 )
                             }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    "Signed in",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                             Text(viewer.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text("@${viewer.username}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = "@${viewer.username}" +
+                                    if (viewer.telegramLinked) " · Telegram linked" else " · Telegram not linked",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
@@ -802,7 +1029,7 @@ private fun AccountTab(
                             },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Web Settings")
+                            Text("Passkeys & TG")
                         }
                         OutlinedButton(
                             onClick = {
@@ -816,7 +1043,42 @@ private fun AccountTab(
                         }
                     }
                 } else {
-                    Text("Sign in to Polka", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "Not signed in (Guest mode)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "Sign in to add games, log plays, like, and comment.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    // Primary: Passkey (Biometric) & Telegram Login via secure mobile callback
+                    Button(
+                        onClick = {
+                            openInCustomTab(
+                                context,
+                                "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/api/auth/mobile-callback"
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sign in with Passkey or Telegram")
+                    }
+
+                    HorizontalDivider()
+
+                    Text(
+                        "Or sign in with password",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     OutlinedTextField(
                         value = username,
                         onValueChange = { username = it },
@@ -835,7 +1097,7 @@ private fun AccountTab(
                     if (authError != null) {
                         Text(authError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
-                    Button(
+                    OutlinedButton(
                         enabled = !authBusy && username.isNotBlank() && password.length >= 6,
                         onClick = {
                             scope.launch {
@@ -852,44 +1114,88 @@ private fun AccountTab(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (authBusy) "Signing in..." else "Sign in")
+                        Text(if (authBusy) "Signing in..." else "Sign in with password")
                     }
                 }
             }
         }
 
-        // Native App & Auto-Updates Card
-        Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text("Polka Android App", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        // Notifications & Comment Privacy Card (when signed in)
+        if (viewer != null) {
+            SectionCard(title = "Notifications & Comment Privacy", icon = Icons.Default.Notifications) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Telegram comment alerts", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Notify on replies & new comments",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = viewer.notifyTelegramComments,
+                        onCheckedChange = { checked ->
+                            scope.launch {
+                                api.updateAccountPreferences(notifyTelegramComments = checked)
+                                    .onSuccess { onViewerUpdated(it) }
+                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                            }
+                        },
+                    )
                 }
-                Text(
-                    text = "Installed version: v${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (availableUpdate != null) {
-                    Button(
-                        enabled = !downloadingUpdate,
-                        onClick = { onInstallUpdate(availableUpdate) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (downloadingUpdate) "Downloading ${availableUpdate.tag}..." else "Install ${availableUpdate.tag}")
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Hide other people's comments", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Only show your own notes on games",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                } else {
-                    OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) {
-                        Text("Check for updates")
-                    }
+                    Switch(
+                        checked = viewer.hideOtherComments,
+                        onCheckedChange = { checked ->
+                            scope.launch {
+                                api.updateAccountPreferences(hideOtherComments = checked)
+                                    .onSuccess { onViewerUpdated(it) }
+                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        // Native App & Auto-Updates Card
+        SectionCard(title = "Polka Android App", icon = Icons.Default.SystemUpdate) {
+            Text(
+                text = "Installed version: v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (availableUpdate != null) {
+                Button(
+                    enabled = !downloadingUpdate,
+                    onClick = { onInstallUpdate(availableUpdate) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (downloadingUpdate) "Downloading ${availableUpdate.tag}..." else "Install ${availableUpdate.tag}")
+                }
+            } else {
+                OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) {
+                    Text("Check for updates")
                 }
             }
         }
@@ -900,13 +1206,16 @@ private fun AccountTab(
 @Composable
 private fun GameDetailScreen(
     game: GameItem,
+    viewer: PolkaUser?,
     ownerUsername: String,
     api: PolkaApi,
     onBack: () -> Unit,
     onGameUpdated: (GameItem) -> Unit,
+    onRefreshNeeded: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isOwner = viewer != null && viewer.id == game.ownerId
 
     val ownedExpansions = remember(game.expansions) { game.expansions.filter { it.isOwned } }
     var activeExpIds by remember(game.id) { mutableStateOf(ownedExpansions.map { it.id }.toSet()) }
@@ -914,17 +1223,22 @@ private fun GameDetailScreen(
         mutableStateOf(
             buildMap<Int, List<SleeveSpec>> {
                 put(game.id, game.sleeves)
-                game.expansions.forEach { put(it.id, it.sleeves) }
+                ownedExpansions.forEach { put(it.id, it.sleeves) }
             }
         )
     }
     var loadingSleeves by remember(game.id) { mutableStateOf(false) }
     var openMarkdownRule by remember { mutableStateOf<RulebookItem?>(null) }
 
-    // Auto-fetch BGG card sleeves on open if missing
+    // Comments state
+    var comments by remember(game.id) { mutableStateOf<List<CommentItem>>(emptyList()) }
+    var commentDraft by remember(game.id) { mutableStateOf("") }
+    var postingComment by remember(game.id) { mutableStateOf(false) }
+
+    // Auto-fetch BGG card sleeves ONLY for base game + OWNED expansions
     LaunchedEffect(game.id) {
         val needsFetch = (game.bggId != null && game.sleeves.isEmpty()) ||
-            game.expansions.any { it.bggId != null && it.sleeves.isEmpty() }
+            ownedExpansions.any { it.bggId != null && it.sleeves.isEmpty() }
         if (needsFetch) {
             loadingSleeves = true
             api.fetchSleeves(game.id).onSuccess { fresh ->
@@ -932,6 +1246,11 @@ private fun GameDetailScreen(
             }
             loadingSleeves = false
         }
+    }
+
+    // Load comments
+    LaunchedEffect(game.id) {
+        api.fetchComments(game.id).onSuccess { comments = it }
     }
 
     val effMaxPlayers = max(
@@ -1060,9 +1379,48 @@ private fun GameDetailScreen(
                 }
             }
 
-            // Expansions Section
+            // Owner Wishlist <-> Shelf Toggle
+            if (isOwner && game.isWishlisted && !game.isOwned) {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            api.setGameOwnership(game.id, isOwned = true, isWishlisted = false)
+                                .onSuccess {
+                                    Toast.makeText(context, "Moved to Shelf", Toast.LENGTH_SHORT).show()
+                                    onRefreshNeeded()
+                                    onBack()
+                                }
+                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Move from Wishlist to Shelf")
+                }
+            }
+
+            // Photo Gallery Strip
+            if (game.galleryUrls.isNotEmpty()) {
+                SectionCard(title = "Photos (${game.galleryUrls.size})", icon = Icons.Default.PhotoLibrary) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(game.galleryUrls) { photoUrl ->
+                            AsyncImage(
+                                model = photoUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(110.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { openInCustomTab(context, photoUrl) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Owned Expansions Section
             if (ownedExpansions.isNotEmpty()) {
-                SectionCard(title = "Expansions (${ownedExpansions.size})", icon = Icons.Default.Layers) {
+                SectionCard(title = "Owned Expansions (${ownedExpansions.size})", icon = Icons.Default.Layers) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ownedExpansions.forEach { exp ->
                             val isActive = exp.id in activeExpIds
@@ -1116,14 +1474,18 @@ private fun GameDetailScreen(
                 }
             }
 
-            // Card Sleeves Section (Base + Expansions + Live Combined Total)
+            // Card Sleeves Section — STRICTLY Base Game + OWNED Expansions ONLY
             val baseSleeves = sleevesById[game.id].orEmpty()
-            val expSleeves = game.expansions.map { it to sleevesById[it.id].orEmpty() }.filter { it.second.isNotEmpty() }
-            val activeExpSleeves = expSleeves.filter { it.first.id in activeExpIds }
-            if (baseSleeves.isNotEmpty() || expSleeves.isNotEmpty() || loadingSleeves) {
+            val ownedExpSleeves = ownedExpansions.map { it to sleevesById[it.id].orEmpty() }.filter { it.second.isNotEmpty() }
+            val activeExpSleeves = ownedExpSleeves.filter { it.first.id in activeExpIds }
+            if (baseSleeves.isNotEmpty() || ownedExpSleeves.isNotEmpty() || loadingSleeves) {
                 SectionCard(title = "Card Sleeves", icon = Icons.Default.Style) {
-                    if (loadingSleeves && baseSleeves.isEmpty() && expSleeves.isEmpty()) {
-                        Text("Loading card sleeve sizes from BGG...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (loadingSleeves && baseSleeves.isEmpty() && ownedExpSleeves.isEmpty()) {
+                        Text(
+                            "Loading card sleeve sizes from BGG...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (activeExpSleeves.isNotEmpty()) {
@@ -1145,14 +1507,14 @@ private fun GameDetailScreen(
                                 }
                             }
                             if (baseSleeves.isNotEmpty()) {
-                                if (expSleeves.isNotEmpty()) {
+                                if (ownedExpSleeves.isNotEmpty()) {
                                     Text("Base game", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 SleevePillsRow(baseSleeves)
                             }
-                            if (expSleeves.isNotEmpty()) {
+                            if (ownedExpSleeves.isNotEmpty()) {
                                 HorizontalDivider()
-                                expSleeves.forEach { (exp, list) ->
+                                ownedExpSleeves.forEach { (exp, list) ->
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(exp.displayTitle(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
                                         SleevePillsRow(list)
@@ -1205,10 +1567,38 @@ private fun GameDetailScreen(
                 }
             }
 
+            // Host Notes
+            game.displayNotes()?.let { notes ->
+                SectionCard(title = "Host Notes", icon = Icons.Default.StickyNote2) {
+                    Text(notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
             // Description
             game.displayDesc()?.let { desc ->
                 SectionCard(title = "About", icon = Icons.Default.Casino) {
                     Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            // External Links (BGG, Tesera, Telegram, Custom)
+            val links = buildList {
+                game.bggId?.let { add("BGG" to "https://boardgamegeek.com/boardgame/$it") }
+                game.teseraAlias?.let { add("Tesera" to "https://tesera.ru/game/$it") }
+                game.telegramUrl?.let { add("Telegram" to it) }
+                game.externalLinks.forEach { add(it.label to it.url) }
+            }
+            if (links.isNotEmpty()) {
+                SectionCard(title = "Links", icon = Icons.Default.Link) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        links.forEach { (label, url) ->
+                            AssistChip(
+                                onClick = { openInCustomTab(context, url) },
+                                label = { Text(label) },
+                                trailingIcon = { Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1217,6 +1607,89 @@ private fun GameDetailScreen(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     game.mechanics.forEach { m ->
                         AssistChip(onClick = {}, label = { Text(m, style = MaterialTheme.typography.labelSmall) })
+                    }
+                }
+            }
+
+            // Comments Section
+            SectionCard(title = "Comments (${comments.size})", icon = Icons.Default.Comment) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (comments.isEmpty()) {
+                        Text(
+                            "No comments yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        comments.forEach { c ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "${c.authorDisplayName} (@${c.authorUsername})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(c.body, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (viewer != null && viewer.id == c.authorId) {
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    api.deleteComment(c.id).onSuccess {
+                                                        comments = comments.filterNot { it.id == c.id }
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (viewer != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = commentDraft,
+                                onValueChange = { commentDraft = it },
+                                placeholder = { Text("Add a comment...") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                enabled = !postingComment && commentDraft.trim().isNotEmpty(),
+                                onClick = {
+                                    scope.launch {
+                                        postingComment = true
+                                        api.postComment(game.id, commentDraft)
+                                            .onSuccess {
+                                                commentDraft = ""
+                                                api.fetchComments(game.id).onSuccess { comments = it }
+                                            }
+                                            .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                                        postingComment = false
+                                    }
+                                },
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                            }
+                        }
                     }
                 }
             }

@@ -49,8 +49,15 @@ export function TelegramLoginButton({
           });
           router.refresh();
         } else {
-          router.push(`/u/${data.user.username}`);
-          router.refresh();
+          const isMobileFlow =
+            typeof window !== "undefined" &&
+            new URLSearchParams(window.location.search).get("mobile") === "1";
+          if (isMobileFlow) {
+            window.location.href = "/api/auth/mobile-callback";
+          } else {
+            router.push(`/u/${data.user.username}`);
+            router.refresh();
+          }
         }
       } catch {
         setStatus({ ok: false, text: lang === "ru" ? "Ошибка сети" : "Network error" });

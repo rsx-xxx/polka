@@ -7,11 +7,13 @@ import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class PersistentCookieJar(context: Context) : CookieJar {
@@ -43,6 +45,21 @@ class PersistentCookieJar(context: Context) : CookieJar {
         return valid
     }
 
+    fun saveSessionToken(baseUrl: String, token: String) {
+        val url = baseUrl.toHttpUrl()
+        val expiresAt = System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000
+        val cookie = Cookie.Builder()
+            .name("polka_session")
+            .value(token)
+            .domain(url.host)
+            .path("/")
+            .expiresAt(expiresAt)
+            .secure()
+            .httpOnly()
+            .build()
+        saveFromResponse(url, listOf(cookie))
+    }
+
     fun clear() {
         prefs.edit().clear().apply()
     }
@@ -60,6 +77,10 @@ class PolkaApi(context: Context) {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    fun setSessionToken(token: String) {
+        cookieJar.saveSessionToken(baseUrl, token)
+    }
+
     fun loadCachedShelf(username: String?): ShelfPayload? {
         val key = "shelf_${username ?: "default"}"
         val raw = cachePrefs.getString(key, null) ?: return null
@@ -68,7 +89,7 @@ class PolkaApi(context: Context) {
 
     suspend fun fetchShelf(username: String? = null): Result<ShelfPayload> = withContext(Dispatchers.IO) {
         runCatching {
-            val query = if (!username.isNullOrBlank()) "?username=$username" else ""
+            val query = if (!username.isNullOrBlank()) "?username=${URLEncoder.encode(username, "UTF-8")}" else ""
             val req = Request.Builder()
                 .url("$baseUrl/api/mobile/shelf$query")
                 .header("Accept", "application/json")
@@ -96,8 +117,8 @@ class PolkaApi(context: Context) {
             client.newCall(req).execute().use { res ->
                 val text = res.body?.string().orEmpty()
                 if (!res.isSuccessful) {
-                    val msg = runCatching { JSONObject(text).optString("error") }.getOrNull()
-                    error(msg?.ifBlank { null } ?: "Sign in failed (${res.code})")
+                    val msg = runCatching { JSONObject(text).optStringOrNull("error") }.getOrNull()
+                    error(msg ?: "Sign in failed (${res.code})")
                 }
                 val obj = JSONObject(text).getJSONObject("user")
                 PolkaJsonParser.parseUser(obj)
@@ -114,6 +135,27 @@ class PolkaApi(context: Context) {
             client.newCall(req).execute().close()
         }
         cookieJar.clear()
+        cachePrefs.edit().clear().apply()
+    }
+
+    suspend fun updateAccountPreferences(
+        notifyTelegramComments: Boolean? = null,
+        hideOtherComments: Boolean? = null,
+    ): Result<PolkaUser> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject()
+            if (notifyTelegramComments != null) payload.put("notifyTelegramComments", notifyTelegramComments)
+            if (hideOtherComments != null) payload.put("hideOtherComments", hideOtherComments)
+            val req = Request.Builder()
+                .url("$baseUrl/api/auth/session")
+                .patch(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { res ->
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) error("Failed to save preference (${res.code})")
+                PolkaJsonParser.parseUser(JSONObject(text).getJSONObject("user"))
+            }
+        }
     }
 
     suspend fun toggleLike(gameId: Int): Result<Pair<Boolean, Int>> = withContext(Dispatchers.IO) {
@@ -144,25 +186,124 @@ class PolkaApi(context: Context) {
         }
     }
 
-    suspend fun fetchSleeves(gameId: Int): Result<Map<Int, List<SleeveSpec>>> = withContext(Dispatchers.IO) {
+    suspend fun setGameOwnership(gameId: Int, isOwned: Boolean, isWishlisted: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = JSONObject()
+                    .put("isOwned", isOwned)
+                    .put("isWishlisted", isWishlisted)
+                    .toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/api/games/$gameId")
+                    .patch(payload.toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) error("Could not update game (${res.code})")
+                }
+            }
+        }
+
+    suspend fun fetchSleeves(gameId: Int, refresh: Boolean = false): Result<Map<Int, List<SleeveSpec>>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val q = if (refresh) "?refresh=1" else ""
+                val req = Request.Builder()
+                    .url("$baseUrl/api/games/$gameId/sleeves$q")
+                    .header("Accept", "application/json")
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) error("HTTP ${res.code}")
+                    val obj = JSONObject(res.body?.string().orEmpty())
+                    val byGameObj = obj.optJSONObject("byGameId") ?: return@use emptyMap()
+                    val out = HashMap<Int, List<SleeveSpec>>()
+                    val keys = byGameObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val id = k.toIntOrNull() ?: continue
+                        out[id] = PolkaJsonParser.parseSleeves(byGameObj.optJSONArray(k))
+                    }
+                    out
+                }
+            }
+        }
+
+    suspend fun fetchComments(gameId: Int): Result<List<CommentItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder()
-                .url("$baseUrl/api/games/$gameId/sleeves")
+                .url("$baseUrl/api/comments?targetType=game&targetId=$gameId")
                 .header("Accept", "application/json")
                 .build()
             client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) error("HTTP ${res.code}")
                 val obj = JSONObject(res.body?.string().orEmpty())
-                val byGameObj = obj.optJSONObject("byGameId") ?: return@use emptyMap()
-                val out = HashMap<Int, List<SleeveSpec>>()
-                val keys = byGameObj.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    val id = k.toIntOrNull() ?: continue
-                    out[id] = PolkaJsonParser.parseSleeves(byGameObj.optJSONArray(k))
-                }
-                out
+                PolkaJsonParser.parseComments(obj.optJSONArray("comments"))
             }
         }
     }
+
+    suspend fun postComment(gameId: Int, body: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject()
+                .put("targetType", "game")
+                .put("targetId", gameId)
+                .put("body", body.trim())
+                .toString()
+            val req = Request.Builder()
+                .url("$baseUrl/api/comments")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("Sign in to post comments")
+            }
+        }
+    }
+
+    suspend fun deleteComment(commentId: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/api/comments/$commentId")
+                .delete()
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("Could not delete comment")
+            }
+        }
+    }
+
+    suspend fun searchCatalog(query: String): Result<List<SearchCandidate>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val q = URLEncoder.encode(query.trim(), "UTF-8")
+            val req = Request.Builder()
+                .url("$baseUrl/api/import/search?q=$q")
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("Search failed (${res.code})")
+                val obj = JSONObject(res.body?.string().orEmpty())
+                PolkaJsonParser.parseSearchCandidates(obj.optJSONArray("results"))
+            }
+        }
+    }
+
+    suspend fun importGame(candidate: SearchCandidate, asWishlist: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = JSONObject()
+                    .put("isOwned", !asWishlist)
+                    .put("isWishlisted", asWishlist)
+                if (candidate.bggId != null) payload.put("bggId", candidate.bggId)
+                if (!candidate.teseraAlias.isNullOrBlank()) payload.put("teseraAlias", candidate.teseraAlias)
+                val req = Request.Builder()
+                    .url("$baseUrl/api/import/commit")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    val text = res.body?.string().orEmpty()
+                    if (!res.isSuccessful) {
+                        val msg = runCatching { JSONObject(text).optStringOrNull("error") }.getOrNull()
+                        error(msg ?: "Import failed (${res.code})")
+                    }
+                }
+            }
+        }
 }

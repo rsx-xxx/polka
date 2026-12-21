@@ -2231,10 +2231,10 @@ export function GameDetailDrawer({
                 </section>
               )}
 
-              {/* Card Sleeves (Base Game + Expansions) */}
+              {/* Card Sleeves (Base Game + Owned Expansions Only) */}
               {(() => {
                 const baseSleeves = sleevesByGameId[game.id] || [];
-                const expSleeveRows = game.expansions.map((exp) => ({
+                const expSleeveRows = ownedExpansions.map((exp) => ({
                   exp,
                   sleeves: sleevesByGameId[exp.id] || [],
                   isActive: activeExpIds.includes(exp.id),

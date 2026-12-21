@@ -7,6 +7,18 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+/**
+ * Safe nullable string extractor for Android's org.json.JSONObject.
+ * Unlike optString(key, ""), which returns literal "null" when a JSON field is null,
+ * this always returns Kotlin null for missing, null, blank, or literal "null" values.
+ */
+fun JSONObject.optStringOrNull(key: String): String? {
+    if (!has(key) || isNull(key)) return null
+    val raw = opt(key)?.toString()?.trim() ?: return null
+    if (raw.isEmpty() || raw.equals("null", ignoreCase = true)) return null
+    return raw
+}
+
 data class PolkaUser(
     val id: Int,
     val username: String,
@@ -14,6 +26,9 @@ data class PolkaUser(
     val avatarColor: String,
     val avatarUrl: String?,
     val telegramLinked: Boolean,
+    val bggUsername: String?,
+    val notifyTelegramComments: Boolean,
+    val hideOtherComments: Boolean,
 )
 
 data class ShelfSummary(
@@ -23,6 +38,11 @@ data class ShelfSummary(
     val avatarColor: String,
     val avatarUrl: String?,
     val gameCount: Int,
+)
+
+data class ExternalLinkItem(
+    val label: String,
+    val url: String,
 )
 
 data class SleeveSpec(
@@ -83,13 +103,17 @@ data class ExpansionItem(
     val sleeves: List<SleeveSpec>,
     val rulebooks: List<RulebookItem>,
 ) {
-    fun displayTitle(): String = titleRu?.takeIf { it.isNotBlank() } ?: titleEn
+    fun displayTitle(): String = titleRu ?: titleEn
 }
 
 data class GameItem(
     val id: Int,
+    val ownerId: Int,
     val slug: String,
     val bggId: Int?,
+    val teseraAlias: String?,
+    val telegramUrl: String?,
+    val externalLinks: List<ExternalLinkItem>,
     val titleEn: String,
     val titleRu: String?,
     val taglineEn: String?,
@@ -97,6 +121,7 @@ data class GameItem(
     val descEn: String?,
     val descRu: String?,
     val coverUrl: String?,
+    val galleryUrls: List<String>,
     val yearPublished: Int?,
     val minPlayers: Int,
     val maxPlayers: Int,
@@ -115,10 +140,10 @@ data class GameItem(
     val expansions: List<ExpansionItem>,
     val rulebooks: List<RulebookItem>,
 ) {
-    fun displayTitle(): String = titleRu?.takeIf { it.isNotBlank() } ?: titleEn
-    fun displayTagline(): String? = taglineRu?.takeIf { it.isNotBlank() } ?: taglineEn?.takeIf { it.isNotBlank() }
-    fun displayDesc(): String? = descRu?.takeIf { it.isNotBlank() } ?: descEn?.takeIf { it.isNotBlank() }
-    fun displayNotes(): String? = hostNotesRu?.takeIf { it.isNotBlank() } ?: hostNotesEn?.takeIf { it.isNotBlank() }
+    fun displayTitle(): String = titleRu ?: titleEn
+    fun displayTagline(): String? = taglineRu ?: taglineEn
+    fun displayDesc(): String? = descRu ?: descEn
+    fun displayNotes(): String? = hostNotesRu ?: hostNotesEn
 }
 
 data class EventItem(
@@ -131,6 +156,28 @@ data class EventItem(
     val notes: String?,
     val rsvpCount: Int,
 )
+
+data class CommentItem(
+    val id: Int,
+    val authorId: Int,
+    val authorUsername: String,
+    val authorDisplayName: String,
+    val body: String,
+    val createdAt: String,
+)
+
+data class SearchCandidate(
+    val source: String,
+    val bggId: Int?,
+    val teseraId: Int?,
+    val teseraAlias: String?,
+    val titleEn: String,
+    val titleRu: String?,
+    val yearPublished: Int?,
+    val coverUrl: String?,
+) {
+    fun displayTitle(): String = titleRu ?: titleEn
+}
 
 data class ShelfPayload(
     val viewer: PolkaUser?,
@@ -149,7 +196,7 @@ data class ReleaseInfo(
 )
 
 fun resolvePolkaUrl(raw: String?): String? {
-    if (raw.isNullOrBlank()) return null
+    if (raw.isNullOrBlank() || raw.equals("null", ignoreCase = true)) return null
     if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
     val base = BuildConfig.POLKA_APP_URL.trimEnd('/')
     return if (raw.startsWith("/")) "$base$raw" else "$base/$raw"
@@ -173,7 +220,7 @@ fun aggregateSleeves(lists: List<List<SleeveSpec>>): List<SleeveSpec> {
 object PolkaJsonParser {
     fun parseShelfPayload(raw: String): ShelfPayload {
         val root = JSONObject(raw)
-        val viewer = root.optJSONObject("viewer")?.let { parseUser(it) }
+        val viewer = if (!root.isNull("viewer")) root.optJSONObject("viewer")?.let { parseUser(it) } else null
         val owner = parseUser(root.getJSONObject("owner"))
         val shelves = parseArray(root.optJSONArray("shelves")) { parseShelfSummary(it) }
         val games = parseArray(root.optJSONArray("games")) { parseGame(it) }
@@ -182,48 +229,57 @@ object PolkaJsonParser {
         return ShelfPayload(viewer, owner, shelves, games, wishlist, events)
     }
 
-    fun parseUser(obj: JSONObject): PolkaUser = PolkaUser(
-        id = obj.optInt("id"),
-        username = obj.optString("username", ""),
-        displayName = obj.optString("displayName", obj.optString("username", "")),
-        avatarColor = obj.optString("avatarColor", "#E5A94C"),
-        avatarUrl = resolvePolkaUrl(obj.optString("avatarUrl", "").ifBlank { null }),
-        telegramLinked = obj.optBoolean("telegramLinked", false),
-    )
+    fun parseUser(obj: JSONObject): PolkaUser {
+        val uname = obj.optStringOrNull("username") ?: ""
+        return PolkaUser(
+            id = obj.optInt("id"),
+            username = uname,
+            displayName = obj.optStringOrNull("displayName") ?: uname,
+            avatarColor = obj.optStringOrNull("avatarColor") ?: "#E5A94C",
+            avatarUrl = resolvePolkaUrl(obj.optStringOrNull("avatarUrl")),
+            telegramLinked = obj.optBoolean("telegramLinked", false),
+            bggUsername = obj.optStringOrNull("bggUsername"),
+            notifyTelegramComments = obj.optBoolean("notifyTelegramComments", false),
+            hideOtherComments = obj.optBoolean("hideOtherComments", false),
+        )
+    }
 
-    private fun parseShelfSummary(obj: JSONObject): ShelfSummary = ShelfSummary(
-        id = obj.optInt("id"),
-        username = obj.optString("username", ""),
-        displayName = obj.optString("displayName", obj.optString("username", "")),
-        avatarColor = obj.optString("avatarColor", "#E5A94C"),
-        avatarUrl = resolvePolkaUrl(obj.optString("avatarUrl", "").ifBlank { null }),
-        gameCount = obj.optInt("gameCount", 0),
-    )
+    private fun parseShelfSummary(obj: JSONObject): ShelfSummary {
+        val uname = obj.optStringOrNull("username") ?: ""
+        return ShelfSummary(
+            id = obj.optInt("id"),
+            username = uname,
+            displayName = obj.optStringOrNull("displayName") ?: uname,
+            avatarColor = obj.optStringOrNull("avatarColor") ?: "#E5A94C",
+            avatarUrl = resolvePolkaUrl(obj.optStringOrNull("avatarUrl")),
+            gameCount = obj.optInt("gameCount", 0),
+        )
+    }
 
     fun parseSleeves(arr: JSONArray?): List<SleeveSpec> = parseArray(arr) { obj ->
         SleeveSpec(
             widthMm = obj.optDouble("widthMm", 0.0),
             heightMm = obj.optDouble("heightMm", 0.0),
             count = obj.optInt("count", 0),
-            note = obj.optString("note", "").ifBlank { null },
+            note = obj.optStringOrNull("note"),
         )
     }.filter { it.widthMm > 0 && it.heightMm > 0 && it.count > 0 }
 
     private fun parseRulebook(obj: JSONObject): RulebookItem = RulebookItem(
         id = obj.optInt("id"),
-        language = obj.optString("language", "en"),
-        category = obj.optString("category", "base"),
-        title = obj.optString("title", "Rules"),
-        urlOrPath = resolvePolkaUrl(obj.optString("urlOrPath", "").ifBlank { null }),
-        type = obj.optString("type", "pdf"),
-        content = obj.optString("content", "").ifBlank { null },
+        language = obj.optStringOrNull("language") ?: "en",
+        category = obj.optStringOrNull("category") ?: "base",
+        title = obj.optStringOrNull("title") ?: "Rules",
+        urlOrPath = resolvePolkaUrl(obj.optStringOrNull("urlOrPath")),
+        type = obj.optStringOrNull("type") ?: "pdf",
+        content = obj.optStringOrNull("content"),
     )
 
     private fun parseExpansion(obj: JSONObject): ExpansionItem = ExpansionItem(
         id = obj.optInt("id"),
-        titleEn = obj.optString("titleEn", ""),
-        titleRu = obj.optString("titleRu", "").ifBlank { null },
-        coverUrl = resolvePolkaUrl(obj.optString("coverUrl", "").ifBlank { null }),
+        titleEn = obj.optStringOrNull("titleEn") ?: "Untitled",
+        titleRu = obj.optStringOrNull("titleRu"),
+        coverUrl = resolvePolkaUrl(obj.optStringOrNull("coverUrl")),
         yearPublished = if (obj.isNull("yearPublished")) null else obj.optInt("yearPublished"),
         minPlayers = obj.optInt("minPlayers", 1),
         maxPlayers = obj.optInt("maxPlayers", 4),
@@ -237,15 +293,25 @@ object PolkaJsonParser {
 
     private fun parseGame(obj: JSONObject): GameItem = GameItem(
         id = obj.optInt("id"),
-        slug = obj.optString("slug", ""),
+        ownerId = obj.optInt("ownerId", 0),
+        slug = obj.optStringOrNull("slug") ?: "",
         bggId = if (obj.isNull("bggId")) null else obj.optInt("bggId"),
-        titleEn = obj.optString("titleEn", ""),
-        titleRu = obj.optString("titleRu", "").ifBlank { null },
-        taglineEn = obj.optString("taglineEn", "").ifBlank { null },
-        taglineRu = obj.optString("taglineRu", "").ifBlank { null },
-        descEn = obj.optString("descEn", "").ifBlank { null },
-        descRu = obj.optString("descRu", "").ifBlank { null },
-        coverUrl = resolvePolkaUrl(obj.optString("coverUrl", "").ifBlank { null }),
+        teseraAlias = obj.optStringOrNull("teseraAlias"),
+        telegramUrl = obj.optStringOrNull("telegramUrl"),
+        externalLinks = parseArray(obj.optJSONArray("externalLinks")) { l ->
+            ExternalLinkItem(
+                label = l.optStringOrNull("label") ?: "Link",
+                url = l.optStringOrNull("url") ?: "",
+            )
+        }.filter { it.url.isNotBlank() },
+        titleEn = obj.optStringOrNull("titleEn") ?: "Untitled",
+        titleRu = obj.optStringOrNull("titleRu"),
+        taglineEn = obj.optStringOrNull("taglineEn"),
+        taglineRu = obj.optStringOrNull("taglineRu"),
+        descEn = obj.optStringOrNull("descEn"),
+        descRu = obj.optStringOrNull("descRu"),
+        coverUrl = resolvePolkaUrl(obj.optStringOrNull("coverUrl")),
+        galleryUrls = parseStringArray(obj.optJSONArray("galleryUrls")).mapNotNull { resolvePolkaUrl(it) },
         yearPublished = if (obj.isNull("yearPublished")) null else obj.optInt("yearPublished"),
         minPlayers = obj.optInt("minPlayers", 1),
         maxPlayers = obj.optInt("maxPlayers", 4),
@@ -258,8 +324,8 @@ object PolkaJsonParser {
         likedByMe = obj.optBoolean("likedByMe", false),
         isOwned = obj.optBoolean("isOwned", true),
         isWishlisted = obj.optBoolean("isWishlisted", false),
-        hostNotesEn = obj.optString("hostNotesEn", "").ifBlank { null },
-        hostNotesRu = obj.optString("hostNotesRu", "").ifBlank { null },
+        hostNotesEn = obj.optStringOrNull("hostNotesEn"),
+        hostNotesRu = obj.optStringOrNull("hostNotesRu"),
         sleeves = parseSleeves(obj.optJSONArray("sleeves")),
         expansions = parseArray(obj.optJSONArray("expansions")) { parseExpansion(it) },
         rulebooks = parseArray(obj.optJSONArray("rulebooks")) { parseRulebook(it) },
@@ -269,13 +335,40 @@ object PolkaJsonParser {
         val rsvps = obj.optJSONArray("rsvps")
         return EventItem(
             id = obj.optInt("id"),
-            slug = obj.optString("slug", ""),
-            title = obj.optString("title", "Game Night"),
-            scheduledAt = obj.optString("scheduledAt", ""),
+            slug = obj.optStringOrNull("slug") ?: "",
+            title = obj.optStringOrNull("title") ?: "Game Night",
+            scheduledAt = obj.optStringOrNull("scheduledAt") ?: "",
             targetPlayers = obj.optInt("targetPlayers", 4),
             invitedPlayers = parseStringArray(obj.optJSONArray("invitedPlayers")),
-            notes = obj.optString("notes", "").ifBlank { null },
+            notes = obj.optStringOrNull("notes"),
             rsvpCount = rsvps?.length() ?: 0,
+        )
+    }
+
+    fun parseComments(arr: JSONArray?): List<CommentItem> = parseArray(arr) { obj ->
+        val author = obj.optJSONObject("author")
+        CommentItem(
+            id = obj.optInt("id"),
+            authorId = author?.optInt("id") ?: obj.optInt("authorId", 0),
+            authorUsername = author?.optStringOrNull("username") ?: "",
+            authorDisplayName = author?.optStringOrNull("displayName")
+                ?: author?.optStringOrNull("username")
+                ?: "Player",
+            body = obj.optStringOrNull("body") ?: "",
+            createdAt = obj.optStringOrNull("createdAt") ?: "",
+        )
+    }.filter { it.body.isNotBlank() }
+
+    fun parseSearchCandidates(arr: JSONArray?): List<SearchCandidate> = parseArray(arr) { obj ->
+        SearchCandidate(
+            source = obj.optStringOrNull("source") ?: "bgg",
+            bggId = if (obj.isNull("bggId")) null else obj.optInt("bggId"),
+            teseraId = if (obj.isNull("teseraId")) null else obj.optInt("teseraId"),
+            teseraAlias = obj.optStringOrNull("teseraAlias"),
+            titleEn = obj.optStringOrNull("titleEn") ?: obj.optStringOrNull("title") ?: "Untitled",
+            titleRu = obj.optStringOrNull("titleRu"),
+            yearPublished = if (obj.isNull("yearPublished")) null else obj.optInt("yearPublished"),
+            coverUrl = resolvePolkaUrl(obj.optStringOrNull("coverUrl") ?: obj.optStringOrNull("thumbnailUrl")),
         )
     }
 
@@ -292,8 +385,12 @@ object PolkaJsonParser {
         if (arr == null) return emptyList()
         val out = ArrayList<String>(arr.length())
         for (i in 0 until arr.length()) {
-            val s = arr.optString(i, "")
-            if (s.isNotBlank()) out.add(s)
+            if (!arr.isNull(i)) {
+                val s = arr.opt(i)?.toString()?.trim()
+                if (!s.isNullOrEmpty() && !s.equals("null", ignoreCase = true)) {
+                    out.add(s)
+                }
+            }
         }
         return out
     }

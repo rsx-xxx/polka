@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
 
     private var authEpoch by mutableIntStateOf(0)
     private var deepLinkUsername by mutableStateOf<String?>(null)
+    private var pendingInviteLink by mutableStateOf<String?>(null)
 
     private val requestNotifPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -75,6 +76,8 @@ class MainActivity : ComponentActivity() {
                         appTheme = next
                         prefs.edit().putString("app_theme", next).apply()
                     },
+                    pendingInviteLink = pendingInviteLink,
+                    onConsumeInviteLink = { pendingInviteLink = null },
                 )
             }
         }
@@ -128,7 +131,16 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        if (uri.scheme == "polka" && uri.host == "join") {
+            pendingInviteLink = uri.toString()
+            return
+        }
+
         val segs = uri.pathSegments
+        if (segs.size >= 2 && segs[0] == "join") {
+            pendingInviteLink = uri.toString()
+            return
+        }
         if (segs.size >= 2 && segs[0] == "u") {
             deepLinkUsername = segs[1]
         }

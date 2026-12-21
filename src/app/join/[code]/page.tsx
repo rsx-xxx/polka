@@ -161,6 +161,19 @@ export default function JoinInvitePage({
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>{lang === "ru" ? "Создать полку" : "Create shelf"}</span>
               </button>
+
+              {typeof window !== "undefined" && (
+                <a
+                  href={`polka://join?server=${encodeURIComponent(window.location.origin)}&code=${encodeURIComponent(code)}`}
+                  className="flex w-full items-center justify-center gap-2 rounded-md border border-border bg-bg px-4 py-2 text-xs font-medium text-fg-muted hover:text-fg hover:border-border-strong transition-colors"
+                >
+                  <span>
+                    {lang === "ru"
+                      ? "Открыть приглашение в Polka Android"
+                      : "Open invite in Polka Android"}
+                  </span>
+                </a>
+              )}
             </form>
           </>
         ) : (

@@ -65,11 +65,78 @@ class PersistentCookieJar(context: Context) : CookieJar {
     }
 }
 
+data class InviteInfo(
+    val serverUrl: String,
+    val code: String,
+    val note: String?,
+    val inviter: String?,
+    val usesRemaining: Int,
+)
+
 class PolkaApi(context: Context) {
-    private val baseUrl = BuildConfig.POLKA_APP_URL.trimEnd('/')
+    private val cloudPrefs = context.getSharedPreferences("polka_cloud", Context.MODE_PRIVATE)
     private val cookieJar = PersistentCookieJar(context)
     private val cachePrefs = context.getSharedPreferences("polka_cache", Context.MODE_PRIVATE)
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    private val baseUrl: String
+        get() = (cloudPrefs.getString("cloud_url", "") ?: "").trim().trimEnd('/')
+
+    fun isCloudConnected(): Boolean = baseUrl.isNotBlank()
+
+    fun getCloudUrl(): String = baseUrl
+
+    fun getInviteCode(): String? = cloudPrefs.getString("invite_code", null)?.takeIf { it.isNotBlank() }
+
+    fun connectCloud(serverUrl: String, inviteCode: String) {
+        cloudPrefs.edit()
+            .putString("cloud_url", serverUrl.trim().trimEnd('/'))
+            .putString("invite_code", inviteCode.trim())
+            .apply()
+    }
+
+    fun disconnectCloud() {
+        cloudPrefs.edit().clear().apply()
+        cookieJar.clear()
+        cachePrefs.edit().clear().apply()
+    }
+
+    companion object {
+        /**
+         * Parses an invite link in either format:
+         * - https://polka.deltaclans.win/join/<code>
+         * - polka://join?server=https://polka.deltaclans.win&code=<code>
+         * Returns Pair(serverOrigin, inviteCode) or null if invalid / missing code.
+         */
+        fun parseInviteLink(raw: String): Pair<String, String>? {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return null
+            return runCatching {
+                val uri = android.net.Uri.parse(trimmed)
+                if (uri.scheme.equals("polka", ignoreCase = true) && uri.host.equals("join", ignoreCase = true)) {
+                    val server = uri.getQueryParameter("server")?.trim()?.trimEnd('/') ?: return null
+                    val code = uri.getQueryParameter("code")?.trim() ?: return null
+                    if (code.length < 4) return null
+                    val parsedServer = android.net.Uri.parse(server)
+                    if (parsedServer.scheme !in listOf("https", "http") || parsedServer.host.isNullOrBlank()) return null
+                    val origin = "${parsedServer.scheme}://${parsedServer.host}" +
+                        if (parsedServer.port > 0) ":${parsedServer.port}" else ""
+                    origin to code
+                } else if (uri.scheme in listOf("https", "http") && !uri.host.isNullOrBlank()) {
+                    val segs = uri.pathSegments ?: emptyList()
+                    if (segs.size >= 2 && segs[0] == "join" && segs[1].trim().length >= 4) {
+                        val origin = "${uri.scheme}://${uri.host}" +
+                            if (uri.port > 0) ":${uri.port}" else ""
+                        origin to segs[1].trim()
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }.getOrNull()
+        }
+    }
 
     private val client = OkHttpClient.Builder()
         .cookieJar(cookieJar)
@@ -78,7 +145,94 @@ class PolkaApi(context: Context) {
         .build()
 
     fun setSessionToken(token: String) {
+        if (baseUrl.isBlank()) return
         cookieJar.saveSessionToken(baseUrl, token)
+    }
+
+    suspend fun validateInvite(serverUrl: String, code: String): Result<InviteInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanServer = serverUrl.trim().trimEnd('/')
+            val encoded = URLEncoder.encode(code.trim(), "UTF-8")
+            val req = Request.Builder()
+                .url("$cleanServer/api/invites/validate?code=$encoded")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                val obj = runCatching { JSONObject(text) }.getOrNull()
+                if (!resp.isSuccessful || obj?.optBoolean("valid", false) != true) {
+                    val msg = obj?.optString("error")?.takeIf { it.isNotBlank() }
+                        ?: "Invalid or expired invite link (${resp.code})"
+                    throw IllegalStateException(msg)
+                }
+                InviteInfo(
+                    serverUrl = cleanServer,
+                    code = code.trim(),
+                    note = obj.optString("note").takeIf { it.isNotBlank() && it != "null" },
+                    inviter = obj.optString("inviter").takeIf { it.isNotBlank() && it != "null" },
+                    usesRemaining = obj.optInt("usesRemaining", 1),
+                )
+            }
+        }
+    }
+
+    suspend fun registerWithInvite(username: String, password: String, inviteCode: String): Result<AuthUser> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (baseUrl.isBlank()) throw IllegalStateException("Not connected to a cloud server")
+            val payload = JSONObject().apply {
+                put("username", username.trim().lowercase())
+                put("displayName", username.trim())
+                put("password", password)
+                put("inviteCode", inviteCode.trim())
+            }.toString()
+            val req = Request.Builder()
+                .url("$baseUrl/api/auth/register")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                val obj = runCatching { JSONObject(text) }.getOrNull()
+                if (!resp.isSuccessful) {
+                    val msg = obj?.optString("error")?.takeIf { it.isNotBlank() }
+                        ?: "Registration failed (${resp.code})"
+                    throw IllegalStateException(msg)
+                }
+                val u = obj?.optJSONObject("user")
+                    ?: throw IllegalStateException("Unexpected registration response")
+                AuthUser(
+                    id = u.optInt("id"),
+                    username = u.optString("username"),
+                    displayName = u.optString("displayName", u.optString("username")),
+                )
+            }
+        }
+    }
+
+    suspend fun createInvite(note: String? = null, maxUses: Int = 5, daysValid: Int = 14): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (baseUrl.isBlank()) throw IllegalStateException("Not connected to a cloud server")
+            val payload = JSONObject().apply {
+                if (!note.isNullOrBlank()) put("note", note.trim())
+                put("maxUses", maxUses)
+                put("daysValid", daysValid)
+            }.toString()
+            val req = Request.Builder()
+                .url("$baseUrl/api/invites")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                val obj = runCatching { JSONObject(text) }.getOrNull()
+                if (!resp.isSuccessful) {
+                    val msg = obj?.optString("error")?.takeIf { it.isNotBlank() }
+                        ?: "Could not create invite (${resp.code})"
+                    throw IllegalStateException(msg)
+                }
+                val code = obj?.optJSONObject("invite")?.optString("code")?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Missing invite code")
+                "$baseUrl/join/$code"
+            }
+        }
     }
 
     fun loadCachedShelf(username: String?): ShelfPayload? {

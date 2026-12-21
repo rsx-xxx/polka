@@ -319,6 +319,8 @@ fun PolkaApp(
     authEpoch: Int = 0,
     appTheme: String = "system",
     onThemeChange: (String) -> Unit = {},
+    pendingInviteLink: String? = null,
+    onConsumeInviteLink: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -326,6 +328,20 @@ fun PolkaApp(
     val prefs = remember { context.getSharedPreferences("polka_prefs", Context.MODE_PRIVATE) }
 
     var appLang by remember { mutableStateOf(prefs.getString("app_lang", "en") ?: "en") }
+    var cloudConnected by remember { mutableStateOf(api.isCloudConnected()) }
+
+    if (!cloudConnected) {
+        CompositionLocalProvider(LocalAppLang provides appLang) {
+            LocalModeScreen(
+                api = api,
+                appLang = appLang,
+                pendingInviteLink = pendingInviteLink,
+                onConsumeInviteLink = onConsumeInviteLink,
+                onCloudConnected = { cloudConnected = true },
+            )
+        }
+        return
+    }
     var activeTab by remember { mutableStateOf(BottomTab.Shelf) }
     var selectedUsername by remember(initialUsername) { mutableStateOf(initialUsername) }
     var payload by remember { mutableStateOf(api.loadCachedShelf(initialUsername)) }
@@ -833,6 +849,11 @@ fun PolkaApp(
                                 downloadingUpdate = false
                             }
                         },
+                        onDisconnectCloud = {
+                            api.disconnectCloud()
+                            payload = null
+                            cloudConnected = false
+                        },
                     )
                 }
             }
@@ -1015,7 +1036,7 @@ private fun EventDetailScreen(
                 actions = {
                     IconButton(
                         onClick = {
-                            val url = "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/night/${event.slug}"
+                            val url = "${api.getCloudUrl()}/night/${event.slug}"
                             val share = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, "${event.title} — $url")
@@ -2152,6 +2173,7 @@ private fun AccountTab(
     onViewerUpdated: (PolkaUser) -> Unit,
     onCheckUpdate: () -> Unit,
     onInstallUpdate: (ReleaseInfo) -> Unit,
+    onDisconnectCloud: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -2377,7 +2399,7 @@ private fun AccountTab(
                         onClick = {
                             openInCustomTab(
                                 context,
-                                "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/login?mobile=1"
+                                "${api.getCloudUrl()}/login?mobile=1"
                             )
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -2428,6 +2450,60 @@ private fun AccountTab(
                         Spacer(Modifier.width(8.dp))
                         Text(if (authBusy) "Signing in..." else "Sign in with password")
                     }
+                }
+            }
+        }
+
+        var inviteBusy by remember { mutableStateOf(false) }
+        SectionCard(title = tr("Cloud & Invites", "Облако и приглашения"), icon = Icons.Default.Share) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = api.getCloudUrl().removePrefix("https://").removePrefix("http://"),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (viewer != null) {
+                    Button(
+                        enabled = !inviteBusy,
+                        onClick = {
+                            scope.launch {
+                                inviteBusy = true
+                                api.createInvite()
+                                    .onSuccess { inviteUrl ->
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, "Polka Cloud Invite")
+                                            putExtra(Intent.EXTRA_TEXT, inviteUrl)
+                                        }
+                                        context.startActivity(
+                                            Intent.createChooser(
+                                                shareIntent,
+                                                if (appLang == "ru") "Поделиться приглашением" else "Share invite link",
+                                            )
+                                        )
+                                    }
+                                    .onFailure { err ->
+                                        Toast.makeText(context, err.message ?: "Failed to create invite", Toast.LENGTH_SHORT).show()
+                                    }
+                                inviteBusy = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (inviteBusy) tr("Creating invite...", "Создаём ссылку...")
+                            else tr("Create & Share Invite Link", "Создать ссылку-приглашение")
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = onDisconnectCloud,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(tr("Disconnect (Switch to Local Mode)", "Отключиться (локальный режим)"))
                 }
             }
         }
@@ -2701,7 +2777,7 @@ private fun GameDetailScreen(
                 actions = {
                     IconButton(
                         onClick = {
-                            val shareUrl = "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/u/$ownerUsername?game=${game.slug}"
+                            val shareUrl = "${api.getCloudUrl()}/u/$ownerUsername?game=${game.slug}"
                             val intent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, "${game.displayTitle()} — $shareUrl")
@@ -2847,7 +2923,7 @@ private fun GameDetailScreen(
 
                 OutlinedButton(
                     onClick = {
-                        openInCustomTab(context, "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/games/${game.slug}/score")
+                        openInCustomTab(context, "${api.getCloudUrl()}/games/${game.slug}/score")
                     },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
@@ -3429,11 +3505,15 @@ private fun UserAvatar(
 ) {
     val bgColor = parseHexColor(avatarColor, MaterialTheme.colorScheme.primary)
     val initial = displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    val ctx = LocalContext.current
     val resolvedUrl = remember(avatarUrl) {
+        val cloudBase = ctx.getSharedPreferences("polka_cloud", Context.MODE_PRIVATE)
+            .getString("cloud_url", "").orEmpty().trimEnd('/')
         when {
             avatarUrl.isNullOrBlank() -> null
             avatarUrl.startsWith("http://") || avatarUrl.startsWith("https://") -> avatarUrl
-            else -> "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/${avatarUrl.trimStart('/')}"
+            cloudBase.isNotBlank() -> "$cloudBase/${avatarUrl.trimStart('/')}"
+            else -> null
         }
     }
     Box(

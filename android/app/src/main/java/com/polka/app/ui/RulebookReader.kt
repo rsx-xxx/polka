@@ -10,6 +10,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -58,6 +60,7 @@ import com.polka.app.data.PolkaApi
 import com.polka.app.data.RulebookItem
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -82,6 +85,9 @@ private data class PdfPageSize(val width: Float, val height: Float)
 
 // One logical page in the list. half: -1 = full page, 0 = left half, 1 = right half.
 private data class PdfSlot(val pageIndex: Int, val half: Int)
+
+// A bookmark from the PDF's own outline (table of contents). depth is the nesting level.
+private data class PdfTopic(val title: String, val pageIndex: Int, val depth: Int)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -176,6 +182,8 @@ private fun NativePdfRulesReader(
     var indexedCount by remember(url) { mutableIntStateOf(0) }
     var ocrFallbackUsed by remember(url) { mutableStateOf(false) }
     var activeMatchIdx by remember(url) { mutableIntStateOf(0) }
+    var topicsOpen by remember(url) { mutableStateOf(false) }
+    var topics by remember(url) { mutableStateOf<List<PdfTopic>?>(null) }
 
     val rendererMutex = remember(url) { Mutex() }
     var pfd by remember(url) { mutableStateOf<ParcelFileDescriptor?>(null) }
@@ -202,6 +210,16 @@ private fun NativePdfRulesReader(
             val targetPage = matchingPages[activeMatchIdx]
             val slotIdx = slots.indexOfFirst { it.pageIndex == targetPage }
             if (slotIdx >= 0) listState.scrollToItem(slotIdx)
+        }
+    }
+
+    // Load the PDF outline once, the first time the topics sheet is opened.
+    LaunchedEffect(topicsOpen, pdfFile) {
+        val file = pdfFile
+        if (!topicsOpen || file == null || topics != null) return@LaunchedEffect
+        topics = withContext(Dispatchers.IO) {
+            runCatching { PDFBoxResourceLoader.init(context.applicationContext) }
+            runCatching { readPdfTopics(file) }.getOrDefault(emptyList())
         }
     }
 
@@ -376,6 +394,9 @@ private fun NativePdfRulesReader(
                     },
                     actions = {
                         if (pageCount > 0) {
+                            IconButton(onClick = { topicsOpen = true }) {
+                                Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Topics")
+                            }
                             IconButton(onClick = { searchOpen = !searchOpen }) {
                                 Icon(
                                     Icons.Default.Search,
@@ -484,6 +505,67 @@ private fun NativePdfRulesReader(
             }
         },
         bottomBar = {
+            if (topicsOpen) {
+                ModalBottomSheet(onDismissRequest = { topicsOpen = false }) {
+                    val loaded = topics
+                    when {
+                        loaded == null -> Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                        loaded.isEmpty() -> Text(
+                            "This PDF has no topic outline.",
+                            modifier = Modifier.padding(24.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        else -> LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 520.dp),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                        ) {
+                            items(loaded.size) { i ->
+                                val topic = loaded[i]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            topicsOpen = false
+                                            val slotIdx = slots.indexOfFirst { it.pageIndex == topic.pageIndex }
+                                            if (slotIdx >= 0) scope.launch { listState.scrollToItem(slotIdx) }
+                                        }
+                                        .padding(
+                                            start = 16.dp + (topic.depth * 16).dp,
+                                            end = 16.dp,
+                                            top = 12.dp,
+                                            bottom = 12.dp,
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        topic.title.ifBlank { "Untitled" },
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Text(
+                                        "p. ${topic.pageIndex + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (slots.size > 1) {
                 Surface(
                     tonalElevation = 3.dp,
@@ -684,6 +766,27 @@ private fun buildPdfSlots(sizes: List<PdfPageSize>, splitWide: Boolean): List<Pd
 private fun renderBucketWidth(requestedPx: Int): Int =
     ((requestedPx + PDF_RENDER_BUCKET_PX - 1) / PDF_RENDER_BUCKET_PX * PDF_RENDER_BUCKET_PX)
         .coerceIn(PDF_RENDER_BUCKET_PX, PDF_MAX_RENDER_WIDTH_PX)
+
+// Walks the PDF outline (bookmarks) depth-first and returns every entry that points to a page.
+private fun readPdfTopics(file: File): List<PdfTopic> =
+    PDDocument.load(file).use { doc ->
+        val result = mutableListOf<PdfTopic>()
+        fun walk(start: PDOutlineItem?, depth: Int) {
+            var current = start
+            while (current != null) {
+                val item: PDOutlineItem = current
+                val page = runCatching { item.findDestinationPage(doc) }.getOrNull()
+                val pageIndex = page?.let { doc.pages.indexOf(it) } ?: -1
+                if (pageIndex >= 0) {
+                    result += PdfTopic(item.title.orEmpty(), pageIndex, depth)
+                }
+                walk(item.firstChild, depth + 1)
+                current = item.nextSibling
+            }
+        }
+        walk(doc.documentCatalog.documentOutline?.firstChild, 0)
+        result
+    }
 
 // Renders the full page or one half of it so that the slice fills targetWidthPx exactly.
 private fun renderPdfSlice(renderer: PdfRenderer, slot: PdfSlot, targetWidthPx: Int): Bitmap =

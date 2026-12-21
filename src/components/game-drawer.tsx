@@ -27,10 +27,12 @@ import {
   Layers,
   Image as ImageIcon,
   Bookmark,
+  Share2,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
 import { cn, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
+import { formatGameSnippet } from "@/lib/telegram-share";
 import { MarkdownView } from "./markdown-view";
 import { BggLogo, PdfLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
 
@@ -123,6 +125,7 @@ export function GameDetailDrawer({
   const [editingPlays, setEditingPlays] = useState(false);
   const [playsDraft, setPlaysDraft] = useState("");
   const [showSimilar, setShowSimilar] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
 
   useEffect(() => {
     setPlayCountLocal(game?.playsCount ?? 0);
@@ -435,6 +438,38 @@ export function GameDetailDrawer({
               </div>
 
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const text = formatGameSnippet(
+                      game,
+                      ownerUsername,
+                      window.location.origin,
+                      lang
+                    );
+                    await navigator.clipboard.writeText(text).catch(() => {});
+                    setCopiedShare(true);
+                    setTimeout(() => setCopiedShare(false), 1800);
+                  }}
+                  title={lang === "ru" ? "Скопировать для Telegram" : "Copy Telegram snippet"}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:border-accent hover:text-accent cursor-pointer transition-colors"
+                >
+                  {copiedShare ? (
+                    <Check className="h-3.5 w-3.5 text-success" strokeWidth={1.75} />
+                  ) : (
+                    <Share2 className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+                  )}
+                  <span className="hidden sm:inline">
+                    {copiedShare
+                      ? lang === "ru"
+                        ? "Скопировано"
+                        : "Copied"
+                      : lang === "ru"
+                        ? "Поделиться"
+                        : "Share"}
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() =>

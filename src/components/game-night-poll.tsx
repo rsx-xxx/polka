@@ -18,6 +18,7 @@ import type { PublicUser } from "@/lib/auth";
 import type { ShelfGameDTO } from "@/lib/queries";
 import type { GameNightEvent } from "@/db/schema";
 import { cn, formatPlayers, formatWeight } from "@/lib/utils";
+import { buildTelegramShareUrl, formatGameNightSnippet } from "@/lib/telegram-share";
 import { GameDetailDrawer } from "./game-drawer";
 
 interface VoteRow {
@@ -192,7 +193,13 @@ export function GameNightPoll({
             <button
               type="button"
               onClick={() => {
-                navigator.clipboard.writeText(window.location.href);
+                const snippet = formatGameNightSnippet(
+                  event,
+                  featuredGame || null,
+                  window.location.origin,
+                  lang
+                );
+                navigator.clipboard.writeText(snippet);
                 setCopiedLink(true);
                 setTimeout(() => setCopiedLink(false), 2000);
               }}

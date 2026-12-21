@@ -51,6 +51,43 @@ export function AccountSettings({ user }: { user: PublicUser }) {
   const [addingKey, setAddingKey] = useState(false);
   const [keyMsg, setKeyMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // App update check state
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<{
+    tag?: string;
+    htmlUrl?: string;
+    apkUrl?: string | null;
+    error?: string;
+  } | null>(null);
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdate(true);
+    setUpdateInfo(null);
+    try {
+      const res = await fetch("/api/app/latest-release");
+      const data = await res.json();
+      if (!res.ok) {
+        setUpdateInfo({
+          error:
+            data.error ||
+            (lang === "ru" ? "Не удалось проверить обновления" : "Failed to check updates"),
+        });
+      } else {
+        setUpdateInfo({
+          tag: data.tag,
+          htmlUrl: data.htmlUrl,
+          apkUrl: data.apkUrl,
+        });
+      }
+    } catch {
+      setUpdateInfo({
+        error: lang === "ru" ? "Ошибка сети" : "Network error",
+      });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
   const loadPasskeys = async () => {
     setLoadingKeys(true);
     try {
@@ -580,6 +617,75 @@ export function AccountSettings({ user }: { user: PublicUser }) {
             </button>
           </div>
         </form>
+      </section>
+
+      {/* App Version, GitHub & Update Check */}
+      <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-fg">
+              {lang === "ru" ? "Приложение и обновления" : "App & Updates"}
+            </h2>
+            <p className="font-mono text-xs text-fg-subtle">
+              Polka · v0.0.5-pre ·{" "}
+              <a
+                href="https://github.com/rsx-xxx/polka"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-accent hover:underline"
+              >
+                github.com/rsx-xxx/polka
+              </a>
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={checkingUpdate}
+            onClick={handleCheckUpdates}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-3.5 py-2 text-xs font-medium text-fg hover:border-accent hover:text-accent cursor-pointer disabled:opacity-50 transition-colors"
+          >
+            {checkingUpdate && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <span>
+              {lang === "ru" ? "Проверить обновления" : "Check for updates"}
+            </span>
+          </button>
+        </div>
+
+        {updateInfo && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-bg px-3.5 py-2.5 text-xs">
+            {updateInfo.error ? (
+              <span className="text-danger">{updateInfo.error}</span>
+            ) : (
+              <>
+                <span className="text-fg-muted">
+                  {lang === "ru"
+                    ? `Последний релиз: ${updateInfo.tag}`
+                    : `Latest release: ${updateInfo.tag}`}
+                </span>
+                <div className="flex items-center gap-2">
+                  {updateInfo.apkUrl && (
+                    <a
+                      href={updateInfo.apkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-accent-fg hover:opacity-90"
+                    >
+                      <span>{lang === "ru" ? "Скачать APK" : "Download APK"}</span>
+                    </a>
+                  )}
+                  <a
+                    href={updateInfo.htmlUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-fg-subtle hover:text-accent"
+                  >
+                    GitHub →
+                  </a>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );

@@ -49,6 +49,7 @@ export interface ShelfGameDTO extends Game {
   playsCount: number;
   likesCount: number;
   likedByMe: boolean;
+  likedByUsernames: string[];
   friendsStatus: FriendGameStatus[];
   myStatus: "owns" | "wishlist" | null;
 }
@@ -159,10 +160,8 @@ export async function getShelfDataByUsername(
     }
   }
 
-  const allLikes =
-    gameIds.length > 0
-      ? db.select().from(gameLikes).where(inArray(gameLikes.gameId, gameIds)).all()
-      : [];
+  // Load all likes across all libraries so likes are shared globally for the same game
+  const allLikes = db.select().from(gameLikes).all();
   const likesByGame = new Map<number, number[]>();
   for (const lk of allLikes) {
     const arr = likesByGame.get(lk.gameId) || [];
@@ -198,6 +197,7 @@ export async function getShelfDataByUsername(
     const gTitle = normKey(g.titleEn);
     const friends: FriendGameStatus[] = [];
     const seenUser = new Set<number>();
+    const likerSet = new Set<number>(likesByGame.get(g.id) || []);
     let myStatus: "owns" | "wishlist" | null = null;
 
     for (const og of otherBaseGames) {
@@ -206,6 +206,10 @@ export async function getShelfDataByUsername(
         (g.teseraAlias && og.teseraAlias === g.teseraAlias) ||
         (gTitle && normKey(og.titleEn) === gTitle);
       if (!matched) continue;
+
+      for (const uid of likesByGame.get(og.id) || []) {
+        likerSet.add(uid);
+      }
 
       const status: "owns" | "wishlist" = og.isOwned ? "owns" : "wishlist";
       if (viewerUserId && og.ownerId === viewerUserId) {
@@ -225,10 +229,14 @@ export async function getShelfDataByUsername(
       });
     }
 
-    const likers = likesByGame.get(g.id) || [];
+    const likers = Array.from(likerSet);
+    const likedByUsernames = likers
+      .map((uid) => allUsersMap.get(uid)?.username)
+      .filter((u): u is string => Boolean(u));
     return {
       likesCount: likers.length,
-      likedByMe: Boolean(viewerUserId && likers.includes(viewerUserId)),
+      likedByMe: Boolean(viewerUserId && likerSet.has(viewerUserId)),
+      likedByUsernames,
       friendsStatus: friends,
       myStatus,
     };

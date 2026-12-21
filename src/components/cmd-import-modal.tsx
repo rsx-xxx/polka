@@ -3,13 +3,15 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Search, Loader2, Plus, Check, X, ExternalLink, Layers } from "lucide-react";
+import { Search, Loader2, Plus, Check, X, ExternalLink, Layers, Heart } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { ImportSearchCandidate } from "@/lib/importers/types";
 import { cn } from "@/lib/utils";
 
 export interface CandidateWithStatus extends ImportSearchCandidate {
   alreadyOnShelf?: boolean;
+  likesCount?: number;
+  likedByUsernames?: string[];
 }
 
 export function CmdImportModal({ enabled }: { enabled: boolean }) {
@@ -409,10 +411,24 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
                         </div>
 
                         <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5">
-                          <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
-                            {item.source}
-                            {item.bggId ? ` · #${item.bggId}` : ""}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                              {item.source}
+                              {item.bggId ? ` · #${item.bggId}` : ""}
+                            </span>
+                            {(item.likesCount ?? 0) > 0 && (
+                              <span
+                                title={
+                                  (lang === "ru" ? "Понравилось: " : "Liked by: ") +
+                                  (item.likedByUsernames || []).map((u) => `@${u}`).join(", ")
+                                }
+                                className="inline-flex items-center gap-1 font-mono text-[11px] text-rose-400"
+                              >
+                                <Heart className="h-3 w-3 fill-current" strokeWidth={1.75} />
+                                <span>{item.likesCount}</span>
+                              </span>
+                            )}
+                          </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
                             {!item.alreadyOnShelf && !item.isExpansion && (

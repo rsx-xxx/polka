@@ -35,6 +35,7 @@ import {
   Trophy,
   CalendarDays,
   Sparkles,
+  Settings,
 } from "lucide-react";
 import { BggLogo } from "./brand-icons";
 import { useUI } from "@/lib/i18n";
@@ -189,7 +190,7 @@ export function ShelfExplorer({
   const [clonedStatus, setClonedStatus] = useState<Record<number, "owns" | "wishlist">>({});
   const [addedRecIds, setAddedRecIds] = useState<Record<number, boolean>>({});
   const [likeOverrides, setLikeOverrides] = useState<
-    Record<number, { liked: boolean; count: number }>
+    Record<number, { liked: boolean; count: number; usernames: string[] }>
   >({});
 
   const handleToggleLike = async (e: React.MouseEvent, game: ShelfGameDTO) => {
@@ -198,12 +199,17 @@ export function ShelfExplorer({
     const prev = likeOverrides[game.id] ?? {
       liked: game.likedByMe,
       count: game.likesCount,
+      usernames: game.likedByUsernames || [],
     };
+    const nextUsernames = prev.liked
+      ? prev.usernames.filter((u) => u !== currentUser.username)
+      : Array.from(new Set([...prev.usernames, currentUser.username]));
     setLikeOverrides((m) => ({
       ...m,
       [game.id]: {
         liked: !prev.liked,
         count: Math.max(0, prev.count + (prev.liked ? -1 : 1)),
+        usernames: nextUsernames,
       },
     }));
     const res = await fetch(`/api/games/${game.id}/like`, { method: "POST" });
@@ -211,7 +217,13 @@ export function ShelfExplorer({
       const data = await res.json();
       setLikeOverrides((m) => ({
         ...m,
-        [game.id]: { liked: data.liked, count: data.likesCount },
+        [game.id]: {
+          liked: data.liked,
+          count: data.likesCount,
+          usernames: Array.isArray(data.likedByUsernames)
+            ? data.likedByUsernames
+            : nextUsernames,
+        },
       }));
     }
   };
@@ -787,7 +799,7 @@ export function ShelfExplorer({
       {/* Subtle studio-lit warm editorial atmosphere */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_65%_70%_at_18%_0%,rgba(217,155,56,0.10),transparent_70%)]" />
 
-      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 py-8 sm:py-11 space-y-8">
+      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 pt-6 pb-24 sm:py-11 space-y-6 sm:space-y-8">
         {/* Editorial Shelf Hero Header */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-border pb-6">
           <div className="flex items-start sm:items-center gap-5 sm:gap-6">
@@ -1378,9 +1390,23 @@ export function ShelfExplorer({
                             </div>
 
                             <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5">
-                              <span className="font-mono text-[10px] uppercase text-fg-subtle">
-                                {item.source}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-[10px] uppercase text-fg-subtle">
+                                  {item.source}
+                                </span>
+                                {(item.likesCount ?? 0) > 0 && (
+                                  <span
+                                    title={
+                                      (lang === "ru" ? "Понравилось: " : "Liked by: ") +
+                                      (item.likedByUsernames || []).map((u) => `@${u}`).join(", ")
+                                    }
+                                    className="inline-flex items-center gap-1 font-mono text-[11px] text-rose-400"
+                                  >
+                                    <Heart className="h-3 w-3 fill-current" strokeWidth={1.75} />
+                                    <span>{item.likesCount}</span>
+                                  </span>
+                                )}
+                              </div>
                               <button
                                 type="button"
                                 disabled={Boolean(item.alreadyOnShelf) || isBusy}
@@ -1507,42 +1533,75 @@ export function ShelfExplorer({
                           )}
                         </div>
 
-                        {/* Friends who own or wishlisted this game */}
-                        {game.friendsStatus && game.friendsStatus.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 border-t border-border pt-2">
-                            {game.friendsStatus.slice(0, 2).map((fr) => (
-                              <Link
-                                key={fr.userId}
-                                href={`/u/${fr.username}`}
-                                onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
-                              >
-                                {fr.avatarUrl ? (
-                                  // eslint-disable-next-line @next/next/no-img-element
-                                  <img
-                                    src={fr.avatarUrl}
-                                    alt={`@${fr.username}`}
-                                    className="h-3.5 w-3.5 rounded-full object-cover"
-                                  />
-                                ) : (
-                                  <span
-                                    className="h-2.5 w-2.5 rounded-full shrink-0"
-                                    style={{ backgroundColor: fr.avatarColor }}
-                                  />
-                                )}
-                                <span className="truncate max-w-[140px]">
-                                  {fr.status === "owns"
-                                    ? lang === "ru"
-                                      ? `у @${fr.username}`
-                                      : `@${fr.username} owns`
-                                    : lang === "ru"
-                                      ? `в вишлисте @${fr.username}`
-                                      : `in @${fr.username}'s wishlist`}
-                                </span>
-                              </Link>
-                            ))}
-                          </div>
-                        )}
+                        {/* Friends who also own or wishlisted this game */}
+                        {game.friendsStatus && game.friendsStatus.length > 0 && (() => {
+                          const alsoOwns = game.friendsStatus.filter((f) => f.status === "owns");
+                          const alsoWish = game.friendsStatus.filter((f) => f.status === "wishlist");
+                          return (
+                            <div className="space-y-1.5 border-t border-border pt-2">
+                              {alsoOwns.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[10px] font-medium text-fg-subtle">
+                                    {lang === "ru" ? "Также у:" : "Also owns:"}
+                                  </span>
+                                  {alsoOwns.slice(0, 3).map((fr) => (
+                                    <Link
+                                      key={fr.userId}
+                                      href={`/u/${fr.username}`}
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="inline-flex items-center gap-1 rounded-full border border-border-strong bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
+                                    >
+                                      {fr.avatarUrl ? (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img
+                                          src={fr.avatarUrl}
+                                          alt={`@${fr.username}`}
+                                          className="h-3.5 w-3.5 rounded-full object-cover"
+                                        />
+                                      ) : (
+                                        <span
+                                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                                          style={{ backgroundColor: fr.avatarColor }}
+                                        />
+                                      )}
+                                      <span className="truncate max-w-[110px]">@{fr.username}</span>
+                                    </Link>
+                                  ))}
+                                </div>
+                              )}
+                              {alsoWish.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[10px] font-medium text-fg-subtle">
+                                    {lang === "ru" ? "В вишлисте:" : "Wishlist:"}
+                                  </span>
+                                  {alsoWish.slice(0, 3).map((fr) => (
+                                    <Link
+                                      key={fr.userId}
+                                      href={`/u/${fr.username}`}
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="inline-flex items-center gap-1 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
+                                    >
+                                      {fr.avatarUrl ? (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img
+                                          src={fr.avatarUrl}
+                                          alt={`@${fr.username}`}
+                                          className="h-3.5 w-3.5 rounded-full object-cover"
+                                        />
+                                      ) : (
+                                        <span
+                                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                                          style={{ backgroundColor: fr.avatarColor }}
+                                        />
+                                      )}
+                                      <span className="truncate max-w-[110px]">@{fr.username}</span>
+                                    </Link>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5 font-mono text-[11px] text-fg-muted tabular-nums">
                           {(() => {
@@ -1659,21 +1718,25 @@ export function ShelfExplorer({
                             const lk = likeOverrides[game.id] ?? {
                               liked: game.likedByMe,
                               count: game.likesCount,
+                              usernames: game.likedByUsernames || [],
                             };
+                            const likedByLabel =
+                              lk.usernames.length > 0
+                                ? (lang === "ru" ? "Понравилось: " : "Liked by: ") +
+                                  lk.usernames.map((u) => `@${u}`).join(", ")
+                                : currentUser
+                                  ? lang === "ru"
+                                    ? "Нравится"
+                                    : "Like"
+                                  : lang === "ru"
+                                    ? "Войдите, чтобы оценить"
+                                    : "Sign in to like";
                             return (
                               <button
                                 type="button"
                                 disabled={!currentUser}
                                 onClick={(e) => handleToggleLike(e, game)}
-                                title={
-                                  currentUser
-                                    ? lang === "ru"
-                                      ? "Нравится"
-                                      : "Like"
-                                    : lang === "ru"
-                                      ? "Войдите, чтобы оценить"
-                                      : "Sign in to like"
-                                }
+                                title={likedByLabel}
                                 className={cn(
                                   "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors",
                                   lk.liked
@@ -1921,12 +1984,21 @@ export function ShelfExplorer({
                           const lk = likeOverrides[game.id] ?? {
                             liked: game.likedByMe,
                             count: game.likesCount,
+                            usernames: game.likedByUsernames || [],
                           };
+                          const likedByLabel =
+                            lk.usernames.length > 0
+                              ? (lang === "ru" ? "Понравилось: " : "Liked by: ") +
+                                lk.usernames.map((u) => `@${u}`).join(", ")
+                              : lang === "ru"
+                                ? "Нравится"
+                                : "Like";
                           return (
                             <button
                               type="button"
                               disabled={!currentUser}
                               onClick={(e) => handleToggleLike(e, game)}
+                              title={likedByLabel}
                               className={cn(
                                 "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors",
                                 lk.liked
@@ -1945,40 +2017,72 @@ export function ShelfExplorer({
                         })()}
                       </div>
 
-                      {game.friendsStatus && game.friendsStatus.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {game.friendsStatus.slice(0, 2).map((fr) => (
-                            <Link
-                              key={fr.userId}
-                              href={`/u/${fr.username}`}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
-                            >
-                              {fr.avatarUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={fr.avatarUrl}
-                                  alt={`@${fr.username}`}
-                                  className="h-3.5 w-3.5 rounded-full object-cover"
-                                />
-                              ) : (
-                                <span
-                                  className="h-2.5 w-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: fr.avatarColor }}
-                                />
-                              )}
-                              <span className="truncate max-w-[140px]">
-                                {fr.status === "owns"
-                                  ? lang === "ru"
-                                    ? `у @${fr.username}`
-                                    : `@${fr.username} owns`
-                                  : lang === "ru"
-                                    ? `в вишлисте @${fr.username}`
-                                    : `in @${fr.username}'s wishlist`}
-                              </span>
-                            </Link>
-                          ))}
-                        </div>
-                      )}
+                      {game.friendsStatus && game.friendsStatus.length > 0 && (() => {
+                        const alsoOwns = game.friendsStatus.filter((f) => f.status === "owns");
+                        const alsoWishes = game.friendsStatus.filter((f) => f.status === "wishlist");
+                        return (
+                          <div className="space-y-1 pt-1">
+                            {alsoOwns.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="text-[10px] font-medium text-fg-subtle mr-0.5">
+                                  {lang === "ru" ? "Также у:" : "Also owns:"}
+                                </span>
+                                {alsoOwns.slice(0, 3).map((fr) => (
+                                  <Link
+                                    key={fr.userId}
+                                    href={`/u/${fr.username}`}
+                                    className="inline-flex items-center gap-1 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
+                                  >
+                                    {fr.avatarUrl ? (
+                                      // eslint-disable-next-line @next/next/no-img-element
+                                      <img
+                                        src={fr.avatarUrl}
+                                        alt={`@${fr.username}`}
+                                        className="h-3.5 w-3.5 rounded-full object-cover"
+                                      />
+                                    ) : (
+                                      <span
+                                        className="h-2.5 w-2.5 rounded-full shrink-0"
+                                        style={{ backgroundColor: fr.avatarColor }}
+                                      />
+                                    )}
+                                    <span className="truncate max-w-[110px]">@{fr.username}</span>
+                                  </Link>
+                                ))}
+                              </div>
+                            )}
+                            {alsoWishes.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="text-[10px] font-medium text-fg-subtle mr-0.5">
+                                  {lang === "ru" ? "В вишлисте:" : "Wishlist:"}
+                                </span>
+                                {alsoWishes.slice(0, 2).map((fr) => (
+                                  <Link
+                                    key={fr.userId}
+                                    href={`/u/${fr.username}`}
+                                    className="inline-flex items-center gap-1 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
+                                  >
+                                    {fr.avatarUrl ? (
+                                      // eslint-disable-next-line @next/next/no-img-element
+                                      <img
+                                        src={fr.avatarUrl}
+                                        alt={`@${fr.username}`}
+                                        className="h-3.5 w-3.5 rounded-full object-cover"
+                                      />
+                                    ) : (
+                                      <span
+                                        className="h-2.5 w-2.5 rounded-full shrink-0"
+                                        style={{ backgroundColor: fr.avatarColor }}
+                                      />
+                                    )}
+                                    <span className="truncate max-w-[110px]">@{fr.username}</span>
+                                  </Link>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {isOwner ? (
@@ -2914,6 +3018,60 @@ export function ShelfExplorer({
           </div>
         </div>
       )}
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border-strong bg-bg/95 backdrop-blur-md">
+        <div className="grid grid-cols-4 h-14">
+          <button
+            type="button"
+            onClick={() => setActiveTab("shelf")}
+            className={cn(
+              "flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors",
+              activeTab === "shelf" ? "text-accent" : "text-fg-subtle"
+            )}
+          >
+            <Library className="h-4 w-4" strokeWidth={1.8} />
+            <span>{t("shelf")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("wishlist")}
+            className={cn(
+              "flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors",
+              activeTab === "wishlist" ? "text-accent" : "text-fg-subtle"
+            )}
+          >
+            <Bookmark className="h-4 w-4" strokeWidth={1.8} />
+            <span>{lang === "ru" ? "Вишлист" : "Wishlist"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("nights")}
+            className={cn(
+              "flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors",
+              activeTab === "nights" ? "text-accent" : "text-fg-subtle"
+            )}
+          >
+            <CalendarDays className="h-4 w-4" strokeWidth={1.8} />
+            <span>{t("nights")}</span>
+          </button>
+          <Link
+            href={currentUser ? "/settings" : "/login"}
+            className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-fg-subtle hover:text-accent transition-colors"
+          >
+            <Settings className="h-4 w-4" strokeWidth={1.8} />
+            <span>
+              {currentUser
+                ? lang === "ru"
+                  ? "Настройки"
+                  : "Settings"
+                : lang === "ru"
+                  ? "Войти"
+                  : "Sign in"}
+            </span>
+          </Link>
+        </div>
+      </nav>
 
       {/* Slide-over Game Detail Drawer */}
       <GameDetailDrawer

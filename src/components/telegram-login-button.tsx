@@ -19,7 +19,7 @@ export function TelegramLoginButton({
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
-  const botUsername = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME;
+  const botUsername = (process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || "").replace(/^@/, "");
 
   useEffect(() => {
     if (!botUsername || !containerRef.current) return;

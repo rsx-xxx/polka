@@ -5,6 +5,13 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname),
   serverExternalPackages: ["better-sqlite3"],
+  env: {
+    NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: (
+      process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ||
+      process.env.TG_BOT_USERNAME ||
+      ""
+    ).replace(/^@/, ""),
+  },
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "cf.geekdo-images.com" },

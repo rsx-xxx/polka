@@ -46,7 +46,7 @@ function sanitizeUsername(raw: string | undefined, fallbackId: string): string {
 }
 
 export async function POST(req: Request) {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+  const botToken = process.env.TELEGRAM_BOT_TOKEN || process.env.TG_BOT_TOKEN;
   if (!botToken) {
     return NextResponse.json(
       { error: "Telegram login is not configured on this server (missing TELEGRAM_BOT_TOKEN)" },

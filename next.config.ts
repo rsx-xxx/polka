@@ -1,11 +1,24 @@
+import { execSync } from "node:child_process";
 import path from "node:path";
 import type { NextConfig } from "next";
+
+function detectAppVersion(): string {
+  if (process.env.NEXT_PUBLIC_APP_VERSION) return process.env.NEXT_PUBLIC_APP_VERSION;
+  try {
+    return execSync("git describe --tags --abbrev=0", { stdio: ["ignore", "pipe", "ignore"] })
+      .toString()
+      .trim();
+  } catch {
+    return "v1.1.0";
+  }
+}
 
 const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname),
   serverExternalPackages: ["better-sqlite3"],
   env: {
+    NEXT_PUBLIC_APP_VERSION: detectAppVersion(),
     NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: (
       process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ||
       process.env.TG_BOT_USERNAME ||

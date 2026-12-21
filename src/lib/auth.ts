@@ -18,8 +18,12 @@ export type PublicUser = Pick<
   | "avatarColor"
   | "avatarUrl"
   | "bggUsername"
+  | "notifyTelegramComments"
+  | "hideOtherComments"
   | "isAdmin"
->;
+> & {
+  telegramLinked: boolean;
+};
 
 export type PublicEvent = Omit<
   GameNightEvent,
@@ -72,6 +76,9 @@ export function toPublicUser(u: User): PublicUser {
     avatarColor: u.avatarColor,
     avatarUrl: u.avatarUrl,
     bggUsername: u.bggUsername ?? null,
+    notifyTelegramComments: Boolean(u.notifyTelegramComments),
+    hideOtherComments: Boolean(u.hideOtherComments),
+    telegramLinked: Boolean(u.telegramId),
     isAdmin: u.isAdmin,
   };
 }

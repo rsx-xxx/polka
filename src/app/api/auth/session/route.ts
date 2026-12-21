@@ -70,6 +70,8 @@ const patchAccountSchema = z.object({
   displayName: z.string().trim().min(1).max(40).optional(),
   bioEn: z.string().trim().max(240).nullable().optional(),
   bioRu: z.string().trim().max(240).nullable().optional(),
+  notifyTelegramComments: z.boolean().optional(),
+  hideOtherComments: z.boolean().optional(),
   currentPassword: z.string().min(1).max(128).optional(),
   newPassword: z.string().min(8, "Password must be at least 8 characters").max(128).optional(),
 });
@@ -103,6 +105,12 @@ export async function PATCH(req: Request) {
     if (body.displayName !== undefined) updates.displayName = body.displayName;
     if (body.bioEn !== undefined) updates.bioEn = body.bioEn;
     if (body.bioRu !== undefined) updates.bioRu = body.bioRu;
+    if (body.notifyTelegramComments !== undefined) {
+      updates.notifyTelegramComments = body.notifyTelegramComments;
+    }
+    if (body.hideOtherComments !== undefined) {
+      updates.hideOtherComments = body.hideOtherComments;
+    }
 
     if (body.newPassword) {
       if (fullUser.passwordHash) {

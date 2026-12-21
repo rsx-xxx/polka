@@ -141,3 +141,13 @@ export async function POST(req: Request) {
   await setSessionCookie(token, expiresAt);
   return NextResponse.json({ user: toPublicUser(user) });
 }
+
+export async function DELETE() {
+  const current = await getCurrentUser();
+  if (!current) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  db.update(users)
+    .set({ telegramId: null })
+    .where(eq(users.id, current.id))
+    .run();
+  return NextResponse.json({ ok: true });
+}

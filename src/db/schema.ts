@@ -24,6 +24,12 @@ export const users = sqliteTable("users", {
   googleAccessToken: text("google_access_token"),
   googleRefreshToken: text("google_refresh_token"),
   googleTokenExpiresAt: integer("google_token_expires_at", { mode: "timestamp_ms" }),
+  notifyTelegramComments: integer("notify_telegram_comments", { mode: "boolean" })
+    .notNull()
+    .default(false),
+  hideOtherComments: integer("hide_other_comments", { mode: "boolean" })
+    .notNull()
+    .default(false),
   isAdmin: integer("is_admin", { mode: "boolean" }).notNull().default(false),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
@@ -176,6 +182,7 @@ export const comments = sqliteTable("comments", {
   authorId: integer("author_id")
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
+  replyToCommentId: integer("reply_to_comment_id"),
   body: text("body").notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()

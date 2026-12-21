@@ -191,6 +191,7 @@ CREATE TABLE IF NOT EXISTS comments (
   target_type TEXT NOT NULL,
   target_id INTEGER NOT NULL,
   author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reply_to_comment_id INTEGER,
   body TEXT NOT NULL,
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
 );
@@ -240,6 +241,18 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   }
   if (!userCols.includes("google_token_expires_at")) {
     sqlite.exec("ALTER TABLE users ADD COLUMN google_token_expires_at INTEGER;");
+  }
+  if (!userCols.includes("notify_telegram_comments")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN notify_telegram_comments INTEGER NOT NULL DEFAULT 0;");
+  }
+  if (!userCols.includes("hide_other_comments")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN hide_other_comments INTEGER NOT NULL DEFAULT 0;");
+  }
+  const commentCols = (sqlite.prepare("PRAGMA table_info(comments)").all() as Array<{ name: string }>).map(
+    (c) => c.name
+  );
+  if (!commentCols.includes("reply_to_comment_id")) {
+    sqlite.exec("ALTER TABLE comments ADD COLUMN reply_to_comment_id INTEGER;");
   }
   const gameCols = (sqlite.prepare("PRAGMA table_info(games)").all() as Array<{ name: string }>).map(
     (c) => c.name

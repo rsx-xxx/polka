@@ -108,6 +108,17 @@ export function GameDetailDrawer({
   const [newExtUrl, setNewExtUrl] = useState("");
   const [newExtLabel, setNewExtLabel] = useState("");
   const [savingTgUrl, setSavingTgUrl] = useState(false);
+  const [editingFullGame, setEditingFullGame] = useState(false);
+  const [editTitleEn, setEditTitleEn] = useState("");
+  const [editTitleRu, setEditTitleRu] = useState("");
+  const [editTaglineEn, setEditTaglineEn] = useState("");
+  const [editTaglineRu, setEditTaglineRu] = useState("");
+  const [editDescEn, setEditDescEn] = useState("");
+  const [editDescRu, setEditDescRu] = useState("");
+  const [editYear, setEditYear] = useState("");
+  const [editMechs, setEditMechs] = useState("");
+  const [editCoverUrl, setEditCoverUrl] = useState("");
+  const [savingFullGame, setSavingFullGame] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [playInlineVideo, setPlayInlineVideo] = useState(false);
   const [autoGallery, setAutoGallery] = useState<string[] | null>(null);
@@ -269,6 +280,7 @@ export function GameDetailDrawer({
     setInspectedExpId(null);
     setPlayInlineVideo(false);
     setAutoGallery(null);
+    setEditingFullGame(false);
   }, [game]);
 
   // Automatically fetch component & table setup photos when a game has none cached yet
@@ -634,16 +646,228 @@ export function GameDetailDrawer({
                 </div>
 
                 <div className="flex-1 space-y-3">
-                  <div>
-                    <h2 className="text-xl font-semibold tracking-tight text-fg">
-                      {pick(game.titleEn, game.titleRu)}
-                    </h2>
-                    {game.titleRu && game.titleEn !== game.titleRu && (
-                      <p className="text-xs text-fg-subtle mt-0.5">
-                        {lang === "ru" ? game.titleEn : game.titleRu}
-                      </p>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="text-xl font-semibold tracking-tight text-fg">
+                        {pick(game.titleEn, game.titleRu)}
+                      </h2>
+                      {game.titleRu && game.titleEn !== game.titleRu && (
+                        <p className="text-xs text-fg-subtle mt-0.5">
+                          {lang === "ru" ? game.titleEn : game.titleRu}
+                        </p>
+                      )}
+                    </div>
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditTitleEn(game.titleEn || "");
+                          setEditTitleRu(game.titleRu || "");
+                          setEditTaglineEn(game.taglineEn || "");
+                          setEditTaglineRu(game.taglineRu || "");
+                          setEditDescEn(game.descEn || "");
+                          setEditDescRu(game.descRu || "");
+                          setEditYear(game.yearPublished ? String(game.yearPublished) : "");
+                          setEditMechs((game.mechanics || []).join(", "));
+                          setEditCoverUrl(game.coverUrl || "");
+                          setMinPDraft(String(game.minPlayers));
+                          setMaxPDraft(String(game.maxPlayers));
+                          setMinTimeDraft(String(game.minPlayTime || game.playTimeMin));
+                          setMaxTimeDraft(String(game.maxPlayTime || game.playTimeMin));
+                          setWeightDraft(game.weight > 0 ? String(game.weight) : "");
+                          setEditingFullGame((v) => !v);
+                        }}
+                        className="shrink-0 inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg-muted hover:border-accent hover:text-accent cursor-pointer transition-colors"
+                      >
+                        <span>✎</span>
+                        <span>{lang === "ru" ? "Изменить" : "Edit"}</span>
+                      </button>
                     )}
                   </div>
+
+                  {isOwner && editingFullGame && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setSavingFullGame(true);
+                        try {
+                          const minP = Math.max(1, Math.min(30, Number(minPDraft) || game.minPlayers));
+                          const maxP = Math.max(minP, Math.min(30, Number(maxPDraft) || game.maxPlayers));
+                          const minT = Math.max(5, Math.min(1200, Number(minTimeDraft) || game.minPlayTime));
+                          const maxT = Math.max(minT, Math.min(1200, Number(maxTimeDraft) || game.maxPlayTime));
+                          const wNum = Number(weightDraft.replace(",", "."));
+                          const yNum = Number(editYear.trim());
+                          const mechs = editMechs
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean)
+                            .slice(0, 20);
+                          const res = await fetch(`/api/games/${game.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              titleEn: editTitleEn.trim() || editTitleRu.trim() || game.titleEn,
+                              titleRu: editTitleRu.trim() || null,
+                              taglineEn: editTaglineEn.trim() || null,
+                              taglineRu: editTaglineRu.trim() || null,
+                              descEn: editDescEn.trim() || null,
+                              descRu: editDescRu.trim() || null,
+                              yearPublished: yNum >= 1800 && yNum <= 2100 ? yNum : null,
+                              minPlayers: minP,
+                              maxPlayers: maxP,
+                              minPlayTime: minT,
+                              maxPlayTime: maxT,
+                              playTimeMin: maxT,
+                              weight: Number.isFinite(wNum) && wNum >= 0 && wNum <= 5 ? Number(wNum.toFixed(2)) : game.weight,
+                              mechanics: mechs,
+                              coverUrl: editCoverUrl.trim() || null,
+                            }),
+                          });
+                          if (res.ok) {
+                            setEditingFullGame(false);
+                            router.refresh();
+                          }
+                        } finally {
+                          setSavingFullGame(false);
+                        }
+                      }}
+                      className="rounded-xl border border-border-strong bg-surface p-3.5 space-y-2.5"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          value={editTitleEn}
+                          onChange={(e) => setEditTitleEn(e.target.value)}
+                          placeholder="Title (EN)"
+                          className="rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <input
+                          value={editTitleRu}
+                          onChange={(e) => setEditTitleRu(e.target.value)}
+                          placeholder="Название (RU)"
+                          className="rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <input
+                          value={editTaglineEn}
+                          onChange={(e) => setEditTaglineEn(e.target.value)}
+                          placeholder="Short tagline (EN)"
+                          className="rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <input
+                          value={editTaglineRu}
+                          onChange={(e) => setEditTaglineRu(e.target.value)}
+                          placeholder="Короткое описание (RU)"
+                          className="rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
+                        />
+                      </div>
+                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                        <input
+                          type="number"
+                          value={minPDraft}
+                          onChange={(e) => setMinPDraft(e.target.value)}
+                          placeholder="Min P"
+                          className="rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <input
+                          type="number"
+                          value={maxPDraft}
+                          onChange={(e) => setMaxPDraft(e.target.value)}
+                          placeholder="Max P"
+                          className="rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <input
+                          type="number"
+                          value={minTimeDraft}
+                          onChange={(e) => setMinTimeDraft(e.target.value)}
+                          placeholder="Min m"
+                          className="rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <input
+                          type="number"
+                          value={maxTimeDraft}
+                          onChange={(e) => setMaxTimeDraft(e.target.value)}
+                          placeholder="Max m"
+                          className="rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <input
+                          value={weightDraft}
+                          onChange={(e) => setWeightDraft(e.target.value)}
+                          placeholder="Weight"
+                          className="rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <input
+                          type="number"
+                          value={editYear}
+                          onChange={(e) => setEditYear(e.target.value)}
+                          placeholder="Year"
+                          className="rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={editCoverUrl}
+                          onChange={(e) => setEditCoverUrl(e.target.value)}
+                          placeholder={lang === "ru" ? "URL обложки или загрузите файл →" : "Cover URL or upload file →"}
+                          className="min-w-0 flex-1 rounded-md border border-border bg-bg px-2.5 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <label className="shrink-0 rounded-md border border-border-strong bg-bg px-2.5 py-1.5 text-[11px] text-fg-muted hover:border-accent hover:text-accent cursor-pointer">
+                          {lang === "ru" ? "Обложка ↑" : "Cover ↑"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = "";
+                              if (!file) return;
+                              const fd = new FormData();
+                              fd.set("photo", file);
+                              const r = await fetch(`/api/games/${game.id}/photos`, { method: "POST", body: fd });
+                              const d = await r.json();
+                              if (r.ok && d.url) setEditCoverUrl(d.url);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                      <input
+                        value={editMechs}
+                        onChange={(e) => setEditMechs(e.target.value)}
+                        placeholder={lang === "ru" ? "Механики (через запятую)" : "Mechanics (comma-separated)"}
+                        className="w-full rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
+                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <textarea
+                          rows={4}
+                          value={editDescEn}
+                          onChange={(e) => setEditDescEn(e.target.value)}
+                          placeholder="Full description (EN)"
+                          className="rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent resize-y"
+                        />
+                        <textarea
+                          rows={4}
+                          value={editDescRu}
+                          onChange={(e) => setEditDescRu(e.target.value)}
+                          placeholder="Полное описание (RU)"
+                          className="rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent resize-y"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingFullGame(false)}
+                          className="rounded-md px-2.5 py-1 text-xs text-fg-subtle hover:text-fg cursor-pointer"
+                        >
+                          {lang === "ru" ? "Отмена" : "Cancel"}
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingFullGame}
+                          className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-fg cursor-pointer disabled:opacity-50"
+                        >
+                          {savingFullGame ? "..." : lang === "ru" ? "Сохранить всё" : "Save all"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   {pick(game.taglineEn, game.taglineRu) && (
                     <p className="text-sm text-fg-muted leading-relaxed">

@@ -57,6 +57,11 @@ export function AccountSettings({ user }: { user: PublicUser }) {
   const [bggUsername, setBggUsername] = useState(user.bggUsername || "");
   const [bggSyncing, setBggSyncing] = useState(false);
   const [bggMsg, setBggMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notifyTgComments, setNotifyTgComments] = useState(Boolean(user.notifyTelegramComments));
+  const [hideOtherComments, setHideOtherComments] = useState(Boolean(user.hideOtherComments));
+  const [tgLinked, setTgLinked] = useState(Boolean(user.telegramLinked));
+  const [unlinkingTg, setUnlinkingTg] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
 
   const handleSyncBggCollection = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -662,7 +667,9 @@ export function AccountSettings({ user }: { user: PublicUser }) {
               {lang === "ru" ? "Приложение и обновления" : "App & Updates"}
             </h2>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs text-fg-subtle">Polka · v0.0.7-pre</span>
+              <span className="font-mono text-xs text-fg-subtle">
+                Polka · {process.env.NEXT_PUBLIC_APP_VERSION || "v1.1.0"}
+              </span>
               <a
                 href="https://github.com/rsx-xxx/polka"
                 target="_blank"
@@ -763,17 +770,134 @@ export function AccountSettings({ user }: { user: PublicUser }) {
         )}
       </section>
 
+      {/* Notifications & Comment Privacy */}
+      <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-fg">
+            {lang === "ru" ? "Уведомления и приватность комментариев" : "Notifications & Comment Privacy"}
+          </h2>
+          <p className="text-xs text-fg-subtle">
+            {lang === "ru"
+              ? "Управляйте уведомлениями в Telegram и видимостью комментариев на вашей полке."
+              : "Control Telegram comment alerts and who can see comments on your board."}
+          </p>
+        </div>
+
+        <label className="flex items-start justify-between gap-4 cursor-pointer">
+          <div className="space-y-0.5">
+            <div className="text-xs font-medium text-fg">
+              {lang === "ru"
+                ? "Уведомления о комментариях в Telegram"
+                : "Telegram comment notifications"}
+            </div>
+            <div className="text-[11px] text-fg-subtle">
+              {lang === "ru"
+                ? "Присылать сообщение от бота, когда кто-то комментирует вашу игру, вишлист, игротеку или отвечает вам."
+                : "Receive a bot DM when someone comments on your games, wishlist, game night, or replies to you."}
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={notifyTgComments}
+            disabled={savingPrefs}
+            onChange={async (e) => {
+              const next = e.target.checked;
+              setNotifyTgComments(next);
+              setSavingPrefs(true);
+              try {
+                await fetch("/api/auth/session", {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ notifyTelegramComments: next }),
+                });
+                router.refresh();
+              } finally {
+                setSavingPrefs(false);
+              }
+            }}
+            className="mt-0.5 h-4 w-4 accent-[var(--accent)] cursor-pointer"
+          />
+        </label>
+
+        <label className="flex items-start justify-between gap-4 pt-3 border-t border-border cursor-pointer">
+          <div className="space-y-0.5">
+            <div className="text-xs font-medium text-fg">
+              {lang === "ru"
+                ? "Скрывать чужие комментарии на моей полке"
+                : "Hide other users' comments on my board"}
+            </div>
+            <div className="text-[11px] text-fg-subtle">
+              {lang === "ru"
+                ? "Гости будут видеть только свои комментарии и ваши ответы на них."
+                : "Guests will only see their own comments and your replies to them."}
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={hideOtherComments}
+            disabled={savingPrefs}
+            onChange={async (e) => {
+              const next = e.target.checked;
+              setHideOtherComments(next);
+              setSavingPrefs(true);
+              try {
+                await fetch("/api/auth/session", {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ hideOtherComments: next }),
+                });
+                router.refresh();
+              } finally {
+                setSavingPrefs(false);
+              }
+            }}
+            className="mt-0.5 h-4 w-4 accent-[var(--accent)] cursor-pointer"
+          />
+        </label>
+      </section>
+
       {/* Telegram Sync */}
       <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
         <div>
           <h2 className="text-sm font-semibold text-fg">Telegram</h2>
           <p className="text-xs text-fg-subtle">
-            {lang === "ru"
-              ? "Привяжите Telegram, чтобы подтянуть аватар и @username, и отслеживать опросы игротек."
-              : "Link Telegram to sync your avatar & @username and track Game Night polls."}
+            {tgLinked
+              ? lang === "ru"
+                ? "Ваш Telegram-аккаунт уже привязан — синхронизация работает на всех устройствах."
+                : "Your Telegram account is linked and synced across devices."
+              : lang === "ru"
+                ? "Привяжите Telegram, чтобы входить в 1 клик, получать уведомления и отслеживать опросы игротек."
+                : "Link Telegram for 1-click login, comment alerts, and Game Night poll tracking."}
           </p>
         </div>
-        <TelegramLoginButton mode="link" />
+        {tgLinked ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-bg px-3.5 py-2.5">
+            <span className="text-xs font-medium text-success">
+              ✓ {lang === "ru" ? "Telegram подключён" : "Telegram connected"}
+            </span>
+            <button
+              type="button"
+              disabled={unlinkingTg}
+              onClick={async () => {
+                setUnlinkingTg(true);
+                try {
+                  const res = await fetch("/api/auth/telegram", { method: "DELETE" });
+                  if (res.ok) {
+                    setTgLinked(false);
+                    router.refresh();
+                  }
+                } finally {
+                  setUnlinkingTg(false);
+                }
+              }}
+              className="rounded-md border border-border px-2.5 py-1 text-xs text-fg-muted hover:border-danger hover:text-danger cursor-pointer disabled:opacity-50"
+            >
+              {lang === "ru" ? "Отвязать" : "Unlink"}
+            </button>
+          </div>
+        ) : (
+          <TelegramLoginButton mode="link" />
+        )}
       </section>
 
       {/* Sign Out */}

@@ -8,6 +8,14 @@ import { fetchBggById } from "@/lib/importers/bgg";
 import { slugify } from "@/lib/utils";
 
 const patchGameSchema = z.object({
+  titleEn: z.string().trim().min(1).max(160).optional(),
+  titleRu: z.string().trim().max(160).nullable().optional(),
+  taglineEn: z.string().trim().max(300).nullable().optional(),
+  taglineRu: z.string().trim().max(300).nullable().optional(),
+  descEn: z.string().trim().max(4000).nullable().optional(),
+  descRu: z.string().trim().max(4000).nullable().optional(),
+  yearPublished: z.number().int().min(1800).max(2100).nullable().optional(),
+  mechanics: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   isOwned: z.boolean().optional(),
   isWishlisted: z.boolean().optional(),
   isExpansion: z.boolean().optional(),

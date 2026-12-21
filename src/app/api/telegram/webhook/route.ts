@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import { and, asc, desc, eq, gte, like } from "drizzle-orm";
 import { db } from "@/db";
@@ -44,11 +46,20 @@ interface TgPollAnswer {
   option_ids: number[];
 }
 
+interface TgDocument {
+  file_id: string;
+  file_name?: string;
+  mime_type?: string;
+  file_size?: number;
+}
+
 interface TgMessage {
   message_id: number;
   from?: TgUser;
   chat: { id: number; type: string; title?: string };
   text?: string;
+  caption?: string;
+  document?: TgDocument;
   poll?: TgPoll;
   reply_to_message?: {
     message_id?: number;
@@ -1225,6 +1236,46 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    if (data.startsWith("attachpdf:") && chatId && msgId) {
+      const [, gameIdStr, safeFile] = data.split(":");
+      const gameId = Number(gameIdStr);
+      if (!Number.isInteger(gameId) || !safeFile || !/^[a-z0-9._-]+\.pdf$/i.test(safeFile)) {
+        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Некорректный файл" });
+        return NextResponse.json({ ok: true });
+      }
+      const g = db.select().from(games).where(eq(games.id, gameId)).get();
+      if (!g) {
+        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Игра не найдена" });
+        return NextResponse.json({ ok: true });
+      }
+      const pdfUrl = `/api/rulebooks/files/${safeFile}`;
+      const already = db
+        .select({ id: rulebooks.id })
+        .from(rulebooks)
+        .where(and(eq(rulebooks.gameId, g.id), eq(rulebooks.urlOrPath, pdfUrl)))
+        .get();
+      if (!already) {
+        db.insert(rulebooks)
+          .values({
+            gameId: g.id,
+            language: g.titleRu ? "ru" : "en",
+            category: "base",
+            title: g.titleRu ? "Правила (PDF из Telegram)" : "Rulebook (PDF from Telegram)",
+            type: "pdf",
+            urlOrPath: pdfUrl,
+          })
+          .run();
+      }
+      await tgApi("editMessageText", {
+        chat_id: chatId,
+        message_id: msgId,
+        text: `✅ PDF-правила прикреплены к игре <b>${escapeHtml(g.titleRu || g.titleEn)}</b>!`,
+        parse_mode: "HTML",
+      });
+      await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "PDF сохранён!" });
+      return NextResponse.json({ ok: true });
+    }
+
     await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
     return NextResponse.json({ ok: true });
   }
@@ -1293,6 +1344,86 @@ export async function POST(req: Request) {
       }
     }
     return NextResponse.json({ ok: true });
+  }
+
+  // 3b. Forwarded or uploaded PDF document in private chat -> download real PDF & attach to a game!
+  if (
+    update.message?.document &&
+    update.message.chat.type === "private" &&
+    !update.message.from?.is_bot
+  ) {
+    const doc = update.message.document;
+    const isPdf =
+      (doc.mime_type || "").toLowerCase() === "application/pdf" ||
+      (doc.file_name || "").toLowerCase().endsWith(".pdf");
+    if (isPdf && (!doc.file_size || doc.file_size <= 20 * 1024 * 1024)) {
+      const ownerId = resolveDefaultOwnerId(update.message.from?.id);
+      const token = process.env.TELEGRAM_BOT_TOKEN || process.env.TG_BOT_TOKEN || "";
+      if (ownerId && token) {
+        const fileRes = await tgApi<{ file_path?: string }>("getFile", { file_id: doc.file_id });
+        const filePath = fileRes.result?.file_path;
+        if (fileRes.ok && filePath) {
+          try {
+            const dl = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`, {
+              signal: AbortSignal.timeout(15000),
+            });
+            if (dl.ok) {
+              const bytes = Buffer.from(await dl.arrayBuffer());
+              if (bytes.length >= 4 && bytes.subarray(0, 4).toString("ascii") === "%PDF") {
+                const uploadsDir = path.resolve(
+                  /*turbopackIgnore: true*/ process.env.UPLOADS_DIR || "./data/uploads"
+                );
+                await fs.mkdir(/*turbopackIgnore: true*/ uploadsDir, { recursive: true });
+                const safeFile = `tg-${crypto.randomBytes(6).toString("hex")}.pdf`;
+                await fs.writeFile(
+                  /*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ uploadsDir, safeFile),
+                  bytes
+                );
+
+                const userGames = db
+                  .select()
+                  .from(games)
+                  .where(and(eq(games.ownerId, ownerId), eq(games.isExpansion, false)))
+                  .orderBy(desc(games.createdAt))
+                  .all();
+
+                const hay = `${doc.file_name || ""} ${update.message.caption || ""}`.toLowerCase();
+                const ranked = [...userGames].sort((a, b) => {
+                  const aHit =
+                    hay.includes((a.titleRu || "").toLowerCase().slice(0, 6)) ||
+                    hay.includes(a.titleEn.toLowerCase().slice(0, 6))
+                      ? 0
+                      : 1;
+                  const bHit =
+                    hay.includes((b.titleRu || "").toLowerCase().slice(0, 6)) ||
+                    hay.includes(b.titleEn.toLowerCase().slice(0, 6))
+                      ? 0
+                      : 1;
+                  return aHit - bHit;
+                });
+
+                const buttons = ranked.slice(0, 6).map((g) => [
+                  {
+                    text: `📎 ${(g.titleRu || g.titleEn).slice(0, 34)}`,
+                    callback_data: `attachpdf:${g.id}:${safeFile}`,
+                  },
+                ]);
+
+                await tgApi("sendMessage", {
+                  chat_id: update.message.chat.id,
+                  text: `📄 PDF <b>${escapeHtml(doc.file_name || "rules.pdf")}</b> загружен в Polka!\nВыберите игру, к которой прикрепить правила:`,
+                  parse_mode: "HTML",
+                  reply_markup: { inline_keyboard: buttons },
+                });
+                return NextResponse.json({ ok: true });
+              }
+            }
+          } catch {
+            // Fall through gracefully
+          }
+        }
+      }
+    }
   }
 
   // 4. Text commands (optional fallback — buttons are primary UX)

@@ -175,45 +175,31 @@ export async function POST(req: Request) {
     .returning()
     .all();
 
-  // If the Telegram link points to a specific post (e.g. https://t.me/RussianPoliticum/107),
-  // also attach it as a direct readable rulebook entry.
-  if (telegramUrl && /^https?:\/\/(t\.me|telegram\.me)\/[a-z0-9_]+\/\d+/i.test(telegramUrl)) {
-    db.insert(rulebooks)
-      .values({
-        gameId: created.id,
-        language: titleRu ? "ru" : "en",
-        category: "base",
-        title: titleRu ? "Правила в Telegram" : "Rules on Telegram",
-        urlOrPath: telegramUrl,
-        type: "pdf",
-      })
-      .run();
-  }
+  // Deduplicate attached rule URLs so the same link is never inserted twice
+  const seenRuleUrls = new Set<string>();
+  const normUrl = (u: string) =>
+    u.trim().toLowerCase().replace(/^https?:\/\/telegram\.me\//, "https://t.me/").replace(/\/+$/, "");
 
-  // Optional direct PDF rules URL / uploaded PDF file
   const rulesPdfUrl = String(form.get("rulesPdfUrl") || "").trim();
-  if (rulesPdfUrl && /^https?:\/\//i.test(rulesPdfUrl)) {
-    db.insert(rulebooks)
-      .values({
-        gameId: created.id,
-        language: titleRu ? "ru" : "en",
-        category: "base",
-        title: titleRu ? "Правила (PDF)" : "Rulebook (PDF)",
-        urlOrPath: rulesPdfUrl,
-        type: "pdf",
-      })
-      .run();
-  }
   const rulesPdfFile = form.get("rulesPdf");
+
+  // 1. Uploaded PDF file takes priority
   if (rulesPdfFile instanceof File && rulesPdfFile.size > 0 && rulesPdfFile.size <= 30 * 1024 * 1024) {
     const uploadsRoot = process.env.UPLOADS_DIR || "./data/uploads";
-    const pdfDir = path.resolve(/*turbopackIgnore: true*/ uploadsRoot, "rulebooks");
-    fs.mkdirSync(/*turbopackIgnore: true*/ pdfDir, { recursive: true });
+    fs.mkdirSync(/*turbopackIgnore: true*/ path.resolve(/*turbopackIgnore: true*/ uploadsRoot), {
+      recursive: true,
+    });
     const bytes = Buffer.from(await rulesPdfFile.arrayBuffer());
     const isPdf = bytes.length >= 4 && bytes.subarray(0, 4).toString("ascii") === "%PDF";
     if (isPdf) {
-      const pdfName = `rb-${created.id}-${Date.now()}.pdf`;
-      fs.writeFileSync(/*turbopackIgnore: true*/ path.join(pdfDir, pdfName), bytes);
+      const pdfName = `${created.slug}-${titleRu ? "ru" : "en"}-${Date.now()}.pdf`;
+      fs.writeFileSync(
+        /*turbopackIgnore: true*/ path.join(
+          path.resolve(/*turbopackIgnore: true*/ uploadsRoot),
+          pdfName
+        ),
+        bytes
+      );
       db.insert(rulebooks)
         .values({
           gameId: created.id,
@@ -227,19 +213,79 @@ export async function POST(req: Request) {
     }
   }
 
-  // Optional YouTube / video rules link
+  // 2. Direct PDF URL (if remote URL is a real PDF, download & cache locally!)
+  if (rulesPdfUrl && /^https?:\/\//i.test(rulesPdfUrl)) {
+    const k = normUrl(rulesPdfUrl);
+    if (!seenRuleUrls.has(k)) {
+      seenRuleUrls.add(k);
+      let storedUrl = rulesPdfUrl;
+      try {
+        const res = await fetch(rulesPdfUrl, {
+          redirect: "follow",
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.ok && (res.headers.get("content-type") || "").toLowerCase().includes("application/pdf")) {
+          const bytes = Buffer.from(await res.arrayBuffer());
+          if (bytes.length >= 4 && bytes.length <= 30 * 1024 * 1024 && bytes.subarray(0, 4).toString("ascii") === "%PDF") {
+            const uploadsRoot = process.env.UPLOADS_DIR || "./data/uploads";
+            const dir = path.resolve(/*turbopackIgnore: true*/ uploadsRoot);
+            fs.mkdirSync(/*turbopackIgnore: true*/ dir, { recursive: true });
+            const pdfName = `${created.slug}-${titleRu ? "ru" : "en"}-${Date.now()}.pdf`;
+            fs.writeFileSync(/*turbopackIgnore: true*/ path.join(dir, pdfName), bytes);
+            storedUrl = `/api/rulebooks/files/${pdfName}`;
+          }
+        }
+      } catch {
+        // Keep original URL if remote download fails
+      }
+      db.insert(rulebooks)
+        .values({
+          gameId: created.id,
+          language: titleRu ? "ru" : "en",
+          category: "base",
+          title: titleRu ? "Правила (PDF)" : "Rulebook (PDF)",
+          urlOrPath: storedUrl,
+          type: "pdf",
+        })
+        .run();
+    }
+  }
+
+  // 3. Telegram post link (only if not already added above)
+  if (telegramUrl && /^https?:\/\/(t\.me|telegram\.me)\/[a-z0-9_]+\/\d+/i.test(telegramUrl)) {
+    const k = normUrl(telegramUrl);
+    if (!seenRuleUrls.has(k)) {
+      seenRuleUrls.add(k);
+      db.insert(rulebooks)
+        .values({
+          gameId: created.id,
+          language: titleRu ? "ru" : "en",
+          category: "base",
+          title: titleRu ? "Правила в Telegram" : "Rules on Telegram",
+          urlOrPath: telegramUrl,
+          type: "pdf",
+        })
+        .run();
+    }
+  }
+
+  // 4. Optional YouTube / video rules link (deduplicated)
   const rulesVideoUrl = String(form.get("rulesVideoUrl") || "").trim();
   if (rulesVideoUrl && /^https?:\/\//i.test(rulesVideoUrl)) {
-    db.insert(rulebooks)
-      .values({
-        gameId: created.id,
-        language: titleRu ? "ru" : "en",
-        category: "cheatsheet",
-        title: titleRu ? "Видеоправила (YouTube)" : "How to Play (YouTube)",
-        urlOrPath: rulesVideoUrl,
-        type: "pdf",
-      })
-      .run();
+    const k = normUrl(rulesVideoUrl);
+    if (!seenRuleUrls.has(k)) {
+      seenRuleUrls.add(k);
+      db.insert(rulebooks)
+        .values({
+          gameId: created.id,
+          language: titleRu ? "ru" : "en",
+          category: "cheatsheet",
+          title: titleRu ? "Видеоправила (YouTube)" : "How to Play (YouTube)",
+          urlOrPath: rulesVideoUrl,
+          type: "pdf",
+        })
+        .run();
+    }
   }
 
   return NextResponse.json({ game: created }, { status: 201 });

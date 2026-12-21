@@ -90,6 +90,13 @@ export function GameDetailDrawer({
   const [ruleFile, setRuleFile] = useState<File | null>(null);
   const [savingRule, setSavingRule] = useState(false);
   const [ruleError, setRuleError] = useState<string | null>(null);
+  const [editingRuleId, setEditingRuleId] = useState<number | null>(null);
+  const [editRuleTitle, setEditRuleTitle] = useState("");
+  const [editRuleUrl, setEditRuleUrl] = useState("");
+  const [editRuleContent, setEditRuleContent] = useState("");
+  const [editRuleLang, setEditRuleLang] = useState<"en" | "ru">("ru");
+  const [editRuleCat, setEditRuleCat] = useState<"base" | "expansion" | "cheatsheet">("base");
+  const [savingRuleEdit, setSavingRuleEdit] = useState(false);
 
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState("");
@@ -358,10 +365,16 @@ export function GameDetailDrawer({
       (r) => r.language === lang && r.category === ruleTab
     );
     if (byLangAndTab.length > 0) return rankVisualFirst(byLangAndTab);
-    // Stay strictly within the selected language; if none exist, show the empty state
-    // rather than silently displaying another language's rules.
-    return rankVisualFirst(allRulebooks.filter((r) => r.language === lang));
+    const byLang = allRulebooks.filter((r) => r.language === lang);
+    if (byLang.length > 0) return rankVisualFirst(byLang);
+    // If this game only has materials in the other language, show them instead of an empty state
+    const byTabAnyLang = allRulebooks.filter((r) => r.category === ruleTab);
+    if (byTabAnyLang.length > 0) return rankVisualFirst(byTabAnyLang);
+    return rankVisualFirst(allRulebooks);
   }, [allRulebooks, lang, ruleTab]);
+
+  const hasEnRules = useMemo(() => allRulebooks.some((r) => r.language === "en"), [allRulebooks]);
+  const hasRuRules = useMemo(() => allRulebooks.some((r) => r.language === "ru"), [allRulebooks]);
 
   const currentRule =
     filteredRules.find((r) => r.id === selectedRuleId) || filteredRules[0] || null;
@@ -1862,33 +1875,35 @@ export function GameDetailDrawer({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {/* Instant EN | RU toggle right on the rules bar */}
-                    <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 font-mono text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setLang("en")}
-                        className={cn(
-                          "rounded px-2 py-0.5 cursor-pointer",
-                          lang === "en"
-                            ? "bg-surface-active text-fg font-medium"
-                            : "text-fg-subtle"
-                        )}
-                      >
-                        EN
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLang("ru")}
-                        className={cn(
-                          "rounded px-2 py-0.5 cursor-pointer",
-                          lang === "ru"
-                            ? "bg-surface-active text-fg font-medium"
-                            : "text-fg-subtle"
-                        )}
-                      >
-                        RU
-                      </button>
-                    </div>
+                    {/* Only show EN | RU toggle when this game actually has materials in BOTH languages */}
+                    {hasEnRules && hasRuRules && (
+                      <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 font-mono text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setLang("en")}
+                          className={cn(
+                            "rounded px-2 py-0.5 cursor-pointer",
+                            lang === "en"
+                              ? "bg-surface-active text-fg font-medium"
+                              : "text-fg-subtle"
+                          )}
+                        >
+                          EN
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLang("ru")}
+                          className={cn(
+                            "rounded px-2 py-0.5 cursor-pointer",
+                            lang === "ru"
+                              ? "bg-surface-active text-fg font-medium"
+                              : "text-fg-subtle"
+                          )}
+                        >
+                          RU
+                        </button>
+                      </div>
+                    )}
 
                     {isOwner && (
                       <>
@@ -2261,10 +2276,141 @@ export function GameDetailDrawer({
                       <p className="text-xs text-fg-muted">
                         {game.rulesScannedAt ? t("noRulesYet") : t("rulesSearching")}
                       </p>
-                      <p className="text-[11px] text-fg-subtle">{t("switchLangHint")}</p>
+                      {hasEnRules && hasRuRules && (
+                        <p className="text-[11px] text-fg-subtle">{t("switchLangHint")}</p>
+                      )}
                     </div>
+                  ) : editingRuleId === currentRule.id ? (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setSavingRuleEdit(true);
+                        setRuleError(null);
+                        try {
+                          const res = await fetch("/api/rulebooks", {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              id: currentRule.id,
+                              title: editRuleTitle.trim(),
+                              language: editRuleLang,
+                              category: editRuleCat,
+                              ...(currentRule.type === "markdown"
+                                ? { content: editRuleContent }
+                                : { urlOrPath: editRuleUrl.trim() }),
+                            }),
+                          });
+                          const data = await res.json();
+                          if (!res.ok) {
+                            setRuleError(data.error || "Failed to update");
+                          } else {
+                            setEditingRuleId(null);
+                            router.refresh();
+                          }
+                        } finally {
+                          setSavingRuleEdit(false);
+                        }
+                      }}
+                      className="space-y-2.5 rounded-lg border border-border-strong bg-bg p-3"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          required
+                          value={editRuleTitle}
+                          onChange={(e) => setEditRuleTitle(e.target.value)}
+                          placeholder={lang === "ru" ? "Название материала" : "Material title"}
+                          className="sm:col-span-2 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <div className="flex gap-1.5">
+                          <select
+                            value={editRuleLang}
+                            onChange={(e) => setEditRuleLang(e.target.value as "en" | "ru")}
+                            className="flex-1 rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-fg outline-none"
+                          >
+                            <option value="ru">RU</option>
+                            <option value="en">EN</option>
+                          </select>
+                          <select
+                            value={editRuleCat}
+                            onChange={(e) =>
+                              setEditRuleCat(e.target.value as "base" | "expansion" | "cheatsheet")
+                            }
+                            className="flex-1 rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-fg outline-none"
+                          >
+                            <option value="base">{lang === "ru" ? "База" : "Base"}</option>
+                            <option value="cheatsheet">{lang === "ru" ? "Памятка" : "Aid"}</option>
+                            <option value="expansion">{lang === "ru" ? "Доп" : "Exp"}</option>
+                          </select>
+                        </div>
+                      </div>
+                      {currentRule.type === "markdown" ? (
+                        <textarea
+                          rows={6}
+                          value={editRuleContent}
+                          onChange={(e) => setEditRuleContent(e.target.value)}
+                          className="w-full rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-xs text-fg outline-none focus:border-accent resize-y"
+                        />
+                      ) : (
+                        <input
+                          required
+                          value={editRuleUrl}
+                          onChange={(e) => setEditRuleUrl(e.target.value)}
+                          placeholder="https://..."
+                          className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+                        />
+                      )}
+                      {ruleError && <p className="text-xs text-danger">{ruleError}</p>}
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingRuleId(null);
+                            setRuleError(null);
+                          }}
+                          className="rounded-md px-2.5 py-1 text-xs text-fg-subtle hover:text-fg cursor-pointer"
+                        >
+                          {lang === "ru" ? "Отмена" : "Cancel"}
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingRuleEdit}
+                          className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-fg cursor-pointer disabled:opacity-50"
+                        >
+                          {savingRuleEdit ? "..." : lang === "ru" ? "Сохранить" : "Save"}
+                        </button>
+                      </div>
+                    </form>
                   ) : currentRule.type === "markdown" && currentRule.content ? (
-                    <MarkdownView content={currentRule.content} />
+                    <div className="space-y-3">
+                      {isOwner && (
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingRuleId(currentRule.id);
+                              setEditRuleTitle(currentRule.title);
+                              setEditRuleLang(currentRule.language);
+                              setEditRuleCat(currentRule.category);
+                              setEditRuleContent(currentRule.content || "");
+                              setRuleError(null);
+                            }}
+                            className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-accent hover:text-accent cursor-pointer"
+                            title={lang === "ru" ? "Редактировать" : "Edit"}
+                          >
+                            ✎
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRulebook(currentRule.id)}
+                            className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-danger hover:text-danger cursor-pointer"
+                            title="Delete rulebook"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      )}
+                      <MarkdownView content={currentRule.content} />
+                    </div>
                   ) : currentRule.urlOrPath ? (
                     (() => {
                       const url = currentRule.urlOrPath;
@@ -2308,14 +2454,31 @@ export function GameDetailDrawer({
                                 <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
                               </a>
                               {isOwner && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteRulebook(currentRule.id)}
-                                  className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-danger hover:text-danger cursor-pointer"
-                                  title="Delete rulebook"
-                                >
-                                  ×
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingRuleId(currentRule.id);
+                                      setEditRuleTitle(currentRule.title);
+                                      setEditRuleLang(currentRule.language);
+                                      setEditRuleCat(currentRule.category);
+                                      setEditRuleUrl(currentRule.urlOrPath || "");
+                                      setRuleError(null);
+                                    }}
+                                    className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-accent hover:text-accent cursor-pointer"
+                                    title={lang === "ru" ? "Редактировать" : "Edit"}
+                                  >
+                                    ✎
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteRulebook(currentRule.id)}
+                                    className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-danger hover:text-danger cursor-pointer"
+                                    title="Delete rulebook"
+                                  >
+                                    ×
+                                  </button>
+                                </>
                               )}
                             </div>
                           </div>

@@ -176,7 +176,7 @@ class PolkaApi(context: Context) {
         }
     }
 
-    suspend fun registerWithInvite(username: String, password: String, inviteCode: String): Result<AuthUser> = withContext(Dispatchers.IO) {
+    suspend fun registerWithInvite(username: String, password: String, inviteCode: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             if (baseUrl.isBlank()) throw IllegalStateException("Not connected to a cloud server")
             val payload = JSONObject().apply {
@@ -197,14 +197,8 @@ class PolkaApi(context: Context) {
                         ?: "Registration failed (${resp.code})"
                     throw IllegalStateException(msg)
                 }
-                val u = obj?.optJSONObject("user")
-                    ?: throw IllegalStateException("Unexpected registration response")
-                AuthUser(
-                    id = u.optInt("id"),
-                    username = u.optString("username"),
-                    displayName = u.optString("displayName", u.optString("username")),
-                )
             }
+            Unit
         }
     }
 

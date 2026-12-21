@@ -402,7 +402,7 @@ private fun NativePdfRulesReader(
                                 contentPadding = PaddingValues(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier
-                                    .width(maxWidth * zoom)
+                                    .width(viewportWidth * zoom)
                                     .fillMaxHeight(),
                             ) {
                                 items(

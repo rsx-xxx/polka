@@ -29,6 +29,34 @@ export function formatPlayers(min: number, max: number, lang?: "en" | "ru"): str
   return effMin === effMax ? `${effMin}` : `${effMin}–${effMax}`;
 }
 
+/**
+ * Computes effective player range for a base game with its owned/active expansions:
+ * - Each expansion whose maxPlayers > base.maxPlayers adds its delta cumulatively
+ *   (e.g. 3 Cosmic Encounter expansions each listing max 6 on a 5P base → 5 + 1 + 1 + 1 = 8P).
+ * - Any expansion with a lower minPlayers lowers the effective minimum.
+ */
+export function computeEffectivePlayers(
+  base: { minPlayers: number; maxPlayers: number },
+  exps: Array<{ minPlayers: number; maxPlayers: number }>
+): { minP: number; maxP: number; expanded: boolean } {
+  let minP = base.minPlayers;
+  let extraMax = 0;
+  for (const e of exps) {
+    if (e.minPlayers > 0 && e.minPlayers < minP) {
+      minP = e.minPlayers;
+    }
+    if (e.maxPlayers > base.maxPlayers) {
+      extraMax += e.maxPlayers - base.maxPlayers;
+    }
+  }
+  const maxP = base.maxPlayers + extraMax;
+  return {
+    minP,
+    maxP,
+    expanded: maxP > base.maxPlayers || minP < base.minPlayers,
+  };
+}
+
 export function formatWeight(weight: number | null | undefined): string {
   if (!weight || weight <= 0) return "—";
   return weight.toFixed(2);

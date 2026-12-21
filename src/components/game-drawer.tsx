@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
-import { cn, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
+import { cn, computeEffectivePlayers, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
 import { MarkdownView } from "./markdown-view";
 import { BggLogo, PdfLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
 
@@ -273,8 +273,7 @@ export function GameDetailDrawer({
   const computedStats = useMemo(() => {
     if (!game) return { minP: 1, maxP: 4, playMin: 60 };
     const activeExps = ownedExpansions.filter((e) => activeExpIds.includes(e.id));
-    const minP = Math.min(game.minPlayers, ...activeExps.map((e) => e.minPlayers));
-    const maxP = Math.max(game.maxPlayers, ...activeExps.map((e) => e.maxPlayers));
+    const { minP, maxP } = computeEffectivePlayers(game, activeExps);
     const playMin = Math.max(game.playTimeMin, ...activeExps.map((e) => e.playTimeMin));
     return { minP, maxP, playMin };
   }, [game, ownedExpansions, activeExpIds]);

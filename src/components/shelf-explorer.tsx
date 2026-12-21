@@ -41,7 +41,7 @@ import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
 import type { ShelfGameDTO, WishlistRecommendationDTO } from "@/lib/queries";
 import type { GameNightEvent, PlayResult } from "@/db/schema";
-import { cn, formatPlayers, formatWeight } from "@/lib/utils";
+import { cn, computeEffectivePlayers, formatPlayers, formatWeight } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
 import { CmdImportModal, type CandidateWithStatus } from "./cmd-import-modal";
 
@@ -446,8 +446,7 @@ export function ShelfExplorer({
     const q = search.trim().toLowerCase();
     return games.filter((g) => {
       const ownedExps = g.expansions.filter((e) => e.isOwned);
-      const effectiveMinP = Math.min(g.minPlayers, ...ownedExps.map((e) => e.minPlayers));
-      const effectiveMaxP = Math.max(g.maxPlayers, ...ownedExps.map((e) => e.maxPlayers));
+      const { minP: effectiveMinP, maxP: effectiveMaxP } = computeEffectivePlayers(g, ownedExps);
 
       if (q) {
         const expText = ownedExps.map((e) => `${e.titleEn} ${e.titleRu || ""}`).join(" ");
@@ -1419,14 +1418,11 @@ export function ShelfExplorer({
                 {filteredGames.map((game) => {
                   const ownedExps = game.expansions.filter((e) => e.isOwned);
                   const hasExpansions = ownedExps.length > 0;
-                  const maxWithExps = Math.max(
-                    game.maxPlayers,
-                    ...ownedExps.map((e) => e.maxPlayers)
-                  );
-                  const minWithExps = Math.min(
-                    game.minPlayers,
-                    ...ownedExps.map((e) => e.minPlayers)
-                  );
+                  const {
+                    minP: minWithExps,
+                    maxP: maxWithExps,
+                    expanded: playersExpanded,
+                  } = computeEffectivePlayers(game, ownedExps);
                   const exactPlayerTarget =
                     playersFrom === playersTo ? playersFrom : null;
                   const isBestAtFilteredCount =
@@ -1572,11 +1568,11 @@ export function ShelfExplorer({
                                 <span
                                   className={cn(
                                     "inline-flex items-center gap-1",
-                                    (maxWithExps <= 2 || maxWithExps > game.maxPlayers) &&
+                                    (maxWithExps <= 2 || playersExpanded) &&
                                       "text-accent font-medium"
                                   )}
                                   title={
-                                    maxWithExps > game.maxPlayers
+                                    playersExpanded
                                       ? lang === "ru"
                                         ? `База: ${formatPlayers(game.minPlayers, game.maxPlayers, lang)} · С допами: ${formatPlayers(minWithExps, maxWithExps, lang)}`
                                         : `Base: ${formatPlayers(game.minPlayers, game.maxPlayers, lang)} · With expansions: ${formatPlayers(minWithExps, maxWithExps, lang)}`
@@ -1591,7 +1587,7 @@ export function ShelfExplorer({
                                     <Users
                                       className={cn(
                                         "h-3 w-3 shrink-0",
-                                        maxWithExps > game.maxPlayers ? "text-accent" : "text-fg-subtle"
+                                        playersExpanded ? "text-accent" : "text-fg-subtle"
                                       )}
                                       strokeWidth={1.75}
                                     />
@@ -1606,19 +1602,19 @@ export function ShelfExplorer({
                                 <span
                                   className={cn("inline-flex items-center gap-1", timeColor)}
                                   title={
-                                    lang === "ru"
-                                      ? `Время партии (среднее: ${Math.round(((game.minPlayTime || game.playTimeMin) + (game.maxPlayTime || game.playTimeMin)) / 2)} мин)`
-                                      : `Play time (avg: ${Math.round(((game.minPlayTime || game.playTimeMin) + (game.maxPlayTime || game.playTimeMin)) / 2)} min)`
+                                    game.minPlayTime &&
+                                    game.maxPlayTime &&
+                                    game.minPlayTime < game.maxPlayTime
+                                      ? lang === "ru"
+                                        ? `Время партии: ${game.minPlayTime}–${game.maxPlayTime} мин`
+                                        : `Play time: ${game.minPlayTime}–${game.maxPlayTime} min`
+                                      : lang === "ru"
+                                        ? "Время партии"
+                                        : "Play time"
                                   }
                                 >
                                   <Clock className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                                  <span>
-                                    {game.minPlayTime &&
-                                    game.maxPlayTime &&
-                                    game.minPlayTime < game.maxPlayTime
-                                      ? `${game.minPlayTime}–${game.maxPlayTime}m`
-                                      : `${game.playTimeMin}m`}
-                                  </span>
+                                  <span>{avgTime}m</span>
                                 </span>
                                 <span
                                   className={cn("inline-flex items-center gap-1", weightColor)}

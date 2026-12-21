@@ -30,10 +30,12 @@ export function getTelegramBotToken(): string | null {
 
 export function getTelegramBotUsername(): string {
   return (
-    process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ||
     process.env.TG_BOT_USERNAME ||
+    process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ||
     ""
-  ).replace(/^@/, "");
+  )
+    .trim()
+    .replace(/^@/, "");
 }
 
 export function getAppBaseUrl(): string {

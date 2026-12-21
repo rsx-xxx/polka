@@ -432,15 +432,30 @@ class PolkaApi(context: Context) {
     suspend fun downloadToFile(rawUrl: String, destFile: java.io.File): Result<java.io.File> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val url = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+                val resolved = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
                     rawUrl
                 } else {
                     "$baseUrl/${rawUrl.trimStart('/')}"
                 }
+                val encodedUrl = runCatching {
+                    val u = java.net.URL(resolved)
+                    java.net.URI(u.protocol, u.userInfo, u.host, u.port, u.path, u.query, u.ref).toASCIIString()
+                }.getOrDefault(resolved.replace(" ", "%20"))
+
                 destFile.parentFile?.mkdirs()
+                val hostReferer = runCatching {
+                    val u = java.net.URL(encodedUrl)
+                    "${u.protocol}://${u.host}/"
+                }.getOrDefault("$baseUrl/")
+
                 val req = Request.Builder()
-                    .url(url)
-                    .header("Accept", "application/pdf,*/*")
+                    .url(encodedUrl)
+                    .header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                    )
+                    .header("Accept", "application/pdf,application/octet-stream,*/*;q=0.8")
+                    .header("Referer", hostReferer)
                     .build()
                 client.newCall(req).execute().use { res ->
                     if (!res.isSuccessful) error("Download failed (HTTP ${res.code})")
@@ -448,6 +463,18 @@ class PolkaApi(context: Context) {
                     val tmp = java.io.File(destFile.parentFile, "${destFile.name}.tmp")
                     body.byteStream().use { input ->
                         tmp.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    // Verify actual PDF magic header (%PDF-) so HTML challenge pages fall back cleanly
+                    val header = ByteArray(5)
+                    val read = tmp.inputStream().use { it.read(header) }
+                    val isPdfMagic = read >= 4 &&
+                        header[0] == '%'.code.toByte() &&
+                        header[1] == 'P'.code.toByte() &&
+                        header[2] == 'D'.code.toByte() &&
+                        header[3] == 'F'.code.toByte()
+                    if (!isPdfMagic) {
+                        tmp.delete()
+                        error("NON_PDF_RESPONSE")
                     }
                     if (!tmp.renameTo(destFile)) {
                         tmp.copyTo(destFile, overwrite = true)

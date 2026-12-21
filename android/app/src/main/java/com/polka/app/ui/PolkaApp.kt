@@ -12,7 +12,12 @@ import android.widget.Toast
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +67,8 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Notifications
@@ -190,7 +197,9 @@ fun PolkaApp(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val api = remember { PolkaApi(context.applicationContext) }
+    val prefs = remember { context.getSharedPreferences("polka_prefs", Context.MODE_PRIVATE) }
 
+    var appLang by remember { mutableStateOf(prefs.getString("app_lang", "en") ?: "en") }
     var activeTab by remember { mutableStateOf(BottomTab.Shelf) }
     var selectedUsername by remember(initialUsername) { mutableStateOf(initialUsername) }
     var payload by remember { mutableStateOf(api.loadCachedShelf(initialUsername)) }
@@ -245,6 +254,7 @@ fun PolkaApp(
             viewer = payload?.viewer,
             ownerUsername = payload?.owner?.username ?: "",
             api = api,
+            appLang = appLang,
             onBack = { selectedGame = null },
             onGameUpdated = { updated ->
                 selectedGame = updated
@@ -283,32 +293,60 @@ fun PolkaApp(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
                 title = {
+                    val owner = payload?.owner
+                    val hasMultipleShelves = (payload?.shelves?.size ?: 0) > 1
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.clickable(enabled = (payload?.shelves?.size ?: 0) > 1) {
-                            shelfMenuExpanded = true
-                        },
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = hasMultipleShelves) {
+                                shelfMenuExpanded = true
+                            }
+                            .padding(vertical = 2.dp, horizontal = 2.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Casino,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Column {
-                            Text(
-                                text = when (activeTab) {
-                                    BottomTab.Shelf -> payload?.owner?.displayName ?: "Polka"
-                                    BottomTab.Wishlist -> "Wishlist"
-                                    BottomTab.Nights -> "Game Nights"
-                                    BottomTab.Account -> "Account"
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        if (activeTab == BottomTab.Shelf && owner != null) {
+                            UserAvatar(
+                                avatarUrl = owner.avatarUrl,
+                                displayName = owner.displayName,
+                                avatarColor = owner.avatarColor,
+                                size = 32.dp,
+                                active = false,
                             )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Casino,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = when (activeTab) {
+                                        BottomTab.Shelf -> owner?.displayName ?: "Polka"
+                                        BottomTab.Wishlist -> if (appLang == "ru") "Вишлист" else "Wishlist"
+                                        BottomTab.Nights -> if (appLang == "ru") "Игротеки" else "Game Nights"
+                                        BottomTab.Account -> if (appLang == "ru") "Настройки" else "Settings"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (activeTab == BottomTab.Shelf && hasMultipleShelves) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Switch friend shelf",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
                             if (activeTab == BottomTab.Shelf && payload != null) {
                                 Text(
                                     text = "@${payload!!.owner.username} · ${payload!!.games.size} games",
@@ -323,8 +361,31 @@ fun PolkaApp(
                             onDismissRequest = { shelfMenuExpanded = false },
                         ) {
                             payload?.shelves?.forEach { sh ->
+                                val isCurrent = sh.username == payload?.owner?.username
                                 DropdownMenuItem(
-                                    text = { Text("${sh.displayName} (@${sh.username}) · ${sh.gameCount}") },
+                                    leadingIcon = {
+                                        UserAvatar(
+                                            avatarUrl = sh.avatarUrl,
+                                            displayName = sh.displayName,
+                                            avatarColor = sh.avatarColor,
+                                            size = 28.dp,
+                                            active = isCurrent,
+                                        )
+                                    },
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = sh.displayName,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = "@${sh.username} · ${sh.gameCount} games",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    },
                                     onClick = {
                                         shelfMenuExpanded = false
                                         selectedUsername = sh.username
@@ -520,6 +581,10 @@ fun PolkaApp(
                 when (activeTab) {
                     BottomTab.Shelf -> ShelfTab(
                         games = payload!!.games,
+                        shelves = payload!!.shelves,
+                        currentUsername = payload!!.owner.username,
+                        appLang = appLang,
+                        onSelectShelf = { selectedUsername = it },
                         onOpenGame = { selectedGame = it },
                     )
                     BottomTab.Wishlist -> WishlistTab(
@@ -533,6 +598,11 @@ fun PolkaApp(
                     BottomTab.Account -> AccountTab(
                         payload = payload!!,
                         api = api,
+                        appLang = appLang,
+                        onLanguageChange = { nextLang ->
+                            appLang = nextLang
+                            prefs.edit().putString("app_lang", nextLang).apply()
+                        },
                         availableUpdate = availableUpdate,
                         downloadingUpdate = downloadingUpdate,
                         onAuthChanged = { refreshShelf(null) },
@@ -1111,6 +1181,10 @@ private fun AddGameDialog(
 @Composable
 private fun ShelfTab(
     games: List<GameItem>,
+    shelves: List<ShelfSummary>,
+    currentUsername: String,
+    appLang: String,
+    onSelectShelf: (String) -> Unit,
     onOpenGame: (GameItem) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -1132,57 +1206,170 @@ private fun ShelfTab(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Search games or mechanics...") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear")
+        // Friends Avatar Strip — 1-tap switching with real avatars
+        if (shelves.size > 1) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(shelves, key = { it.id }) { friend ->
+                    val active = friend.username == currentUsername
+                    Surface(
+                        onClick = { onSelectShelf(friend.username) },
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (active) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            UserAvatar(
+                                avatarUrl = friend.avatarUrl,
+                                displayName = friend.displayName,
+                                avatarColor = friend.avatarColor,
+                                size = 26.dp,
+                                active = active,
+                            )
+                            Text(
+                                text = friend.displayName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "${friend.gameCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            }
+        }
+
+        // Sleek inset pill Search Bar
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                1.dp,
+                if (query.isNotEmpty()) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline
+            ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        )
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .height(44.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = null,
+                    tint = if (query.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = if (appLang == "ru") "Поиск игр и механик..." else "Search games or mechanics...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            maxLines = 1,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Text(
+                        text = "${filtered.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Surface(
+                        onClick = { query = "" },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Clear",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
+        // Compact tactile filter pills
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item {
-                FilterChip(
+                CompactFilterPill(
+                    label = if (appLang == "ru") "Все (${games.size})" else "All (${games.size})",
                     selected = playerFilter == null && !quickOnly,
                     onClick = { playerFilter = null; quickOnly = false },
-                    label = { Text("All (${games.size})") },
                 )
             }
             for (p in listOf(2, 3, 4, 5, 6)) {
                 item {
-                    FilterChip(
+                    CompactFilterPill(
+                        label = "${p}P",
                         selected = playerFilter == p,
                         onClick = { playerFilter = if (playerFilter == p) null else p },
-                        label = { Text("${p}P") },
                     )
                 }
             }
             item {
-                FilterChip(
+                CompactFilterPill(
+                    label = "≤45m",
                     selected = quickOnly,
+                    accent = playTimeColor(30),
                     onClick = { quickOnly = !quickOnly },
-                    label = { Text("≤45m") },
                 )
             }
         }
 
         if (filtered.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No matching games", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (appLang == "ru") "Ничего не найдено" else "No matching games",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         } else {
             LazyVerticalGrid(
@@ -1201,9 +1388,35 @@ private fun ShelfTab(
 }
 
 @Composable
+private fun CompactFilterPill(
+    label: String,
+    selected: Boolean,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) accent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (selected) accent else MaterialTheme.colorScheme.outline),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
 private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
     val ownedExpCount = game.expansions.count { it.isOwned }
     val effMax = max(game.maxPlayers, game.expansions.filter { it.isOwned }.maxOfOrNull { it.maxPlayers } ?: game.maxPlayers)
+    val tColor = playTimeColor(game.playTimeMin)
+    val wColor = weightColor(game.weight)
 
     Card(
         onClick = onClick,
@@ -1225,6 +1438,17 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
                         contentDescription = game.displayTitle(),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                                )
+                            )
                     )
                 } else {
                     Icon(
@@ -1257,7 +1481,7 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
 
             Column(
                 modifier = Modifier.padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = game.displayTitle(),
@@ -1267,7 +1491,7 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -1276,19 +1500,33 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(
-                        text = "${game.playTimeMin}m",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (game.weight > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = tColor.copy(alpha = 0.14f),
+                    ) {
                         Text(
-                            text = "W %.1f".format(game.weight),
+                            text = "${game.playTimeMin}m",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tColor,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                         )
+                    }
+                    if (game.weight > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = wColor.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = "W %.1f".format(game.weight),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                color = wColor,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1422,6 +1660,8 @@ private fun NightsTab(
 private fun AccountTab(
     payload: ShelfPayload,
     api: PolkaApi,
+    appLang: String,
+    onLanguageChange: (String) -> Unit,
     availableUpdate: ReleaseInfo?,
     downloadingUpdate: Boolean,
     onAuthChanged: () -> Unit,
@@ -1708,6 +1948,43 @@ private fun AccountTab(
             }
         }
 
+        SectionCard(title = if (appLang == "ru") "Язык / Language" else "Language", icon = Icons.Default.Language) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("en" to "English", "ru" to "Русский").forEach { (code, label) ->
+                    val active = appLang == code
+                    Surface(
+                        onClick = { onLanguageChange(code) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (viewer != null) {
             SectionCard(title = "Notifications & Comment Privacy", icon = Icons.Default.Notifications) {
                 Row(
@@ -1797,6 +2074,7 @@ private fun GameDetailScreen(
     viewer: PolkaUser?,
     ownerUsername: String,
     api: PolkaApi,
+    appLang: String,
     onBack: () -> Unit,
     onGameUpdated: (GameItem) -> Unit,
     onRefreshNeeded: () -> Unit,
@@ -1910,9 +2188,17 @@ private fun GameDetailScreen(
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         StatBadge(icon = Icons.Default.Groups, text = "${game.minPlayers}–${effMaxPlayers}P")
-                        StatBadge(icon = Icons.Default.Schedule, text = "${game.playTimeMin}m")
+                        StatBadge(
+                            icon = Icons.Default.Schedule,
+                            text = "${game.playTimeMin}m",
+                            accent = playTimeColor(game.playTimeMin),
+                        )
                         if (game.weight > 0) {
-                            StatBadge(icon = Icons.Default.Casino, text = "W %.1f".format(game.weight))
+                            StatBadge(
+                                icon = Icons.Default.Casino,
+                                text = "W %.1f".format(game.weight),
+                                accent = weightColor(game.weight),
+                            )
                         }
                     }
                 }
@@ -2106,8 +2392,15 @@ private fun GameDetailScreen(
             val allRulebooks = game.rulebooks + ownedExpansions.flatMap { it.rulebooks }
             val hasEnRules = allRulebooks.any { it.effectiveLanguage() == "en" }
             val hasRuRules = allRulebooks.any { it.effectiveLanguage() == "ru" }
-            var selectedRuleLang by remember(game.id) {
-                mutableStateOf(if (hasRuRules) "ru" else "en")
+            var selectedRuleLang by remember(game.id, appLang) {
+                mutableStateOf(
+                    when {
+                        appLang == "ru" && hasRuRules -> "ru"
+                        appLang == "en" && hasEnRules -> "en"
+                        hasRuRules -> "ru"
+                        else -> "en"
+                    }
+                )
             }
             val visibleRules = if (hasEnRules && hasRuRules) {
                 allRulebooks.filter { it.effectiveLanguage() == selectedRuleLang }
@@ -2401,18 +2694,97 @@ private fun pickBestYouTubeRule(items: List<Pair<RulebookItem, String>>): Pair<R
 }
 
 @Composable
-private fun StatBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+private fun StatBadge(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    accent: Color? = null,
+) {
+    val tint = accent ?: MaterialTheme.colorScheme.primary
+    val bg = accent?.copy(alpha = 0.14f) ?: MaterialTheme.colorScheme.surfaceVariant
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = bg,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(text, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp), tint = tint)
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = if (accent != null) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (accent != null) tint else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+private fun weightColor(weight: Double): Color = when {
+    weight <= 0.0 -> Color(0xFF9E988E)
+    weight < 2.0 -> Color(0xFF4ADE80)  // Light: emerald
+    weight < 3.0 -> Color(0xFFFBBF24)  // Medium-light: amber
+    weight < 3.8 -> Color(0xFFFB923C)  // Medium-heavy: orange
+    else -> Color(0xFFF87171)          // Heavy: coral red
+}
+
+private fun playTimeColor(minutes: Int): Color = when {
+    minutes <= 30 -> Color(0xFF4ADE80)  // Quick: emerald
+    minutes <= 60 -> Color(0xFF38BDF8)  // Short: sky blue
+    minutes <= 120 -> Color(0xFFFBBF24) // Medium: amber
+    else -> Color(0xFFF87171)           // Epic: rose red
+}
+
+private fun parseHexColor(hex: String?, fallback: Color): Color {
+    if (hex.isNullOrBlank()) return fallback
+    return runCatching {
+        Color(android.graphics.Color.parseColor(hex.trim()))
+    }.getOrDefault(fallback)
+}
+
+@Composable
+private fun UserAvatar(
+    avatarUrl: String?,
+    displayName: String,
+    avatarColor: String?,
+    size: androidx.compose.ui.unit.Dp,
+    active: Boolean,
+) {
+    val bgColor = parseHexColor(avatarColor, MaterialTheme.colorScheme.primary)
+    val initial = displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    val resolvedUrl = remember(avatarUrl) {
+        when {
+            avatarUrl.isNullOrBlank() -> null
+            avatarUrl.startsWith("http://") || avatarUrl.startsWith("https://") -> avatarUrl
+            else -> "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/${avatarUrl.trimStart('/')}"
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bgColor.copy(alpha = 0.28f))
+            .then(
+                if (active) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = initial,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = bgColor,
+        )
+        if (resolvedUrl != null) {
+            AsyncImage(
+                model = resolvedUrl,
+                contentDescription = displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

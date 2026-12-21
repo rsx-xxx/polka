@@ -133,6 +133,7 @@ private fun NativePdfRulesReader(
     val scope = rememberCoroutineScope()
     var loading by remember(url) { mutableStateOf(true) }
     var errorMsg by remember(url) { mutableStateOf<String?>(null) }
+    var fallbackToWebViewer by remember(url) { mutableStateOf(false) }
     var pdfFile by remember(url) { mutableStateOf<File?>(null) }
     var pageCount by remember(url) { mutableIntStateOf(0) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -150,13 +151,22 @@ private fun NativePdfRulesReader(
     LaunchedEffect(url) {
         loading = true
         errorMsg = null
+        fallbackToWebViewer = false
         val hash = MessageDigest.getInstance("SHA-256")
             .digest(url.toByteArray())
             .joinToString("") { "%02x".format(it) }
             .take(24)
         val cacheFile = File(File(context.cacheDir, "rulebooks"), "$hash.pdf")
 
-        val fileResult = if (cacheFile.exists() && cacheFile.length() > 100) {
+        // Verify cached file starts with %PDF- before reusing it
+        val validCache = cacheFile.exists() && cacheFile.length() > 100 && runCatching {
+            val h = ByteArray(4)
+            cacheFile.inputStream().use { it.read(h) == 4 && String(h) == "%PDF" }
+        }.getOrDefault(false)
+
+        if (!validCache && cacheFile.exists()) cacheFile.delete()
+
+        val fileResult = if (validCache) {
             Result.success(cacheFile)
         } else {
             api.downloadToFile(url, cacheFile)
@@ -178,15 +188,32 @@ private fun NativePdfRulesReader(
                         pdfFile = file
                         pageCount = r.pageCount
                     }
-                    .onFailure { err ->
+                    .onFailure {
                         file.delete()
-                        errorMsg = "Could not render PDF (${err.message ?: "invalid file"})"
+                        fallbackToWebViewer = true
                     }
             }
-            .onFailure { err ->
-                errorMsg = err.message ?: "Failed to download PDF"
+            .onFailure {
+                // Seamlessly fall back to in-app embedded viewer (handles ddos-guard / Drive / encrypted PDFs)
+                fallbackToWebViewer = true
             }
         loading = false
+    }
+
+    if (fallbackToWebViewer) {
+        val fullUrl = remember(url) {
+            val base = if (url.startsWith("http://") || url.startsWith("https://")) url
+            else "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/${url.trimStart('/')}"
+            val encoded = java.net.URLEncoder.encode(base, "UTF-8")
+            "https://docs.google.com/gview?embedded=true&url=$encoded"
+        }
+        WebRulesReader(
+            rulebook = rulebook,
+            url = fullUrl,
+            onDismiss = onDismiss,
+            onOpenExternal = { onOpenExternal(url) },
+        )
+        return
     }
 
     DisposableEffect(url) {

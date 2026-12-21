@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.google.androidbrowserhelper.trusted.LauncherActivity
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -19,8 +20,9 @@ import java.net.URL
  * inheriting DNS-over-HTTPS (DoH), WebAuthn Passkeys, Safe Browsing, and native
  * .ics calendar intent handling.
  *
- * Includes a native background self-updater (GitHub Releases -> signed APK -> FileProvider
- * -> Android PackageInstaller) so sideloaded installs update seamlessly in-place.
+ * Includes an automatic background self-updater that fetches the highest semver release
+ * from Polka's /api/app/latest-release (falling back to GitHub Releases), downloads the
+ * signed APK, and invokes Android PackageInstaller via FileProvider.
  */
 class MainActivity : LauncherActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,79 +44,128 @@ class MainActivity : LauncherActivity() {
         }
     }
 
-    private fun checkForAppUpdateInBackground() {
-        val prefs = getSharedPreferences("polka_updates", MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        val lastCheck = prefs.getLong("last_check_ms", 0L)
-        if (now - lastCheck < 4 * 60 * 60 * 1000L) return
-        prefs.edit().putLong("last_check_ms", now).apply()
+    private data class ReleaseInfo(val tag: String, val version: String, val apkUrl: String?, val htmlUrl: String)
 
-        Thread {
-            try {
-                val apiUrl = URL("https://api.github.com/repos/${BuildConfig.POLKA_GITHUB_REPO}/releases?per_page=1")
-                val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6000
-                    readTimeout = 6000
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "polka-android/${BuildConfig.VERSION_NAME}")
+    private fun fetchLatestRelease(): ReleaseInfo? {
+        // 1. Primary: Polka server /api/app/latest-release (semver-sorted, works without VPN)
+        runCatching {
+            val url = URL("${BuildConfig.POLKA_APP_URL.trimEnd('/')}/api/app/latest-release")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "polka-android/${BuildConfig.VERSION_NAME}")
+            }
+            if (conn.responseCode == 200) {
+                val obj = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val tag = obj.optString("tag", "")
+                val version = obj.optString("version", tag.removePrefix("v"))
+                val apkUrl = obj.optString("apkUrl", "").ifBlank { null }
+                val htmlUrl = obj.optString("htmlUrl", "")
+                if (tag.isNotBlank() && version.isNotBlank()) {
+                    return ReleaseInfo(tag, version, apkUrl, htmlUrl)
                 }
-                if (conn.responseCode != 200) return@Thread
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val arr = JSONArray(body)
-                if (arr.length() == 0) return@Thread
+            }
+        }
 
-                val latest = arr.getJSONObject(0)
-                val tag = latest.optString("tag_name", "")
-                val latestVersion = tag.removePrefix("v")
-                if (latestVersion.isBlank() || !isNewerVersion(latestVersion, BuildConfig.VERSION_NAME)) {
-                    return@Thread
-                }
-
-                val promptedTag = prefs.getString("prompted_tag", null)
-                if (promptedTag == tag) return@Thread
-
-                val assets = latest.optJSONArray("assets")
+        // 2. Fallback: GitHub Releases API (highest semver non-prerelease)
+        return runCatching {
+            val apiUrl = URL("https://api.github.com/repos/${BuildConfig.POLKA_GITHUB_REPO}/releases?per_page=15")
+            val conn = (apiUrl.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "polka-android/${BuildConfig.VERSION_NAME}")
+            }
+            if (conn.responseCode != 200) return null
+            val arr = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+            var best: ReleaseInfo? = null
+            for (i in 0 until arr.length()) {
+                val r = arr.getJSONObject(i)
+                if (r.optBoolean("draft", false)) continue
+                val tag = r.optString("tag_name", "")
+                val ver = tag.removePrefix("v")
+                if (ver.isBlank()) continue
+                val assets = r.optJSONArray("assets")
                 var apkUrl: String? = null
                 if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val a = assets.getJSONObject(i)
+                    for (j in 0 until assets.length()) {
+                        val a = assets.getJSONObject(j)
                         if (a.optString("name").endsWith(".apk")) {
                             apkUrl = a.optString("browser_download_url")
                             break
                         }
                     }
                 }
-                val htmlUrl = latest.optString("html_url", "")
-                if (apkUrl.isNullOrBlank()) {
-                    if (htmlUrl.isNotBlank()) openFallbackUrl(htmlUrl, tag)
+                val candidate = ReleaseInfo(tag, ver, apkUrl, r.optString("html_url", ""))
+                if (best == null || isNewerVersion(candidate.version, best.version)) {
+                    best = candidate
+                }
+            }
+            best
+        }.getOrNull()
+    }
+
+    private fun checkForAppUpdateInBackground() {
+        val prefs = getSharedPreferences("polka_updates", MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val lastCheck = prefs.getLong("last_check_ms", 0L)
+        if (now - lastCheck < 15 * 60 * 1000L) return
+        prefs.edit().putLong("last_check_ms", now).apply()
+
+        Thread {
+            try {
+                val latest = fetchLatestRelease() ?: return@Thread
+                if (!isNewerVersion(latest.version, BuildConfig.VERSION_NAME)) {
                     return@Thread
                 }
 
+                val promptedTag = prefs.getString("prompted_tag", null)
+                if (promptedTag == latest.tag) return@Thread
+
+                val apkUrl = latest.apkUrl
+                if (apkUrl.isNullOrBlank()) {
+                    if (latest.htmlUrl.isNotBlank()) openFallbackUrl(latest.htmlUrl, latest.tag)
+                    return@Thread
+                }
+
+                runOnUiThread {
+                    Toast.makeText(
+                        applicationContext,
+                        "Downloading Polka ${latest.tag}…",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+
                 val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
-                val apkFile = File(updatesDir, "polka-$tag.apk")
+                val apkFile = File(updatesDir, "polka-${latest.tag}.apk")
                 val dlConn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = true
                     connectTimeout = 10000
-                    readTimeout = 30000
+                    readTimeout = 45000
                     setRequestProperty("User-Agent", "polka-android/${BuildConfig.VERSION_NAME}")
                 }
                 if (dlConn.responseCode != 200) {
-                    openFallbackUrl(apkUrl, tag)
+                    openFallbackUrl(apkUrl, latest.tag)
                     return@Thread
                 }
                 dlConn.inputStream.use { input ->
                     apkFile.outputStream().use { output -> input.copyTo(output) }
                 }
 
-                prefs.edit().putString("prompted_tag", tag).apply()
-                installDownloadedApk(apkFile, tag, apkUrl)
+                installDownloadedApk(apkFile, latest.tag, apkUrl, prefs)
             } catch (_: Exception) {
                 // Silent fail on offline/timeout
             }
         }.start()
     }
 
-    private fun installDownloadedApk(apkFile: File, tag: String, fallbackUrl: String) {
+    private fun installDownloadedApk(
+        apkFile: File,
+        tag: String,
+        fallbackUrl: String,
+        prefs: android.content.SharedPreferences
+    ) {
         runOnUiThread {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
                 Toast.makeText(
@@ -131,6 +182,7 @@ class MainActivity : LauncherActivity() {
                 return@runOnUiThread
             }
 
+            prefs.edit().putString("prompted_tag", tag).apply()
             val contentUri = FileProvider.getUriForFile(
                 applicationContext,
                 "$packageName.fileprovider",
@@ -142,7 +194,7 @@ class MainActivity : LauncherActivity() {
             }
             Toast.makeText(
                 applicationContext,
-                "Installing Polka $tag update…",
+                "Installing Polka $tag…",
                 Toast.LENGTH_SHORT
             ).show()
             runCatching { startActivity(installIntent) }

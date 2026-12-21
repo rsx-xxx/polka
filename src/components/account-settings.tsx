@@ -15,10 +15,15 @@ import {
   Check,
   Languages,
   QrCode,
+  Bell,
+  Download,
+  LogOut,
+  Smartphone,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
 import { TelegramLoginButton } from "@/components/telegram-login-button";
+import { BggLogo, TelegramLogo } from "@/components/brand-icons";
 
 interface PasskeyItem {
   id: string;
@@ -663,12 +668,15 @@ export function AccountSettings({ user }: { user: PublicUser }) {
       <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1.5">
-            <h2 className="text-sm font-semibold text-fg">
-              {lang === "ru" ? "Приложение и обновления" : "App & Updates"}
-            </h2>
+            <div className="flex items-center gap-2">
+              <Smartphone className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
+              <h2 className="text-sm font-semibold text-fg">
+                {lang === "ru" ? "Приложение и автообновления" : "App & Auto-Updates"}
+              </h2>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs text-fg-subtle">
-                Polka · {process.env.NEXT_PUBLIC_APP_VERSION || "v1.1.0"}
+                Polka · {process.env.NEXT_PUBLIC_APP_VERSION || "v1.2.0"}
               </span>
               <a
                 href="https://github.com/rsx-xxx/polka"
@@ -686,6 +694,11 @@ export function AccountSettings({ user }: { user: PublicUser }) {
                 <span>rsx-xxx/polka</span>
               </a>
             </div>
+            <p className="text-[11px] text-fg-subtle">
+              {lang === "ru"
+                ? "Android-приложение автоматически проверяет последнюю версию в фоне и предлагает установить APK."
+                : "The Android app automatically checks for the latest release in the background and installs the signed APK."}
+            </p>
           </div>
           <button
             type="button"
@@ -693,7 +706,11 @@ export function AccountSettings({ user }: { user: PublicUser }) {
             onClick={handleCheckUpdates}
             className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-3.5 py-2 text-xs font-medium text-fg hover:border-accent hover:text-accent cursor-pointer disabled:opacity-50 transition-colors"
           >
-            {checkingUpdate && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {checkingUpdate ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5 text-accent" />
+            )}
             <span>
               {lang === "ru" ? "Проверить обновления" : "Check for updates"}
             </span>
@@ -739,8 +756,11 @@ export function AccountSettings({ user }: { user: PublicUser }) {
 
       {/* BoardGameGeek Account Sync */}
       <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
-        <div>
-          <h2 className="text-sm font-semibold text-fg">BoardGameGeek</h2>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <BggLogo className="h-4 w-4 shrink-0" />
+            <h2 className="text-sm font-semibold text-fg">BoardGameGeek</h2>
+          </div>
           <p className="text-xs text-fg-subtle">
             {lang === "ru"
               ? "Привяжите аккаунт BGG и импортируйте коллекцию и вишлист на свою полку."
@@ -772,10 +792,13 @@ export function AccountSettings({ user }: { user: PublicUser }) {
 
       {/* Notifications & Comment Privacy */}
       <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
-        <div>
-          <h2 className="text-sm font-semibold text-fg">
-            {lang === "ru" ? "Уведомления и приватность комментариев" : "Notifications & Comment Privacy"}
-          </h2>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Bell className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
+            <h2 className="text-sm font-semibold text-fg">
+              {lang === "ru" ? "Уведомления и приватность комментариев" : "Notifications & Comment Privacy"}
+            </h2>
+          </div>
           <p className="text-xs text-fg-subtle">
             {lang === "ru"
               ? "Управляйте уведомлениями в Telegram и видимостью комментариев на вашей полке."
@@ -858,8 +881,11 @@ export function AccountSettings({ user }: { user: PublicUser }) {
 
       {/* Telegram Sync */}
       <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
-        <div>
-          <h2 className="text-sm font-semibold text-fg">Telegram</h2>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <TelegramLogo className="h-4 w-4 shrink-0" />
+            <h2 className="text-sm font-semibold text-fg">Telegram</h2>
+          </div>
           <p className="text-xs text-fg-subtle">
             {tgLinked
               ? lang === "ru"
@@ -902,10 +928,13 @@ export function AccountSettings({ user }: { user: PublicUser }) {
 
       {/* Sign Out */}
       <section className="rounded-xl border border-border bg-surface p-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold text-fg">
-            {lang === "ru" ? "Сессия" : "Session"}
-          </h2>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <LogOut className="h-4 w-4 text-fg-muted shrink-0" strokeWidth={1.75} />
+            <h2 className="text-sm font-semibold text-fg">
+              {lang === "ru" ? "Сессия" : "Session"}
+            </h2>
+          </div>
           <p className="text-xs text-fg-subtle">
             {lang === "ru"
               ? `Вы вошли как @${user.username}`

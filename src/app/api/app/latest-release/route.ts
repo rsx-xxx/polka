@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+export const dynamic = "force-dynamic";
+
 const REPO = process.env.POLKA_GITHUB_REPO || "rsx-xxx/polka";
 
 function compareSemver(a: string, b: string): number {
@@ -16,13 +18,13 @@ function compareSemver(a: string, b: string): number {
 export async function GET() {
   try {
     const res = await fetch(
-      `https://api.github.com/repos/${REPO}/releases?per_page=15`,
+      `https://api.github.com/repos/${REPO}/releases?per_page=30`,
       {
         headers: {
           Accept: "application/vnd.github+json",
           "User-Agent": "Polka-Web",
         },
-        next: { revalidate: 60 },
+        cache: "no-store",
       }
     );
     if (!res.ok) {
@@ -42,22 +44,28 @@ export async function GET() {
       return NextResponse.json({ error: "No releases found" }, { status: 404 });
     }
 
-    // Prefer stable (non-prerelease) releases with the highest semver; fall back to highest prerelease
+    // Prefer stable (non-prerelease) releases with an APK asset & highest semver
+    const stableWithApk = valid.filter(
+      (r) => !r.prerelease && (r.assets || []).some((a) => a.name?.endsWith(".apk"))
+    );
     const stable = valid.filter((r) => !r.prerelease);
-    const pool = stable.length > 0 ? stable : valid;
+    const pool = stableWithApk.length > 0 ? stableWithApk : stable.length > 0 ? stable : valid;
     pool.sort((a, b) => compareSemver(b.tag_name || "0.0.0", a.tag_name || "0.0.0"));
     const latest = pool[0];
 
     const apk = (latest.assets || []).find((a) => a.name?.endsWith(".apk"));
-    return NextResponse.json({
-      tag: latest.tag_name,
-      version: (latest.tag_name || "").replace(/^v/i, ""),
-      prerelease: Boolean(latest.prerelease),
-      htmlUrl: latest.html_url || `https://github.com/${REPO}/releases`,
-      apkUrl: apk?.browser_download_url || null,
-      apkName: apk?.name || null,
-      publishedAt: latest.published_at || null,
-    });
+    return NextResponse.json(
+      {
+        tag: latest.tag_name,
+        version: (latest.tag_name || "").replace(/^v/i, ""),
+        prerelease: Boolean(latest.prerelease),
+        htmlUrl: latest.html_url || `https://github.com/${REPO}/releases`,
+        apkUrl: apk?.browser_download_url || null,
+        apkName: apk?.name || null,
+        publishedAt: latest.published_at || null,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch {
     return NextResponse.json({ error: "Update check failed" }, { status: 502 });
   }

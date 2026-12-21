@@ -93,6 +93,22 @@ export async function POST(req: Request) {
         : null
     : null;
   const remoteCoverRaw = String(form.get("remoteCoverUrl") || "").trim();
+  const rawGallery = String(form.get("galleryUrls") || "").trim();
+  let galleryUrls: string[] = [];
+  if (rawGallery) {
+    try {
+      const parsed = JSON.parse(rawGallery) as unknown;
+      if (Array.isArray(parsed)) {
+        galleryUrls = parsed
+          .filter((u): u is string => typeof u === "string")
+          .map((u) => u.trim())
+          .filter((u) => /^https?:\/\/|^\/api\/covers\//i.test(u))
+          .slice(0, 16);
+      }
+    } catch {
+      // Ignore malformed gallery JSON
+    }
+  }
 
   let coverUrl: string | null = null;
   if (
@@ -142,6 +158,7 @@ export async function POST(req: Request) {
       descEn: desc,
       descRu: titleRu ? desc : null,
       coverUrl,
+      galleryUrls,
       yearPublished,
       minPlayers,
       maxPlayers,

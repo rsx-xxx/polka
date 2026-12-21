@@ -33,7 +33,7 @@ import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
 import { cn, computeEffectivePlayers, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
 import { MarkdownView } from "./markdown-view";
-import { BggLogo, PdfLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
+import { BggLogo, PdfLogo, TelegramLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
 
 interface DrawerPlayItem {
   id: number;
@@ -95,6 +95,9 @@ export function GameDetailDrawer({
   const [editingTgUrl, setEditingTgUrl] = useState(false);
   const [tgUrlDraft, setTgUrlDraft] = useState("");
   const [savingTgUrl, setSavingTgUrl] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [pullingTgPhotos, setPullingTgPhotos] = useState(false);
   const [bggSyncInput, setBggSyncInput] = useState("");
   const [bggSyncStatus, setBggSyncStatus] = useState<string | null>(null);
   const [nestingParentId, setNestingParentId] = useState<string>("");
@@ -915,30 +918,46 @@ export function GameDetailDrawer({
                           <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
                         </a>
                       )}
-                      {game.telegramUrl && (
-                        <a
-                          href={game.telegramUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:border-accent hover:text-accent transition-colors"
-                        >
-                          <span>✈</span>
-                          <span>
-                            {game.telegramUrl.replace(/^https?:\/\/(t\.me|telegram\.me)\//i, "@")}
-                          </span>
-                          <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
-                        </a>
+                      {game.telegramUrl && !editingTgUrl && (
+                        <span className="inline-flex items-center">
+                          <a
+                            href={game.telegramUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:border-[#229ED9] hover:text-[#229ED9] transition-colors"
+                          >
+                            <TelegramLogo className="h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              {game.telegramUrl.replace(/^https?:\/\/(t\.me|telegram\.me)\//i, "@")}
+                            </span>
+                            <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
+                          </a>
+                          {isOwner && (
+                            <button
+                              type="button"
+                              title={lang === "ru" ? "Изменить ссылку Telegram" : "Edit Telegram link"}
+                              onClick={() => {
+                                setTgUrlDraft(game.telegramUrl || "");
+                                setEditingTgUrl(true);
+                              }}
+                              className="ml-1 inline-flex h-6 w-6 items-center justify-center rounded-md text-fg-subtle hover:bg-surface hover:text-fg cursor-pointer transition-colors"
+                            >
+                              <span className="text-[11px]">✎</span>
+                            </button>
+                          )}
+                        </span>
                       )}
-                      {isOwner && !editingTgUrl && (
+                      {isOwner && !game.telegramUrl && !editingTgUrl && (
                         <button
                           type="button"
                           onClick={() => {
-                            setTgUrlDraft(game.telegramUrl || "");
+                            setTgUrlDraft("");
                             setEditingTgUrl(true);
                           }}
-                          className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg-subtle hover:border-accent hover:text-accent cursor-pointer transition-colors"
+                          className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg-subtle hover:border-[#229ED9] hover:text-[#229ED9] cursor-pointer transition-colors"
                         >
-                          <span>{game.telegramUrl ? "✎ TG" : "+ TG"}</span>
+                          <TelegramLogo className="h-3 w-3 shrink-0" />
+                          <span>+ TG</span>
                         </button>
                       )}
                       {isOwner && editingTgUrl && (
@@ -1135,6 +1154,174 @@ export function GameDetailDrawer({
                   )}
                 </div>
               </div>
+
+              {/* Photo Gallery (more than just cover art!) */}
+              {((Array.isArray(game.galleryUrls) && game.galleryUrls.length > 0) || isOwner) && (
+                <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-fg">
+                      <ImageIcon className="h-3.5 w-3.5 text-accent" strokeWidth={1.5} />
+                      {lang === "ru" ? "Фото и компоненты" : "Photos & components"}
+                      {Array.isArray(game.galleryUrls) && game.galleryUrls.length > 0 && (
+                        <span className="font-mono text-[11px] text-fg-subtle">
+                          ({game.galleryUrls.length})
+                        </span>
+                      )}
+                    </span>
+                    {isOwner && (
+                      <div className="flex items-center gap-1.5">
+                        {game.telegramUrl && (
+                          <button
+                            type="button"
+                            disabled={pullingTgPhotos}
+                            onClick={async () => {
+                              if (!game.telegramUrl) return;
+                              setPullingTgPhotos(true);
+                              try {
+                                const res = await fetch("/api/import/telegram-link", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ input: game.telegramUrl }),
+                                });
+                                const data = await res.json();
+                                if (res.ok && Array.isArray(data.suggestedImages) && data.suggestedImages.length > 0) {
+                                  const existing = Array.isArray(game.galleryUrls) ? game.galleryUrls : [];
+                                  const merged = Array.from(
+                                    new Set([
+                                      ...existing,
+                                      ...data.suggestedImages.filter((u: string) => u !== game.coverUrl),
+                                    ])
+                                  ).slice(0, 16);
+                                  await fetch(`/api/games/${game.id}`, {
+                                    method: "PATCH",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({
+                                      galleryUrls: merged,
+                                      ...(!game.coverUrl && data.coverUrl ? { coverUrl: data.coverUrl } : {}),
+                                    }),
+                                  });
+                                  router.refresh();
+                                }
+                              } finally {
+                                setPullingTgPhotos(false);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg-muted hover:border-[#229ED9] hover:text-[#229ED9] cursor-pointer disabled:opacity-50"
+                          >
+                            <TelegramLogo className="h-3 w-3 shrink-0" />
+                            <span>
+                              {pullingTgPhotos
+                                ? "..."
+                                : lang === "ru"
+                                  ? "Из Telegram"
+                                  : "From TG"}
+                            </span>
+                          </button>
+                        )}
+                        <label className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg-muted hover:border-accent hover:text-accent cursor-pointer">
+                          <Plus className="h-3 w-3" />
+                          <span>
+                            {uploadingPhoto
+                              ? "..."
+                              : lang === "ru"
+                                ? "Фото"
+                                : "Photo"}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingPhoto}
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = "";
+                              if (!file) return;
+                              setUploadingPhoto(true);
+                              try {
+                                const fd = new FormData();
+                                fd.set("photo", file);
+                                const res = await fetch(`/api/games/${game.id}/photos`, {
+                                  method: "POST",
+                                  body: fd,
+                                });
+                                if (res.ok) router.refresh();
+                              } finally {
+                                setUploadingPhoto(false);
+                              }
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+
+                  {Array.isArray(game.galleryUrls) && game.galleryUrls.length > 0 ? (
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                      {game.galleryUrls.map((url, idx) => (
+                        <div
+                          key={`${url}-${idx}`}
+                          className="group relative h-24 w-32 shrink-0 overflow-hidden rounded-lg border border-border bg-bg"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={url}
+                            alt={`${game.titleEn} photo ${idx + 1}`}
+                            onClick={() => setLightboxUrl(url)}
+                            className="h-full w-full object-cover cursor-zoom-in transition-transform group-hover:scale-105"
+                          />
+                          {isOwner && (
+                            <button
+                              type="button"
+                              title={lang === "ru" ? "Удалить фото" : "Remove photo"}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                const next = (game.galleryUrls || []).filter((u) => u !== url);
+                                await fetch(`/api/games/${game.id}`, {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ galleryUrls: next }),
+                                });
+                                router.refresh();
+                              }}
+                              className="absolute top-1 right-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-white opacity-0 group-hover:opacity-100 hover:bg-danger transition-opacity cursor-pointer"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-fg-subtle">
+                      {lang === "ru"
+                        ? "Добавьте фото раскладки, компонентов или карточек игры."
+                        : "Add table setup, component, or gameplay photos."}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {lightboxUrl && (
+                <div
+                  onClick={() => setLightboxUrl(null)}
+                  className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4 cursor-zoom-out"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={lightboxUrl}
+                    alt=""
+                    onClick={(e) => e.stopPropagation()}
+                    className="max-h-[88vh] max-w-[92vw] rounded-xl object-contain shadow-2xl cursor-default"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setLightboxUrl(null)}
+                    className="fixed top-4 right-4 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black cursor-pointer"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+              )}
 
               {/* Host Notes */}
               {(pick(game.hostNotesEn, game.hostNotesRu) || isOwner) && (

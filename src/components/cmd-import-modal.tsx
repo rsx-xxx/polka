@@ -40,6 +40,8 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
   const [cDesc, setCDesc] = useState("");
   const [cTelegramUrl, setCTelegramUrl] = useState("");
   const [cRemoteCover, setCRemoteCover] = useState<string | null>(null);
+  const [cSuggestedImgs, setCSuggestedImgs] = useState<string[]>([]);
+  const [cGalleryUrls, setCGalleryUrls] = useState<string[]>([]);
   const [cFetchingTg, setCFetchingTg] = useState(false);
   const [cCover, setCCover] = useState<File | null>(null);
   const [cSaving, setCSaving] = useState(false);
@@ -206,10 +208,20 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       if (data.titleRu) setCTitleRu((prev) => prev || data.titleRu);
       if (data.description) setCDesc((prev) => prev || data.description);
       if (data.coverUrl) setCRemoteCover(data.coverUrl);
+      if (Array.isArray(data.suggestedImages) && data.suggestedImages.length > 0) {
+        setCSuggestedImgs(data.suggestedImages);
+        setCGalleryUrls(
+          data.suggestedImages.filter((u: string) => u !== data.coverUrl).slice(0, 6)
+        );
+      }
       setFeedback(
         lang === "ru"
-          ? `Подтянуто из Telegram (${data.isPost ? "пост с правилами" : "канал автора"})`
-          : `Fetched from Telegram (${data.isPost ? "rules post" : "author channel"})`
+          ? `Подтянуто из Telegram (${data.isPost ? "пост с правилами" : "канал автора"}${
+              data.suggestedImages?.length ? ` · ${data.suggestedImages.length} фото` : ""
+            })`
+          : `Fetched from Telegram (${data.isPost ? "rules post" : "author channel"}${
+              data.suggestedImages?.length ? ` · ${data.suggestedImages.length} photos` : ""
+            })`
       );
     } catch {
       setFeedback(lang === "ru" ? "Ошибка сети" : "Network error");
@@ -237,6 +249,9 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       if (cDesc.trim()) fd.set("description", cDesc.trim());
       if (cTelegramUrl.trim()) fd.set("telegramUrl", cTelegramUrl.trim());
       if (cRemoteCover && !cCover) fd.set("remoteCoverUrl", cRemoteCover);
+      if (cGalleryUrls.length > 0) {
+        fd.set("galleryUrls", JSON.stringify(cGalleryUrls.filter((u) => u !== cRemoteCover)));
+      }
       fd.set("wishlist", String(wishlist));
       if (cCover) fd.set("cover", cCover);
 
@@ -257,6 +272,8 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       setCDesc("");
       setCTelegramUrl("");
       setCRemoteCover(null);
+      setCSuggestedImgs([]);
+      setCGalleryUrls([]);
       setCCover(null);
       router.refresh();
     } finally {
@@ -509,6 +526,77 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
                     className="w-full rounded-md border border-border bg-surface px-3 py-2 text-xs text-fg outline-none focus:border-accent resize-none"
                   />
                 </div>
+
+                {cSuggestedImgs.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-fg-muted">
+                      <span>
+                        {lang === "ru"
+                          ? `Фото из Telegram-канала (${cSuggestedImgs.length}) — выберите обложку и галерею`
+                          : `Photos from Telegram channel (${cSuggestedImgs.length}) — pick cover & gallery`}
+                      </span>
+                      <span className="font-mono text-[10px] text-accent">
+                        {lang === "ru" ? `В галерее: ${cGalleryUrls.length}` : `Gallery: ${cGalleryUrls.length}`}
+                      </span>
+                    </div>
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                      {cSuggestedImgs.map((imgUrl) => {
+                        const isCover = cRemoteCover === imgUrl && !cCover;
+                        const inGallery = cGalleryUrls.includes(imgUrl);
+                        return (
+                          <div
+                            key={imgUrl}
+                            className={cn(
+                              "relative h-16 w-16 shrink-0 overflow-hidden rounded-md border-2 transition-all",
+                              isCover
+                                ? "border-accent"
+                                : inGallery
+                                  ? "border-emerald-500/70"
+                                  : "border-border opacity-60 hover:opacity-100"
+                            )}
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={imgUrl}
+                              alt=""
+                              onClick={() => {
+                                if (isCover) return;
+                                setCGalleryUrls((prev) =>
+                                  prev.includes(imgUrl)
+                                    ? prev.filter((u) => u !== imgUrl)
+                                    : [...prev, imgUrl]
+                                );
+                              }}
+                              className="h-full w-full object-cover cursor-pointer"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCCover(null);
+                                setCRemoteCover(imgUrl);
+                                setCGalleryUrls((prev) => prev.filter((u) => u !== imgUrl));
+                              }}
+                              className={cn(
+                                "absolute bottom-0 inset-x-0 py-0.5 text-[9px] font-mono text-center cursor-pointer",
+                                isCover
+                                  ? "bg-accent text-accent-fg font-semibold"
+                                  : "bg-black/70 text-white hover:bg-accent hover:text-accent-fg"
+                              )}
+                            >
+                              {isCover
+                                ? lang === "ru"
+                                  ? "Обложка"
+                                  : "Cover"
+                                : lang === "ru"
+                                  ? "На обложку"
+                                  : "Set cover"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <label className="inline-flex items-center gap-2 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs text-fg hover:border-accent cursor-pointer">

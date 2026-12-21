@@ -67,6 +67,16 @@ export function TelegramWebAppBridge() {
         if (/^[a-z0-9-]+$/i.test(slug)) {
           router.replace(`/night/${slug}`);
         }
+      } else if (startParam.startsWith("game_")) {
+        const [u, slug] = startParam.slice("game_".length).split("__");
+        if (u && slug && /^[a-z0-9_.-]+$/i.test(u) && /^[a-z0-9-]+$/i.test(slug)) {
+          router.replace(`/u/${u}?game=${encodeURIComponent(slug)}`);
+        }
+      } else if (startParam.startsWith("u_")) {
+        const u = startParam.slice("u_".length);
+        if (/^[a-z0-9_.-]+$/i.test(u)) {
+          router.replace(`/u/${u}`);
+        }
       }
     }
 

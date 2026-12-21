@@ -27,6 +27,61 @@ function extractMeta(html: string, property: string): string | null {
   return m?.[1] ? decodeEntities(m[1]) : null;
 }
 
+function extractTelegramMediaUrls(html: string): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+
+  // 1. Post & channel photo wraps: background-image:url('https://cdn4.telesco.pe/file/...')
+  const bgRegex = /tgme_widget_message_(?:photo|video_thumb)[^>]*style=["'][^"']*url\(['"]?(https:\/\/[^'")\s]+)['"]?\)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = bgRegex.exec(html)) !== null) {
+    const safe = isSafeTelegramPhotoUrl(decodeEntities(m[1]));
+    if (safe && !seen.has(safe)) {
+      seen.add(safe);
+      urls.push(safe);
+    }
+  }
+
+  // 2. Fallback: any telesco.pe / cdn-telegram.org image URLs in photo elements
+  const anyImgRegex = /https:\/\/[a-z0-9.-]*(?:telesco\.pe|cdn-telegram\.org)\/file\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)/gi;
+  while ((m = anyImgRegex.exec(html)) !== null) {
+    const safe = isSafeTelegramPhotoUrl(m[0]);
+    if (safe && !seen.has(safe)) {
+      seen.add(safe);
+      urls.push(safe);
+    }
+  }
+
+  return urls;
+}
+
+function extractPostText(html: string): string | null {
+  const m = html.match(/<div class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+  if (!m?.[1]) return null;
+  const plain = m[1]
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .trim();
+  return decodeEntities(plain) || null;
+}
+
+async function fetchHtmlSafe(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (compatible; PolkaBot/1.0; +https://wiki.deltaclans.win)",
+        Accept: "text/html",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    return await res.text();
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -74,48 +129,58 @@ export async function POST(req: Request) {
     ? `https://t.me/${channel}/${postId}`
     : `https://t.me/${channel}`;
 
-  try {
-    const res = await fetch(canonicalUrl, {
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (compatible; PolkaBot/1.0; +https://wiki.deltaclans.win)",
-        Accept: "text/html",
-      },
-      signal: AbortSignal.timeout(8000),
-    });
+  const [mainHtml, embedHtml, channelFeedHtml] = await Promise.all([
+    fetchHtmlSafe(canonicalUrl),
+    postId ? fetchHtmlSafe(`https://t.me/${channel}/${postId}?embed=1`) : Promise.resolve(null),
+    fetchHtmlSafe(`https://t.me/s/${channel}`),
+  ]);
 
-    if (!res.ok) {
-      return NextResponse.json(
-        { error: `Telegram returned HTTP ${res.status}` },
-        { status: 502 }
-      );
-    }
-
-    const html = await res.text();
-    const ogTitle = extractMeta(html, "og:title") || channel;
-    const ogDesc = extractMeta(html, "og:description") || "";
-    const ogImage = isSafeTelegramPhotoUrl(extractMeta(html, "og:image"));
-
-    // Clean Telegram's default "Telegram: Contact @..." prefix if present
-    const cleanTitle = ogTitle
-      .replace(/^Telegram:\s*(Contact|View)\s*@?/i, "")
-      .replace(/\s*[–—-]\s*Telegram$/i, "")
-      .trim();
-
-    const isCyrillic = /[а-яё]/i.test(cleanTitle);
-
-    return NextResponse.json({
-      telegramUrl: canonicalUrl,
-      isPost: Boolean(postId),
-      titleEn: isCyrillic ? "" : cleanTitle,
-      titleRu: isCyrillic ? cleanTitle : "",
-      description: ogDesc.slice(0, 1000),
-      coverUrl: ogImage,
-    });
-  } catch {
+  if (!mainHtml && !embedHtml && !channelFeedHtml) {
     return NextResponse.json(
       { error: "Could not fetch preview from Telegram" },
       { status: 504 }
     );
   }
+
+  const baseHtml = mainHtml || channelFeedHtml || embedHtml || "";
+  const ogTitle = extractMeta(baseHtml, "og:title") || channel;
+  const ogDesc = extractMeta(baseHtml, "og:description") || "";
+  const ogImage = isSafeTelegramPhotoUrl(extractMeta(baseHtml, "og:image"));
+
+  const postPhotos = embedHtml ? extractTelegramMediaUrls(embedHtml) : [];
+  const channelPhotos = channelFeedHtml ? extractTelegramMediaUrls(channelFeedHtml) : [];
+
+  // Deduplicate suggested images: post photos first, then channel feed photos, then og:image
+  const suggestedImages: string[] = [];
+  const seen = new Set<string>();
+  for (const url of [...postPhotos, ...channelPhotos, ...(ogImage ? [ogImage] : [])]) {
+    if (!seen.has(url)) {
+      seen.add(url);
+      suggestedImages.push(url);
+      if (suggestedImages.length >= 16) break;
+    }
+  }
+
+  // Prefer actual post photo over generic channel avatar
+  const coverUrl = postPhotos[0] || channelPhotos[0] || ogImage || null;
+  const postText = embedHtml ? extractPostText(embedHtml) : null;
+  const description = (postText || ogDesc || "").slice(0, 1000);
+
+  // Clean Telegram's default "Telegram: Contact @..." prefix if present
+  const cleanTitle = ogTitle
+    .replace(/^Telegram:\s*(Contact|View)\s*@?/i, "")
+    .replace(/\s*[–—-]\s*Telegram$/i, "")
+    .trim();
+
+  const isCyrillic = /[а-яё]/i.test(cleanTitle);
+
+  return NextResponse.json({
+    telegramUrl: canonicalUrl,
+    isPost: Boolean(postId),
+    titleEn: isCyrillic ? "" : cleanTitle,
+    titleRu: isCyrillic ? cleanTitle : "",
+    description,
+    coverUrl,
+    suggestedImages,
+  });
 }

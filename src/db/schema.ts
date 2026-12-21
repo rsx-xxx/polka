@@ -97,6 +97,7 @@ export const games = sqliteTable(
     descEn: text("desc_en"),
     descRu: text("desc_ru"),
     coverUrl: text("cover_url"),
+    galleryUrls: text("gallery_urls", { mode: "json" }).$type<string[]>().notNull().default([]),
     yearPublished: integer("year_published"),
     minPlayers: integer("min_players").notNull().default(1),
     maxPlayers: integer("max_players").notNull().default(4),

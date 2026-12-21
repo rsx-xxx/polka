@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS games (
   desc_en TEXT,
   desc_ru TEXT,
   cover_url TEXT,
+  gallery_urls TEXT NOT NULL DEFAULT '[]',
   year_published INTEGER,
   min_players INTEGER NOT NULL DEFAULT 1,
   max_players INTEGER NOT NULL DEFAULT 4,
@@ -246,6 +247,9 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   }
   if (!gameCols.includes("telegram_url")) {
     sqlite.exec("ALTER TABLE games ADD COLUMN telegram_url TEXT;");
+  }
+  if (!gameCols.includes("gallery_urls")) {
+    sqlite.exec("ALTER TABLE games ADD COLUMN gallery_urls TEXT NOT NULL DEFAULT '[]';");
   }
   const eventCols = (sqlite.prepare("PRAGMA table_info(events)").all() as Array<{ name: string }>).map(
     (c) => c.name

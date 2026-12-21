@@ -56,3 +56,15 @@ export function PdfLogo({ className = "h-3.5 w-3.5" }: { className?: string }) {
     </svg>
   );
 }
+
+export function TelegramLogo({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="12" fill="#229ED9" />
+      <path
+        fill="#FFFFFF"
+        d="M17.4 7.3 15.5 16.5c-.15.65-.54.8-1.1.5l-3.03-2.23-1.46 1.4c-.16.16-.3.3-.62.3l.22-3.1 5.64-5.1c.24-.22-.05-.34-.38-.12L7.8 12.53l-3-.94c-.65-.2-.66-.65.14-.96l11.72-4.52c.54-.2 1.02.13.74 1.19Z"
+      />
+    </svg>
+  );
+}

@@ -154,6 +154,7 @@ function findSoonestUpcomingEvent(chatId?: number | string) {
 function buildPickForPlayersResult(count: number, isPrivate: boolean): {
   text: string;
   covers: Array<{ media: string; caption: string }>;
+  matching: Array<{ game: Game; minP: number; maxP: number; isBest: boolean }>;
   reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
 } {
   const appUrl = getAppBaseUrl();
@@ -162,6 +163,7 @@ function buildPickForPlayersResult(count: number, isPrivate: boolean): {
     return {
       text: "Полка пока пустая.",
       covers: [],
+      matching: [],
       reply_markup: buildPickKeyboard(),
     };
   }
@@ -222,20 +224,29 @@ function buildPickForPlayersResult(count: number, isPrivate: boolean): {
     ? { text: "🎲 Открыть полку", web_app: { url: shelfUrl } }
     : { text: "🎲 Открыть полку", url: shelfUrl };
 
+  const keyboard: Array<Array<Record<string, unknown>>> = [
+    [
+      { text: count === 2 ? "• 2P •" : "2P", callback_data: "pick:2" },
+      { text: count === 3 ? "• 3P •" : "3P", callback_data: "pick:3" },
+      { text: count === 4 ? "• 4P •" : "4P", callback_data: "pick:4" },
+      { text: count === 5 ? "• 5P •" : "5P", callback_data: "pick:5" },
+      { text: count >= 6 ? "• 6P+ •" : "6P+", callback_data: "pick:6" },
+    ],
+  ];
+
+  if (matching.length >= 2) {
+    keyboard.push([
+      { text: `📊 Опрос / Игротека (${label}P)`, callback_data: `pickpoll:${count}` },
+    ]);
+  }
+  keyboard.push([openBtn, { text: "← Меню", callback_data: "menu:home" }]);
+
   return {
     text: lines.join("\n"),
     covers,
+    matching: matching.slice(0, 6),
     reply_markup: {
-      inline_keyboard: [
-        [
-          { text: count === 2 ? "• 2P •" : "2P", callback_data: "pick:2" },
-          { text: count === 3 ? "• 3P •" : "3P", callback_data: "pick:3" },
-          { text: count === 4 ? "• 4P •" : "4P", callback_data: "pick:4" },
-          { text: count === 5 ? "• 5P •" : "5P", callback_data: "pick:5" },
-          { text: count >= 6 ? "• 6P+ •" : "6P+", callback_data: "pick:6" },
-        ],
-        [openBtn, { text: "← Меню", callback_data: "menu:home" }],
-      ],
+      inline_keyboard: keyboard,
     },
   };
 }
@@ -248,6 +259,7 @@ function searchShelfGames(
   ownerUsername: string;
   isCallerShelf: boolean;
   rulebookUrl: string | null;
+  youtubeUrl: string | null;
 }> {
   const q = query.trim().toLowerCase();
   const callerUser = callerTgUserId
@@ -310,10 +322,28 @@ function searchShelfGames(
   );
   const allRbs = db.select().from(rulebooks).all();
   const rbByGame = new Map<number, string>();
+  const ytByGame = new Map<number, string>();
+  const isYtUrl = (u: string) => /(?:youtube\.com|youtu\.be)/i.test(u);
+  const isReadableRule = (u: string) =>
+    Boolean(u) && !/google\.com\/search/i.test(u) && !isYtUrl(u);
+
   for (const rb of allRbs) {
-    if (!rb.urlOrPath || /google\.com\/search/i.test(rb.urlOrPath)) continue;
-    if (!rbByGame.has(rb.gameId) || rb.language === "ru") {
-      rbByGame.set(rb.gameId, rb.urlOrPath);
+    const u = rb.urlOrPath || "";
+    if (!u) continue;
+    if (isYtUrl(u)) {
+      if (!ytByGame.has(rb.gameId) || rb.language === "ru") {
+        ytByGame.set(rb.gameId, u);
+      }
+      continue;
+    }
+    if (!isReadableRule(u)) continue;
+    const prev = rbByGame.get(rb.gameId);
+    const isPdf = u.startsWith("/api/rulebooks/files/") || /\.pdf([?#].*)?$/i.test(u);
+    const prevIsPdf = prev
+      ? prev.startsWith("/api/rulebooks/files/") || /\.pdf([?#].*)?$/i.test(prev)
+      : false;
+    if (!prev || (isPdf && !prevIsPdf) || (rb.language === "ru" && isPdf === prevIsPdf)) {
+      rbByGame.set(rb.gameId, u);
     }
   }
 
@@ -322,6 +352,7 @@ function searchShelfGames(
     ownerUsername: ownerMap.get(g.ownerId) || "rsx",
     isCallerShelf: callerId !== null && g.ownerId === callerId,
     rulebookUrl: rbByGame.get(g.id) || null,
+    youtubeUrl: ytByGame.get(g.id) || null,
   }));
 }
 
@@ -353,18 +384,19 @@ export async function POST(req: Request) {
     const seenInline = new Set<string>();
     const results: Array<Record<string, unknown>> = [];
 
-    for (const { game, ownerUsername, isCallerShelf, rulebookUrl } of matches) {
+    for (const { game, ownerUsername, isCallerShelf, rulebookUrl, youtubeUrl } of matches) {
       if (game.bggId) seenInline.add(`bgg:${game.bggId}`);
       if (game.teseraAlias) seenInline.add(`tes:${game.teseraAlias.toLowerCase()}`);
       seenInline.add(`t:${norm(game.titleEn)}`);
 
       const title = game.titleRu || game.titleEn;
+      const gamePageUrl = `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
       const absRuleUrl = rulebookUrl
         ? rulebookUrl.startsWith("http")
           ? rulebookUrl
           : `${appUrl}${rulebookUrl}`
-        : game.telegramUrl || `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
-      const ytUrl = buildYouTubeRulesUrl(title);
+        : game.telegramUrl || gamePageUrl;
+      const ytUrl = youtubeUrl || buildYouTubeRulesUrl(title);
       const scoreUrl = `${appUrl}/games/${game.slug}/score?u=${ownerUsername}`;
       const coverUrl = resolvePublicCoverUrl(game.coverUrl);
 
@@ -381,14 +413,14 @@ export async function POST(req: Request) {
       if (game.taglineRu || game.taglineEn) {
         msgLines.push(``, escapeHtml((game.taglineRu || game.taglineEn || "").slice(0, 180)));
       }
+      msgLines.push(``, `▶️ Видеоправила: ${ytUrl}`);
 
       const row1: Array<Record<string, unknown>> = [
         { text: "📖 Правила", url: absRuleUrl },
-        { text: "▶️ YouTube", url: ytUrl },
+        { text: "🧮 Счёт", url: scoreUrl },
       ];
       const row2: Array<Record<string, unknown>> = [
-        { text: "🧮 Счёт", url: scoreUrl },
-        { text: "🎲 Polka", url: `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}` },
+        { text: "🎲 Открыть в Polka", url: gamePageUrl },
       ];
 
       results.push({
@@ -400,7 +432,11 @@ export async function POST(req: Request) {
         input_message_content: {
           message_text: msgLines.join("\n"),
           parse_mode: "HTML",
-          disable_web_page_preview: true,
+          link_preview_options: {
+            is_disabled: false,
+            url: youtubeUrl ? ytUrl : coverUrl || ytUrl,
+            show_above_text: Boolean(!youtubeUrl && coverUrl),
+          },
         },
         reply_markup: { inline_keyboard: [row1, row2] },
       });
@@ -434,6 +470,8 @@ export async function POST(req: Request) {
           const msgLines = [
             `🎲 <b>${escapeHtml(title)}</b>${ext.yearPublished ? ` (${ext.yearPublished})` : ""}`,
             `🌐 ${ext.source.toUpperCase()}`,
+            ``,
+            `▶️ Видеоправила: ${ytUrl}`,
           ];
 
           results.push({
@@ -445,14 +483,15 @@ export async function POST(req: Request) {
             input_message_content: {
               message_text: msgLines.join("\n"),
               parse_mode: "HTML",
-              disable_web_page_preview: true,
+              link_preview_options: {
+                is_disabled: false,
+                url: coverUrl || ytUrl,
+                show_above_text: Boolean(coverUrl),
+              },
             },
             reply_markup: {
               inline_keyboard: [
-                [
-                  { text: "📖 Страница игры", url: extPage },
-                  { text: "▶️ YouTube", url: ytUrl },
-                ],
+                [{ text: "📖 Правила / Страница игры", url: extPage }],
               ],
             },
           });
@@ -703,6 +742,103 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    if (data.startsWith("pickpoll:") && chatId) {
+      const count = Math.max(1, Math.min(12, Number(data.split(":")[1]) || 4));
+      const res = buildPickForPlayersResult(count, isPrivate);
+      const top = res.matching;
+      if (top.length < 2) {
+        await tgApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Нужно минимум 2 подходящие игры для опроса",
+        });
+        return NextResponse.json({ ok: true });
+      }
+
+      // Reuse chat's soonest upcoming Game Night, or auto-initiate a new one from this poll!
+      let ev = findSoonestUpcomingEvent(chatId);
+      let createdNew = false;
+      if (!ev) {
+        const ownerId = resolveDefaultOwnerId(cq.from.id);
+        if (ownerId) {
+          const label = count >= 6 ? "6+" : String(count);
+          const cleanTitle = `Игротека на ${label}P`;
+          const slug = `night-${count}p-${crypto.randomBytes(3).toString("hex")}`;
+          const scheduledAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+          const [inserted] = db
+            .insert(events)
+            .values({
+              ownerId,
+              slug,
+              title: cleanTitle,
+              scheduledAt,
+              targetPlayers: count,
+              invitedPlayers: [formatTgHandle(cq.from)],
+              telegramChatId: String(chatId),
+              telegramPollOptions: [],
+              telegramAnswers: {},
+            })
+            .returning()
+            .all();
+          ev = inserted;
+          createdNew = true;
+        }
+      }
+
+      const pollOptions = top.map((m) => {
+        const name = m.game.titleRu || m.game.titleEn;
+        return `${name}${m.isBest ? " ⭐" : ""} (${m.game.playTimeMin}м)`.slice(0, 100);
+      });
+
+      const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
+        chat_id: chatId,
+        question: `🎲 Во что играем? (${count >= 6 ? "6+" : count}P${ev ? ` · ${ev.title}` : ""})`.slice(0, 290),
+        options: pollOptions,
+        is_anonymous: false,
+        allows_multiple_answers: true,
+      });
+
+      if (pollRes.ok && pollRes.result?.poll?.id && ev) {
+        const [updated] = db
+          .update(events)
+          .set({
+            telegramGamePollId: pollRes.result.poll.id,
+            telegramChatId: String(chatId),
+          })
+          .where(eq(events.id, ev.id))
+          .returning()
+          .all();
+
+        if (createdNew) {
+          const card = buildGameNightCard(updated, isPrivate);
+          const sent = await tgApi<{ message_id: number }>("sendMessage", {
+            chat_id: chatId,
+            text: card.text,
+            parse_mode: "HTML",
+            disable_web_page_preview: true,
+            reply_markup: card.reply_markup,
+          });
+          if (sent.ok && sent.result?.message_id) {
+            db.update(events)
+              .set({ telegramMessageId: sent.result.message_id })
+              .where(eq(events.id, updated.id))
+              .run();
+          }
+        }
+        await tgApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: createdNew
+            ? "🎲 Игротека и опрос созданы!"
+            : "📊 Опрос привязан к ближайшей игротеке!",
+        });
+      } else {
+        await tgApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Не удалось создать опрос",
+        });
+      }
+      return NextResponse.json({ ok: true });
+    }
+
     await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
     return NextResponse.json({ ok: true });
   }
@@ -930,25 +1066,22 @@ export async function POST(req: Request) {
       }
 
       const lines = ["📖 <b>Правила и видео-разборы:</b>"];
-      const rows = matches.map(({ game, ownerUsername, rulebookUrl }) => {
+      const rows = matches.map(({ game, ownerUsername, rulebookUrl, youtubeUrl }) => {
         const title = game.titleRu || game.titleEn;
         const absRule = rulebookUrl
           ? rulebookUrl.startsWith("http")
             ? rulebookUrl
             : `${appUrl}${rulebookUrl}`
           : game.telegramUrl || `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
-        const ytUrl = buildYouTubeRulesUrl(title);
-        return [
-          { text: `📖 ${title.slice(0, 22)}`, url: absRule },
-          { text: "▶️ YouTube", url: ytUrl },
-        ];
+        const ytUrl = youtubeUrl || buildYouTubeRulesUrl(title);
+        lines.push(`• <b>${escapeHtml(title)}</b> — ▶️ ${ytUrl}`);
+        return [{ text: `📖 ${title.slice(0, 32)}`, url: absRule }];
       });
 
       await tgApi("sendMessage", {
         chat_id: msg.chat.id,
         text: lines.join("\n"),
         parse_mode: "HTML",
-        disable_web_page_preview: true,
         reply_markup: { inline_keyboard: rows },
       });
       return NextResponse.json({ ok: true });

@@ -4,20 +4,21 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Shelf plank -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M24,74 L84,74 A3,3 0 0,1 87,77 L87,78 A3,3 0 0,1 84,81 L24,81 A3,3 0 0,1 21,78 L21,77 A3,3 0 0,1 24,74 Z" />
-    <!-- Box 1 -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M28,31 L40,31 A2,2 0 0,1 42,33 L42,71 L26,71 L26,33 A2,2 0 0,1 28,31 Z" />
-    <!-- Box 2 -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M47,40 L59,40 A2,2 0 0,1 61,42 L61,71 L45,71 L45,42 A2,2 0 0,1 47,40 Z" />
-    <!-- Box 3 -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M66,34 L78,34 A2,2 0 0,1 80,36 L80,71 L64,71 L64,36 A2,2 0 0,1 66,34 Z" />
+
+    <group
+        android:translateX="22"
+        android:translateY="22">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M17,15 H20 A2,2 0 0 1 22,17 V42 A2,2 0 0 1 20,44 H17 A2,2 0 0 1 15,42 V17 A2,2 0 0 1 17,15 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M28,21 H31 A2,2 0 0 1 33,23 V42 A2,2 0 0 1 31,44 H28 A2,2 0 0 1 26,42 V23 A2,2 0 0 1 28,21 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M38,23.5 L45.2,21.8 L50,44 H42.6 L38,23.5 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M14.5,47.5 H49.5 A1.5,1.5 0 0 1 51,49 A1.5,1.5 0 0 1 49.5,50.5 H14.5 A1.5,1.5 0 0 1 13,49 A1.5,1.5 0 0 1 14.5,47.5 Z" />
+    </group>
 </vector>

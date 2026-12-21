@@ -9,12 +9,16 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.polka.app.data.PolkaApi
@@ -41,10 +45,36 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            PolkaTheme {
+            val prefs = remember { getSharedPreferences("polka_prefs", MODE_PRIVATE) }
+            var appTheme by remember { mutableStateOf(prefs.getString("app_theme", "system") ?: "system") }
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (appTheme) {
+                "dark" -> true
+                "light" -> false
+                else -> systemDark
+            }
+
+            LaunchedEffect(darkTheme) {
+                val barStyle = if (darkTheme) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT,
+                    )
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+
+            PolkaTheme(darkTheme = darkTheme) {
                 PolkaApp(
                     initialUsername = deepLinkUsername,
                     authEpoch = authEpoch,
+                    appTheme = appTheme,
+                    onThemeChange = { next ->
+                        appTheme = next
+                        prefs.edit().putString("app_theme", next).apply()
+                    },
                 )
             }
         }

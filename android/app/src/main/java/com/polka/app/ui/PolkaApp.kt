@@ -317,6 +317,8 @@ private fun openYouTubeNative(context: Context, videoId: String) {
 fun PolkaApp(
     initialUsername: String? = null,
     authEpoch: Int = 0,
+    appTheme: String = "system",
+    onThemeChange: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -799,6 +801,8 @@ fun PolkaApp(
                             appLang = nextLang
                             prefs.edit().putString("app_lang", nextLang).apply()
                         },
+                        appTheme = appTheme,
+                        onThemeChange = onThemeChange,
                         availableUpdate = availableUpdate,
                         downloadingUpdate = downloadingUpdate,
                         onAuthChanged = { refreshShelf(null) },
@@ -2140,6 +2144,8 @@ private fun AccountTab(
     api: PolkaApi,
     appLang: String,
     onLanguageChange: (String) -> Unit,
+    appTheme: String,
+    onThemeChange: (String) -> Unit,
     availableUpdate: ReleaseInfo?,
     downloadingUpdate: Boolean,
     onAuthChanged: () -> Unit,
@@ -2421,6 +2427,47 @@ private fun AccountTab(
                         Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(if (authBusy) "Signing in..." else "Sign in with password")
+                    }
+                }
+            }
+        }
+
+        SectionCard(title = tr("Appearance", "Тема оформления"), icon = Icons.Default.Style) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "system" to tr("System", "Система"),
+                    "light" to tr("Light", "Светлая"),
+                    "dark" to tr("Dark", "Тёмная"),
+                ).forEach { (code, label) ->
+                    val active = appTheme == code
+                    Surface(
+                        onClick = { onThemeChange(code) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
             }

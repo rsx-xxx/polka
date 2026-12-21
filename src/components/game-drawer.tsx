@@ -343,6 +343,16 @@ export function GameDetailDrawer({
     router.refresh();
   };
 
+  const updateExpansionMaxPlayers = async (expId: number, nextMax: number) => {
+    const clamped = Math.max(1, Math.min(30, nextMax));
+    await fetch(`/api/games/${expId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ maxPlayers: clamped }),
+    });
+    router.refresh();
+  };
+
   const toggleExpansionWishlisted = async (expId: number, nextWishlisted: boolean) => {
     await fetch(`/api/games/${expId}`, {
       method: "PATCH",
@@ -981,6 +991,11 @@ export function GameDetailDrawer({
                                   </div>
                                   <div className="flex items-center gap-2 font-mono text-[10px] text-fg-subtle tabular-nums">
                                     <span>{formatPlayers(exp.minPlayers, exp.maxPlayers)}P</span>
+                                    {exp.maxPlayers > game.maxPlayers && (
+                                      <span className="rounded bg-accent-muted px-1 py-px text-[9px] font-semibold text-accent">
+                                        +{exp.maxPlayers - game.maxPlayers}P
+                                      </span>
+                                    )}
                                     {exp.yearPublished && <span>· {exp.yearPublished}</span>}
                                     <span className={active ? "text-accent" : "text-fg-subtle"}>
                                       · {active ? (lang === "ru" ? "в игре" : "included") : (lang === "ru" ? "выкл." : "off")}
@@ -1033,6 +1048,40 @@ export function GameDetailDrawer({
                                   </div>
                                   <div className="flex flex-wrap gap-2 font-mono text-[11px] text-fg-muted tabular-nums">
                                     <span>{formatPlayers(inspected.minPlayers, inspected.maxPlayers)}P</span>
+                                    {isOwner && (
+                                      <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1 py-0.5 ml-1">
+                                        <span className="text-[10px] text-fg-subtle">
+                                          {lang === "ru" ? "макс:" : "max:"}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updateExpansionMaxPlayers(
+                                              inspected.id,
+                                              Math.max(inspected.minPlayers, inspected.maxPlayers - 1)
+                                            )
+                                          }
+                                          className="h-4 w-4 rounded text-[11px] text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer"
+                                        >
+                                          −
+                                        </button>
+                                        <span className="min-w-[1.25rem] text-center text-[11px] font-semibold text-fg">
+                                          {inspected.maxPlayers}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updateExpansionMaxPlayers(
+                                              inspected.id,
+                                              inspected.maxPlayers + 1
+                                            )
+                                          }
+                                          className="h-4 w-4 rounded text-[11px] text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer"
+                                        >
+                                          +
+                                        </button>
+                                      </span>
+                                    )}
                                     <span>· {inspected.playTimeMin}m</span>
                                     {inspected.weight > 0 && (
                                       <span>· W {formatWeight(inspected.weight)}</span>

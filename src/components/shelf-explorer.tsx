@@ -1565,16 +1565,36 @@ export function ShelfExplorer({
                                 <span
                                   className={cn(
                                     "inline-flex items-center gap-1",
-                                    maxWithExps <= 2 && "text-accent"
+                                    (maxWithExps <= 2 || maxWithExps > game.maxPlayers) &&
+                                      "text-accent font-medium"
                                   )}
-                                  title={lang === "ru" ? "Игроки" : "Players"}
+                                  title={
+                                    maxWithExps > game.maxPlayers
+                                      ? lang === "ru"
+                                        ? `База: ${formatPlayers(game.minPlayers, game.maxPlayers, lang)} · С допами: ${formatPlayers(minWithExps, maxWithExps, lang)}`
+                                        : `Base: ${formatPlayers(game.minPlayers, game.maxPlayers, lang)} · With expansions: ${formatPlayers(minWithExps, maxWithExps, lang)}`
+                                      : lang === "ru"
+                                        ? "Игроки"
+                                        : "Players"
+                                  }
                                 >
                                   {maxWithExps <= 2 ? (
                                     <Swords className="h-3 w-3 shrink-0" strokeWidth={1.75} />
                                   ) : (
-                                    <Users className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                                    <Users
+                                      className={cn(
+                                        "h-3 w-3 shrink-0",
+                                        maxWithExps > game.maxPlayers ? "text-accent" : "text-fg-subtle"
+                                      )}
+                                      strokeWidth={1.75}
+                                    />
                                   )}
                                   <span>{formatPlayers(minWithExps, maxWithExps, lang)}</span>
+                                  {maxWithExps > game.maxPlayers && (
+                                    <span className="rounded bg-accent-muted px-1 py-px text-[9px] font-mono text-accent">
+                                      +{maxWithExps - game.maxPlayers}
+                                    </span>
+                                  )}
                                 </span>
                                 <span
                                   className={cn("inline-flex items-center gap-1", timeColor)}

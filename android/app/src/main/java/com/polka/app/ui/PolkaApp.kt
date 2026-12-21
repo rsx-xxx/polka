@@ -1438,6 +1438,17 @@ private fun AccountTab(
     var authBusy by remember { mutableStateOf(false) }
     var passkeyBusy by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
+    var existingPasskeys by remember(payload.viewer?.id) { mutableStateOf<List<Pair<String, String>>?>(null) }
+
+    LaunchedEffect(payload.viewer?.id) {
+        if (payload.viewer != null) {
+            api.fetchPasskeys()
+                .onSuccess { existingPasskeys = it }
+                .onFailure { existingPasskeys = emptyList() }
+        } else {
+            existingPasskeys = null
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1512,36 +1523,65 @@ private fun AccountTab(
                         }
                     }
 
-                    // Native Passkey Registration button
-                    OutlinedButton(
-                        enabled = !passkeyBusy,
-                        onClick = {
-                            scope.launch {
-                                passkeyBusy = true
-                                api.passkeyRegisterOptions()
-                                    .onSuccess { (optionsJson, challengeId) ->
-                                        runCatching {
-                                            val req = CreatePublicKeyCredentialRequest(optionsJson)
-                                            val resp = credentialManager.createCredential(context, req)
-                                            val regJson = (resp as CreatePublicKeyCredentialResponse).registrationResponseJson
-                                            api.passkeyRegisterVerify(regJson, challengeId, Build.MODEL ?: "Android")
-                                                .onSuccess {
-                                                    Toast.makeText(context, "Passkey added on this device", Toast.LENGTH_SHORT).show()
-                                                }
-                                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
-                                        }.onFailure { err ->
-                                            Toast.makeText(context, err.message ?: "Passkey setup cancelled", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
-                                passkeyBusy = false
+                    // Only offer to add a passkey when none exists yet on this account/Android
+                    val passkeysLoaded = existingPasskeys
+                    if (passkeysLoaded != null && passkeysLoaded.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Fingerprint,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Passkey active (${passkeysLoaded.first().second})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Medium,
+                                )
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (passkeyBusy) "Setting up Passkey..." else "Add Passkey on this device")
+                        }
+                    } else if (passkeysLoaded != null) {
+                        OutlinedButton(
+                            enabled = !passkeyBusy,
+                            onClick = {
+                                scope.launch {
+                                    passkeyBusy = true
+                                    api.passkeyRegisterOptions()
+                                        .onSuccess { (optionsJson, challengeId) ->
+                                            runCatching {
+                                                val req = CreatePublicKeyCredentialRequest(optionsJson)
+                                                val resp = credentialManager.createCredential(context, req)
+                                                val regJson = (resp as CreatePublicKeyCredentialResponse).registrationResponseJson
+                                                api.passkeyRegisterVerify(regJson, challengeId, Build.MODEL ?: "Android")
+                                                    .onSuccess {
+                                                        Toast.makeText(context, "Passkey added on this device", Toast.LENGTH_SHORT).show()
+                                                        api.fetchPasskeys().onSuccess { existingPasskeys = it }
+                                                    }
+                                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, err.message ?: "Passkey setup cancelled", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                        .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                                    passkeyBusy = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (passkeyBusy) "Setting up Passkey..." else "Add Passkey on this device")
+                        }
                     }
 
                     OutlinedButton(
@@ -1776,7 +1816,7 @@ private fun GameDetailScreen(
         )
     }
     var loadingSleeves by remember(game.id) { mutableStateOf(false) }
-    var openMarkdownRule by remember { mutableStateOf<RulebookItem?>(null) }
+    var openRulebook by remember { mutableStateOf<RulebookItem?>(null) }
 
     var comments by remember(game.id) { mutableStateOf<List<CommentItem>>(emptyList()) }
     var commentDraft by remember(game.id) { mutableStateOf("") }
@@ -2097,11 +2137,14 @@ private fun GameDetailScreen(
                             }
                         }
 
-                        ytRulebooks.forEach { (rb, ytId) ->
-                            YouTubeSnippetCard(
+                        // Show only the single best video for the selected language, played natively in-app
+                        val bestVideo = pickBestYouTubeRule(ytRulebooks)
+                        if (bestVideo != null) {
+                            val (rb, ytId) = bestVideo
+                            NativeYouTubePlayerCard(
                                 videoId = ytId,
                                 title = rb.title,
-                                onPlayNative = { openYouTubeNative(context, ytId) },
+                                onOpenExternal = { openYouTubeNative(context, ytId) },
                             )
                         }
 
@@ -2111,13 +2154,7 @@ private fun GameDetailScreen(
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        if (rb.type == "markdown" && !rb.content.isNullOrBlank()) {
-                                            openMarkdownRule = rb
-                                        } else if (!rb.urlOrPath.isNullOrBlank()) {
-                                            openInCustomTab(context, rb.urlOrPath)
-                                        }
-                                    },
+                                    .clickable { openRulebook = rb },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(10.dp),
@@ -2139,7 +2176,12 @@ private fun GameDetailScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.MenuBook,
+                                        contentDescription = "Read rules",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
                                 }
                             }
                         }
@@ -2329,21 +2371,12 @@ private fun GameDetailScreen(
         }
     }
 
-    openMarkdownRule?.let { rb ->
-        AlertDialog(
-            onDismissRequest = { openMarkdownRule = null },
-            title = { Text(rb.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    FormattedMarkdownText(rb.content.orEmpty())
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { openMarkdownRule = null }) { Text("Close") }
-            },
+    openRulebook?.let { rb ->
+        RulebookReaderDialog(
+            rulebook = rb,
+            api = api,
+            onDismiss = { openRulebook = null },
+            onOpenExternal = { url -> openInCustomTab(context, url) },
         )
     }
 }
@@ -2354,160 +2387,16 @@ private fun extractYouTubeId(url: String?): String? {
     return regex.find(url)?.groupValues?.getOrNull(1)
 }
 
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun YouTubeSnippetCard(
-    videoId: String,
-    title: String,
-    onPlayNative: () -> Unit,
-) {
-    var playingInline by remember(videoId) { mutableStateOf(false) }
-    val thumbUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(MaterialTheme.colorScheme.background),
-            ) {
-                if (playingInline) {
-                    val iframeHtml = """
-                        <!doctype html>
-                        <html><body style="margin:0;padding:0;background:#000;overflow:hidden;">
-                        <iframe width="100%" height="100%"
-                          style="position:fixed;inset:0;width:100vw;height:100vh;border:0;"
-                          src="https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0"
-                          referrerpolicy="strict-origin-when-cross-origin"
-                          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                          allowfullscreen></iframe>
-                        </body></html>
-                    """.trimIndent()
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.mediaPlaybackRequiresUserGesture = false
-                                webChromeClient = WebChromeClient()
-                                webViewClient = WebViewClient()
-                                // Supplying baseUrl sends a valid Referer header, preventing YouTube Error 153
-                                loadDataWithBaseURL(
-                                    BuildConfig.POLKA_APP_URL,
-                                    iframeHtml,
-                                    "text/html",
-                                    "utf-8",
-                                    null
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    AsyncImage(
-                        model = thumbUrl,
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable { onPlayNative() },
-                    )
-                    Surface(
-                        onClick = onPlayNative,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .size(54.dp)
-                            .align(Alignment.Center),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.PlayArrow,
-                                contentDescription = "Play in YouTube",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(34.dp),
-                            )
-                        }
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    Icons.Default.PlayCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = { playingInline = !playingInline },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text(if (playingInline) "Close" else "Inline", style = MaterialTheme.typography.labelSmall)
-                }
-                IconButton(onClick = onPlayNative, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.OpenInNew, contentDescription = "Open in YouTube app", modifier = Modifier.size(16.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FormattedMarkdownText(markdown: String) {
-    val lines = remember(markdown) { markdown.lines() }
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        lines.forEach { raw ->
-            val line = raw.trim()
-            when {
-                line.isEmpty() -> Spacer(Modifier.height(2.dp))
-                line.startsWith("### ") -> Text(
-                    text = line.removePrefix("### ").replace("**", ""),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                line.startsWith("## ") -> Text(
-                    text = line.removePrefix("## ").replace("**", ""),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                line.startsWith("# ") -> Text(
-                    text = line.removePrefix("# ").replace("**", ""),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                line.startsWith("- ") || line.startsWith("* ") -> Text(
-                    text = "• " + line.drop(2).replace("**", ""),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                else -> Text(
-                    text = line.replace("**", ""),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+private fun pickBestYouTubeRule(items: List<Pair<RulebookItem, String>>): Pair<RulebookItem, String>? {
+    if (items.isEmpty()) return null
+    return items.maxByOrNull { (rb, _) ->
+        val t = rb.title.lowercase()
+        var score = 0
+        if ("how to play" in t || "правила" in t || "как играть" in t) score += 30
+        if ("watch it played" in t || "official" in t || "официальн" in t) score += 20
+        if ("rules" in t || "tutorial" in t || "обзор" in t) score += 10
+        if (rb.category == "rules") score += 5
+        score
     }
 }
 

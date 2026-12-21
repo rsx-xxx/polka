@@ -406,6 +406,58 @@ class PolkaApi(context: Context) {
         }
     }
 
+    suspend fun fetchPasskeys(): Result<List<Pair<String, String>>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/api/auth/passkey")
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("HTTP ${res.code}")
+                val arr = JSONObject(res.body?.string().orEmpty()).optJSONArray("passkeys")
+                buildList {
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val id = o.optStringOrNull("id") ?: continue
+                            val dev = o.optStringOrNull("deviceName") ?: "Passkey"
+                            add(id to dev)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun downloadToFile(rawUrl: String, destFile: java.io.File): Result<java.io.File> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val url = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+                    rawUrl
+                } else {
+                    "$baseUrl/${rawUrl.trimStart('/')}"
+                }
+                destFile.parentFile?.mkdirs()
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/pdf,*/*")
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) error("Download failed (HTTP ${res.code})")
+                    val body = res.body ?: error("Empty response")
+                    val tmp = java.io.File(destFile.parentFile, "${destFile.name}.tmp")
+                    body.byteStream().use { input ->
+                        tmp.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    if (!tmp.renameTo(destFile)) {
+                        tmp.copyTo(destFile, overwrite = true)
+                        tmp.delete()
+                    }
+                    destFile
+                }
+            }
+        }
+
     suspend fun searchCatalog(query: String): Result<List<SearchCandidate>> = withContext(Dispatchers.IO) {
         runCatching {
             val q = URLEncoder.encode(query.trim(), "UTF-8")

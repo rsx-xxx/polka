@@ -131,6 +131,10 @@ export const games = sqliteTable(
       .$type<Array<{ label: string; url: string }>>()
       .notNull()
       .default([]),
+    sleeves: text("sleeves", { mode: "json" })
+      .$type<Array<{ widthMm: number; heightMm: number; count: number; note?: string | null }>>()
+      .notNull()
+      .default([]),
     hostNotesEn: text("host_notes_en"),
     hostNotesRu: text("host_notes_ru"),
     playCount: integer("play_count").notNull().default(0),

@@ -45,6 +45,17 @@ const patchGameSchema = z.object({
     .optional(),
   coverUrl: z.string().trim().max(1000).nullable().optional(),
   galleryUrls: z.array(z.string().trim().min(1).max(1000)).max(20).optional(),
+  sleeves: z
+    .array(
+      z.object({
+        widthMm: z.number().min(10).max(300),
+        heightMm: z.number().min(10).max(300),
+        count: z.number().int().min(1).max(10000),
+        note: z.string().trim().max(120).nullable().optional(),
+      })
+    )
+    .max(20)
+    .optional(),
   syncBggId: z.number().int().positive().optional(),
 });
 

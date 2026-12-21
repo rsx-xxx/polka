@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS games (
   score_template_key TEXT,
   telegram_url TEXT,
   external_links TEXT NOT NULL DEFAULT '[]',
+  sleeves TEXT NOT NULL DEFAULT '[]',
   host_notes_en TEXT,
   host_notes_ru TEXT,
   play_count INTEGER NOT NULL DEFAULT 0,
@@ -278,6 +279,9 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   }
   if (!gameCols.includes("external_links")) {
     sqlite.exec("ALTER TABLE games ADD COLUMN external_links TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!gameCols.includes("sleeves")) {
+    sqlite.exec("ALTER TABLE games ADD COLUMN sleeves TEXT NOT NULL DEFAULT '[]';");
   }
   const eventCols = (sqlite.prepare("PRAGMA table_info(events)").all() as Array<{ name: string }>).map(
     (c) => c.name

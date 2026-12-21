@@ -28,9 +28,12 @@ import {
   Image as ImageIcon,
   Bookmark,
   Share2,
+  RectangleVertical,
+  RefreshCw,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
+import { aggregateSleeves, formatMm, labelSleeveSize, type SleeveSpec } from "@/lib/sleeves";
 import { cn, computeEffectivePlayers, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
 import { MarkdownView } from "./markdown-view";
 import { BggLogo, PdfLogo, SourceLogo, TelegramLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
@@ -132,6 +135,125 @@ export function GameDetailDrawer({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletingGame, setDeletingGame] = useState(false);
   const [inspectedExpId, setInspectedExpId] = useState<number | null>(null);
+  const [sleevesByGameId, setSleevesByGameId] = useState<Record<number, SleeveSpec[]>>({});
+  const [loadingSleeves, setLoadingSleeves] = useState(false);
+  const [syncingSleeves, setSyncingSleeves] = useState(false);
+  const [editingSleevesTargetId, setEditingSleevesTargetId] = useState<number | null>(null);
+  const [sleevesDraft, setSleevesDraft] = useState<Array<{ widthMm: string; heightMm: string; count: string; note: string }>>([]);
+  const [savingSleeves, setSavingSleeves] = useState(false);
+
+  useEffect(() => {
+    if (!game) {
+      setSleevesByGameId({});
+      setEditingSleevesTargetId(null);
+      return;
+    }
+    const initial: Record<number, SleeveSpec[]> = {
+      [game.id]: Array.isArray(game.sleeves) ? game.sleeves : [],
+    };
+    for (const exp of game.expansions) {
+      initial[exp.id] = Array.isArray(exp.sleeves) ? exp.sleeves : [];
+    }
+    setSleevesByGameId(initial);
+    setEditingSleevesTargetId(null);
+
+    const needsAutoFetch =
+      (Boolean(game.bggId) && initial[game.id].length === 0) ||
+      game.expansions.some((e) => Boolean(e.bggId) && (initial[e.id]?.length ?? 0) === 0);
+
+    if (!needsAutoFetch) return;
+
+    let cancelled = false;
+    setLoadingSleeves(true);
+    fetch(`/api/games/${game.id}/sleeves`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { byGameId?: Record<string, SleeveSpec[]> } | null) => {
+        if (cancelled || !data?.byGameId) return;
+        const merged: Record<number, SleeveSpec[]> = { ...initial };
+        for (const [k, v] of Object.entries(data.byGameId)) {
+          merged[Number(k)] = Array.isArray(v) ? v : [];
+        }
+        setSleevesByGameId(merged);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingSleeves(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [game]);
+
+  const handleSyncSleevesFromBgg = async () => {
+    if (!game || !isOwner) return;
+    setSyncingSleeves(true);
+    try {
+      const res = await fetch(`/api/games/${game.id}/sleeves?refresh=1`);
+      if (res.ok) {
+        const data = (await res.json()) as { byGameId?: Record<string, SleeveSpec[]> };
+        if (data.byGameId) {
+          const next: Record<number, SleeveSpec[]> = {};
+          for (const [k, v] of Object.entries(data.byGameId)) {
+            next[Number(k)] = Array.isArray(v) ? v : [];
+          }
+          setSleevesByGameId(next);
+          router.refresh();
+        }
+      }
+    } finally {
+      setSyncingSleeves(false);
+    }
+  };
+
+  const openSleevesEditor = (targetId: number) => {
+    const current = sleevesByGameId[targetId] || [];
+    setEditingSleevesTargetId(targetId);
+    setSleevesDraft(
+      current.length > 0
+        ? current.map((s) => ({
+            widthMm: String(s.widthMm),
+            heightMm: String(s.heightMm),
+            count: String(s.count),
+            note: s.note || "",
+          }))
+        : [{ widthMm: "63.5", heightMm: "88", count: "", note: "" }]
+    );
+  };
+
+  const handleSaveSleeves = async () => {
+    if (!editingSleevesTargetId || !isOwner) return;
+    const cleaned: SleeveSpec[] = sleevesDraft
+      .map((row) => ({
+        widthMm: Number(row.widthMm.replace(",", ".")),
+        heightMm: Number(row.heightMm.replace(",", ".")),
+        count: Math.round(Number(row.count)),
+        note: row.note.trim() || null,
+      }))
+      .filter(
+        (s) =>
+          Number.isFinite(s.widthMm) &&
+          s.widthMm >= 10 &&
+          Number.isFinite(s.heightMm) &&
+          s.heightMm >= 10 &&
+          Number.isFinite(s.count) &&
+          s.count >= 1
+      );
+    setSavingSleeves(true);
+    try {
+      const res = await fetch(`/api/games/${editingSleevesTargetId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sleeves: cleaned }),
+      });
+      if (res.ok) {
+        setSleevesByGameId((prev) => ({ ...prev, [editingSleevesTargetId]: cleaned }));
+        setEditingSleevesTargetId(null);
+        router.refresh();
+      }
+    } finally {
+      setSavingSleeves(false);
+    }
+  };
 
   const handleDeleteGame = async () => {
     if (!game || !isOwner) return;
@@ -1987,6 +2109,34 @@ export function GameDetailDrawer({
                               </button>
                             </div>
 
+                            {(() => {
+                              const expSleeves = sleevesByGameId[inspected.id] || [];
+                              if (expSleeves.length === 0) return null;
+                              return (
+                                <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
+                                  <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-fg-subtle mr-1">
+                                    <RectangleVertical className="h-3 w-3 text-accent" strokeWidth={1.75} />
+                                    {lang === "ru" ? "Протекторы:" : "Sleeves:"}
+                                  </span>
+                                  {expSleeves.map((s, idx) => {
+                                    const lbl = labelSleeveSize(s.widthMm, s.heightMm, lang);
+                                    return (
+                                      <span
+                                        key={`${s.widthMm}x${s.heightMm}-${idx}`}
+                                        className="inline-flex items-center gap-1 rounded-md border border-border-strong bg-surface px-2 py-0.5 font-mono text-[10px] text-fg tabular-nums"
+                                      >
+                                        <span>
+                                          {formatMm(s.widthMm)}×{formatMm(s.heightMm)} mm
+                                        </span>
+                                        {lbl && <span className="text-fg-subtle">({lbl})</span>}
+                                        <span className="font-semibold text-accent">×{s.count}</span>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })()}
+
                             {inspected.rulebooks.length > 0 && (
                               <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
                                 <span className="font-mono text-[10px] uppercase text-fg-subtle mr-1">
@@ -2080,6 +2230,339 @@ export function GameDetailDrawer({
                   )}
                 </section>
               )}
+
+              {/* Card Sleeves (Base Game + Expansions) */}
+              {(() => {
+                const baseSleeves = sleevesByGameId[game.id] || [];
+                const expSleeveRows = game.expansions.map((exp) => ({
+                  exp,
+                  sleeves: sleevesByGameId[exp.id] || [],
+                  isActive: activeExpIds.includes(exp.id),
+                }));
+                const expWithSleeves = expSleeveRows.filter((r) => r.sleeves.length > 0);
+                const activeExpWithSleeves = expSleeveRows.filter(
+                  (r) => r.isActive && r.sleeves.length > 0
+                );
+                const hasAnySleeves = baseSleeves.length > 0 || expWithSleeves.length > 0;
+                const combinedTotals =
+                  activeExpWithSleeves.length > 0
+                    ? aggregateSleeves([
+                        baseSleeves,
+                        ...activeExpWithSleeves.map((r) => r.sleeves),
+                      ])
+                    : [];
+
+                if (!hasAnySleeves && !loadingSleeves && !isOwner) return null;
+
+                return (
+                  <section className="rounded-xl border border-border-strong bg-surface p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-fg-subtle">
+                        <RectangleVertical className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+                        {lang === "ru" ? "Протекторы для карт" : "Card Sleeves"}
+                      </h3>
+                      {isOwner && (
+                        <div className="flex items-center gap-1.5">
+                          {(game.bggId || game.expansions.some((e) => e.bggId)) && (
+                            <button
+                              type="button"
+                              onClick={handleSyncSleevesFromBgg}
+                              disabled={syncingSleeves}
+                              className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 text-[11px] text-fg-muted hover:border-accent/60 hover:text-fg disabled:opacity-50 cursor-pointer"
+                            >
+                              <RefreshCw
+                                className={cn("h-3 w-3", syncingSleeves && "animate-spin")}
+                                strokeWidth={1.75}
+                              />
+                              {syncingSleeves
+                                ? lang === "ru"
+                                  ? "Синхр..."
+                                  : "Syncing..."
+                                : "BGG"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              editingSleevesTargetId === game.id
+                                ? setEditingSleevesTargetId(null)
+                                : openSleevesEditor(game.id)
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 text-[11px] text-fg-muted hover:border-accent/60 hover:text-fg cursor-pointer"
+                          >
+                            {editingSleevesTargetId === game.id
+                              ? lang === "ru"
+                                ? "Отмена"
+                                : "Cancel"
+                              : lang === "ru"
+                                ? "Ред."
+                                : "Edit"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {loadingSleeves && !hasAnySleeves && (
+                      <p className="text-xs text-fg-subtle font-mono">
+                        {lang === "ru"
+                          ? "Загружаю размеры карт с BGG..."
+                          : "Loading card sleeve specs from BGG..."}
+                      </p>
+                    )}
+
+                    {/* Combined total when active expansions also have sleeves */}
+                    {combinedTotals.length > 0 && (
+                      <div className="rounded-lg border border-accent/40 bg-accent-muted/40 px-3 py-2 space-y-1.5">
+                        <div className="font-mono text-[10px] uppercase tracking-wider text-accent">
+                          {lang === "ru"
+                            ? `Итого (база + ${activeExpWithSleeves.length} доп.)`
+                            : `Total (base + ${activeExpWithSleeves.length} active exp.)`}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {combinedTotals.map((s) => {
+                            const lbl = labelSleeveSize(s.widthMm, s.heightMm, lang);
+                            return (
+                              <span
+                                key={`tot-${s.widthMm}x${s.heightMm}`}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-accent/50 bg-bg px-2 py-1 font-mono text-[11px] text-fg tabular-nums"
+                              >
+                                <span className="font-medium">
+                                  {formatMm(s.widthMm)}×{formatMm(s.heightMm)} mm
+                                </span>
+                                {lbl && <span className="text-fg-subtle">· {lbl}</span>}
+                                <span className="rounded bg-accent px-1.5 py-px text-[10px] font-semibold text-accent-fg">
+                                  {s.count} {lang === "ru" ? "шт" : "cards"}
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Base game sleeves */}
+                    {baseSleeves.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {expWithSleeves.length > 0 && (
+                          <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                            {lang === "ru" ? "Базовая игра" : "Base game"}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-1.5">
+                          {baseSleeves.map((s, idx) => {
+                            const lbl = labelSleeveSize(s.widthMm, s.heightMm, lang);
+                            return (
+                              <span
+                                key={`base-${s.widthMm}x${s.heightMm}-${idx}`}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-bg px-2.5 py-1 font-mono text-[11px] text-fg tabular-nums"
+                              >
+                                <span className="font-medium">
+                                  {formatMm(s.widthMm)}×{formatMm(s.heightMm)} mm
+                                </span>
+                                {lbl && <span className="text-fg-subtle">· {lbl}</span>}
+                                {s.note && <span className="text-fg-subtle">({s.note})</span>}
+                                <span className="font-semibold text-accent">
+                                  {s.count} {lang === "ru" ? "шт" : "cards"}
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      !loadingSleeves &&
+                      expWithSleeves.length === 0 && (
+                        <p className="text-xs text-fg-subtle">
+                          {lang === "ru"
+                            ? "Данные о протекторах пока не добавлены."
+                            : "No card sleeve data yet."}
+                        </p>
+                      )
+                    )}
+
+                    {/* Expansion sleeves breakdown */}
+                    {(expWithSleeves.length > 0 || (isOwner && ownedExpansions.length > 0 && editingSleevesTargetId !== null)) && (
+                      <div className="space-y-2 border-t border-border pt-2.5">
+                        <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                          {lang === "ru" ? "Дополнения" : "Expansions"}
+                        </div>
+                        <div className="space-y-1.5">
+                          {expSleeveRows
+                            .filter((r) => r.sleeves.length > 0 || (isOwner && r.exp.isOwned && editingSleevesTargetId !== null))
+                            .map(({ exp, sleeves: eSleeves, isActive }) => (
+                              <div
+                                key={`exp-slv-${exp.id}`}
+                                className={cn(
+                                  "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs",
+                                  isActive
+                                    ? "border-accent/40 bg-bg"
+                                    : "border-border bg-bg/50 opacity-80"
+                                )}
+                              >
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="truncate font-medium text-fg">
+                                    {pick(exp.titleEn, exp.titleRu)}
+                                  </span>
+                                  {!exp.isOwned && (
+                                    <span className="font-mono text-[9px] uppercase text-fg-subtle">
+                                      ({lang === "ru" ? "нет в коллекции" : "unowned"})
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {eSleeves.map((s, idx) => {
+                                    const lbl = labelSleeveSize(s.widthMm, s.heightMm, lang);
+                                    return (
+                                      <span
+                                        key={`es-${exp.id}-${idx}`}
+                                        className="inline-flex items-center gap-1 rounded border border-border-strong bg-surface px-1.5 py-0.5 font-mono text-[10px] text-fg tabular-nums"
+                                      >
+                                        <span>
+                                          {formatMm(s.widthMm)}×{formatMm(s.heightMm)} mm
+                                        </span>
+                                        {lbl && <span className="text-fg-subtle">({lbl})</span>}
+                                        <span className="font-semibold text-accent">×{s.count}</span>
+                                      </span>
+                                    );
+                                  })}
+                                  {isOwner && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openSleevesEditor(exp.id)}
+                                      className="rounded border border-border px-1.5 py-0.5 text-[10px] text-fg-subtle hover:border-accent/60 hover:text-fg cursor-pointer"
+                                    >
+                                      {lang === "ru" ? "Ред." : "Edit"}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Inline Owner Sleeve Editor */}
+                    {isOwner && editingSleevesTargetId !== null && (
+                      <div className="rounded-lg border border-accent/50 bg-bg p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-accent">
+                            {editingSleevesTargetId === game.id
+                              ? lang === "ru"
+                                ? "Протекторы: базовая игра"
+                                : "Edit sleeves: Base game"
+                              : `${lang === "ru" ? "Протекторы" : "Edit sleeves"}: ${
+                                  pick(
+                                    game.expansions.find((e) => e.id === editingSleevesTargetId)?.titleEn || "",
+                                    game.expansions.find((e) => e.id === editingSleevesTargetId)?.titleRu || null
+                                  )
+                                }`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSleevesDraft((prev) => [
+                                ...prev,
+                                { widthMm: "63.5", heightMm: "88", count: "", note: "" },
+                              ])
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[11px] text-fg-muted hover:text-fg cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" />
+                            {lang === "ru" ? "Размер" : "Add size"}
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          {sleevesDraft.map((row, idx) => (
+                            <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                placeholder="63.5"
+                                value={row.widthMm}
+                                onChange={(e) =>
+                                  setSleevesDraft((prev) =>
+                                    prev.map((r, i) => (i === idx ? { ...r, widthMm: e.target.value } : r))
+                                  )
+                                }
+                                className="col-span-3 rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
+                              />
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                placeholder="88"
+                                value={row.heightMm}
+                                onChange={(e) =>
+                                  setSleevesDraft((prev) =>
+                                    prev.map((r, i) => (i === idx ? { ...r, heightMm: e.target.value } : r))
+                                  )
+                                }
+                                className="col-span-3 rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
+                              />
+                              <input
+                                type="number"
+                                min={1}
+                                placeholder={lang === "ru" ? "Шт" : "Qty"}
+                                value={row.count}
+                                onChange={(e) =>
+                                  setSleevesDraft((prev) =>
+                                    prev.map((r, i) => (i === idx ? { ...r, count: e.target.value } : r))
+                                  )
+                                }
+                                className="col-span-2 rounded border border-border bg-surface px-2 py-1 font-mono text-xs text-fg"
+                              />
+                              <input
+                                type="text"
+                                placeholder={lang === "ru" ? "Заметка" : "Note"}
+                                value={row.note}
+                                onChange={(e) =>
+                                  setSleevesDraft((prev) =>
+                                    prev.map((r, i) => (i === idx ? { ...r, note: e.target.value } : r))
+                                  )
+                                }
+                                className="col-span-3 rounded border border-border bg-surface px-2 py-1 text-xs text-fg"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSleevesDraft((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                className="col-span-1 flex justify-center rounded p-1 text-fg-subtle hover:text-danger cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditingSleevesTargetId(null)}
+                            className="rounded-md border border-border px-2.5 py-1 text-xs text-fg-muted hover:text-fg cursor-pointer"
+                          >
+                            {lang === "ru" ? "Отмена" : "Cancel"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSaveSleeves}
+                            disabled={savingSleeves}
+                            className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-fg hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+                          >
+                            {savingSleeves
+                              ? lang === "ru"
+                                ? "Сохраняю..."
+                                : "Saving..."
+                              : lang === "ru"
+                                ? "Сохранить"
+                                : "Save"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
 
               {/* Description */}
               {pick(game.descEn, game.descRu) && (

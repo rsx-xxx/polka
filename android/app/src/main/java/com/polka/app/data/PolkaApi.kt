@@ -149,6 +149,34 @@ class PolkaApi(context: Context) {
         cookieJar.saveSessionToken(baseUrl, token)
     }
 
+    suspend fun exchangeConnectToken(serverUrl: String, connectToken: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanServer = serverUrl.trim().trimEnd('/')
+            val payload = JSONObject().apply {
+                put("token", connectToken.trim())
+            }.toString()
+            val req = Request.Builder()
+                .url("$cleanServer/api/mobile/connect-token")
+                .put(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                val obj = runCatching { JSONObject(text) }.getOrNull()
+                if (!resp.isSuccessful) {
+                    val msg = obj?.optString("error")?.takeIf { it.isNotBlank() }
+                        ?: "Connect link expired (${resp.code})"
+                    throw IllegalStateException(msg)
+                }
+                val sessionToken = obj?.optString("sessionToken")?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Missing session token")
+                val username = obj.optJSONObject("user")?.optString("username").orEmpty()
+                connectCloud(cleanServer, "connect")
+                cookieJar.saveSessionToken(cleanServer, sessionToken)
+                username
+            }
+        }
+    }
+
     suspend fun validateInvite(serverUrl: String, code: String): Result<InviteInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanServer = serverUrl.trim().trimEnd('/')

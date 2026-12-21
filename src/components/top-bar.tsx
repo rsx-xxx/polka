@@ -128,7 +128,7 @@ export function TopBar({
 
           {(() => {
             const friendShelves = shelves.filter((s) => s.id !== currentUser?.id);
-            if (friendShelves.length === 0) return null;
+            if (friendShelves.length === 0 && !currentUser) return null;
             return (
               <div className="relative ml-1 pl-2.5 border-l border-border">
                 <button
@@ -162,6 +162,24 @@ export function TopBar({
                       onClick={() => setFriendsOpen(false)}
                     />
                     <div className="absolute left-0 top-full mt-2 z-40 w-60 rounded-xl border border-border-strong bg-surface p-1.5 shadow-xl space-y-0.5">
+                      {currentUser && (
+                        <>
+                          <Link
+                            href="/friends"
+                            onClick={() => setFriendsOpen(false)}
+                            className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-accent hover:bg-surface-hover transition-colors"
+                          >
+                            <span className="flex items-center gap-2">
+                              <UserPlus className="h-3.5 w-3.5" />
+                              <span>{lang === "ru" ? "Управление друзьями" : "Manage friends"}</span>
+                            </span>
+                            <span className="font-mono text-[10px]">→</span>
+                          </Link>
+                          {friendShelves.length > 0 && (
+                            <div className="my-1 border-t border-border/60" />
+                          )}
+                        </>
+                      )}
                       {friendShelves.map((s) => {
                         const isActive = activeOwner?.username === s.username;
                         return (

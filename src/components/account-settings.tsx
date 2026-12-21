@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import { FriendsSettingsSection } from "@/components/friends-settings-section";
+import { AndroidConnectCard } from "@/components/android-connect-card";
 import type { PublicUser } from "@/lib/auth";
 import { TelegramLoginButton } from "@/components/telegram-login-button";
 import { BggLogo, TelegramLogo } from "@/components/brand-icons";
@@ -667,73 +668,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
 
       <FriendsSettingsSection initialIsPublic={Boolean(user.isPublic)} />
 
-      {/* Polka & Android App Promo (QR + Latest Release) */}
-      <section className="rounded-xl border border-border bg-surface p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Smartphone className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
-              <h2 className="text-sm font-semibold text-fg">
-                {lang === "ru" ? "Polka для Android" : "Polka for Android"}
-              </h2>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs text-fg-subtle">
-                Polka · {process.env.NEXT_PUBLIC_APP_VERSION || "v1.5.3"}
-              </span>
-              <a
-                href="https://github.com/rsx-xxx/polka"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#30363d] bg-[#24292f] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#32383f] transition-colors"
-              >
-                <svg
-                  viewBox="0 0 16 16"
-                  aria-hidden="true"
-                  className="h-3.5 w-3.5 fill-current shrink-0"
-                >
-                  <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-                </svg>
-                <span>rsx-xxx/polka</span>
-              </a>
-            </div>
-            <p className="text-xs text-fg-subtle max-w-md">
-              {lang === "ru"
-                ? "Отсканируйте QR-код на телефоне или скачайте последний подписанный APK напрямую с GitHub Releases."
-                : "Scan the QR code on your phone or download the latest signed APK directly from GitHub Releases."}
-            </p>
-            <div className="pt-1">
-              <a
-                href="https://github.com/rsx-xxx/polka/releases/latest"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg hover:opacity-90 transition-opacity"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>
-                  {lang === "ru" ? "Скачать последний релиз (APK)" : "Download latest release (APK)"}
-                </span>
-              </a>
-            </div>
-          </div>
-
-          <div className="flex flex-col items-center gap-1.5 shrink-0">
-            <div className="rounded-lg border border-border-strong bg-white p-2">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=6&data=https%3A%2F%2Fgithub.com%2Frsx-xxx%2Fpolka%2Freleases%2Flatest"
-                alt="QR code for latest Polka Android release"
-                width={112}
-                height={112}
-                className="h-28 w-28"
-              />
-            </div>
-            <span className="font-mono text-[10px] text-fg-subtle">
-              {lang === "ru" ? "QR для Android" : "Scan for Android"}
-            </span>
-          </div>
-        </div>
-      </section>
+      <AndroidConnectCard />
 
       {/* BoardGameGeek Account Sync */}
       <section className="rounded-xl border border-border bg-surface p-5 space-y-3">

@@ -328,7 +328,7 @@ fun PolkaApp(
     val prefs = remember { context.getSharedPreferences("polka_prefs", Context.MODE_PRIVATE) }
 
     var appLang by remember { mutableStateOf(prefs.getString("app_lang", "en") ?: "en") }
-    var cloudConnected by remember { mutableStateOf(api.isCloudConnected()) }
+    var cloudConnected by remember(authEpoch) { mutableStateOf(api.isCloudConnected()) }
 
     if (!cloudConnected) {
         CompositionLocalProvider(LocalAppLang provides appLang) {

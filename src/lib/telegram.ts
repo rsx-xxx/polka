@@ -466,6 +466,7 @@ export function buildMainMenuCard(isPrivateChat: boolean): {
             switch_inline_query_current_chat: "",
           },
         ],
+        [{ text: "📱 Android-приложение (QR)", callback_data: "menu:app" }],
       ],
     },
   };

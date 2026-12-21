@@ -104,6 +104,18 @@ export const friendships = sqliteTable(
   (table) => [uniqueIndex("friendships_pair_idx").on(table.requesterId, table.addresseeId)]
 );
 
+export const mobileConnectTokens = sqliteTable("mobile_connect_tokens", {
+  token: text("token").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  usedAt: integer("used_at", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+
 export const games = sqliteTable(
   "games",
   {

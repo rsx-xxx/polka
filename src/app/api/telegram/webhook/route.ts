@@ -6,6 +6,7 @@ import { and, asc, desc, eq, gte, like } from "drizzle-orm";
 import { db } from "@/db";
 import { eventRsvps, events, eventVotes, games, rulebooks, users, type Game } from "@/db/schema";
 import { slugify, sanitizeEnRuText } from "@/lib/utils";
+import { createMobileConnectToken } from "@/lib/mobile-connect";
 import { searchGamesCombined } from "@/lib/importers";
 import {
   buildGameNightCard,
@@ -89,6 +90,59 @@ interface TgUpdate {
   message?: TgMessage;
   callback_query?: TgCallbackQuery;
   inline_query?: TgInlineQuery;
+}
+
+async function sendAndroidAppQr(chatId: number, tgUserId?: number) {
+  const baseUrl = getAppBaseUrl();
+  const linkedUser = tgUserId
+    ? db.select().from(users).where(eq(users.telegramId, String(tgUserId))).get()
+    : null;
+
+  if (linkedUser) {
+    const { token } = createMobileConnectToken(linkedUser.id);
+    const connectUrl = `${baseUrl}/app/connect/${token}`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=12&data=${encodeURIComponent(connectUrl)}`;
+    await tgApi("sendPhoto", {
+      chat_id: chatId,
+      photo: qrUrl,
+      caption: [
+        `<b>📱 Polka для Android</b>`,
+        ``,
+        `Отсканируйте QR или нажмите кнопку ниже:`,
+        `1. Если приложение не установлено — откроется загрузка APK`,
+        `2. Приложение автоматически подключится и войдёт как <b>@${escapeHtml(linkedUser.username)}</b>`,
+        ``,
+        `<i>Одноразовая ссылка действует 15 минут.</i>`,
+      ].join("\n"),
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: `📱 Установить и войти (@${linkedUser.username})`, url: connectUrl }],
+        ],
+      },
+    });
+    return;
+  }
+
+  const apkUrl = "https://github.com/rsx-xxx/polka/releases/latest";
+  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=12&data=${encodeURIComponent(apkUrl)}`;
+  await tgApi("sendPhoto", {
+    chat_id: chatId,
+    photo: qrUrl,
+    caption: [
+      `<b>📱 Polka для Android</b>`,
+      ``,
+      `Отсканируйте QR или нажмите кнопку ниже, чтобы скачать APK.`,
+      `Чтобы подключаться к аккаунту в один тап — привяжите Telegram в настройках Polka.`,
+    ].join("\n"),
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "📥 Скачать Polka APK", url: apkUrl }],
+        [{ text: "🔗 Войти и привязать аккаунт", url: `${baseUrl}/login` }],
+      ],
+    },
+  });
 }
 
 function resolveDefaultOwnerId(tgUserId?: number): number | null {
@@ -986,6 +1040,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    if (data === "menu:app" && chatId) {
+      await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
+      await sendAndroidAppQr(chatId, cq.from.id);
+      return NextResponse.json({ ok: true });
+    }
+
     if (data === "menu:poll" && chatId && msgId) {
       const card = buildPollWizardPlayersCard();
       await tgApi("editMessageText", {
@@ -1544,6 +1604,11 @@ export async function POST(req: Request) {
         parse_mode: "HTML",
         reply_markup: menu.reply_markup,
       });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (cmd === "/app" || cmd === "/android") {
+      await sendAndroidAppQr(msg.chat.id, msg.from?.id);
       return NextResponse.json({ ok: true });
     }
 

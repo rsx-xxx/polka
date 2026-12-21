@@ -21,9 +21,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.polka.app.data.PolkaApi
 import com.polka.app.ui.PolkaApp
 import com.polka.app.ui.theme.PolkaTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -127,6 +129,33 @@ class MainActivity : ComponentActivity() {
                     if (!username.isNullOrBlank()) "Signed in as @$username" else "Signed in",
                     Toast.LENGTH_SHORT
                 ).show()
+            }
+            return
+        }
+
+        if (uri.scheme == "polka" && uri.host == "connect") {
+            val server = uri.getQueryParameter("server")
+            val token = uri.getQueryParameter("token")
+            if (!server.isNullOrBlank() && !token.isNullOrBlank()) {
+                lifecycleScope.launch {
+                    PolkaApi(applicationContext).exchangeConnectToken(server, token)
+                        .onSuccess { username ->
+                            deepLinkUsername = username.takeIf { it.isNotBlank() }
+                            authEpoch++
+                            Toast.makeText(
+                                this@MainActivity,
+                                if (username.isNotBlank()) "Connected as @$username" else "Connected to Polka cloud",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        .onFailure { err ->
+                            Toast.makeText(
+                                this@MainActivity,
+                                err.message ?: "Connect link expired",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                }
             }
             return
         }

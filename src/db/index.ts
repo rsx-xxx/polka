@@ -337,6 +337,13 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
       UNIQUE(requester_id, addressee_id)
     );
+    CREATE TABLE IF NOT EXISTS mobile_connect_tokens (
+      token TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
   `);
   // Make all existing users friends with each other once on initial migration
   const friendshipCount = (

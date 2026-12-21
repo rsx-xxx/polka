@@ -107,6 +107,8 @@ import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -1368,7 +1370,7 @@ private fun ShelfTab(
             val matchesTime = !quickOnly || g.playTimeMin <= 45
             matchesQuery && matchesPlayers && matchesTime
         }
-        if (isOwnShelf) list else list.sortedByDescending { it.playsCount }
+        if (isOwnShelf) list else list.sortedByDescending { it.playCount }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {

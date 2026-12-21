@@ -3,6 +3,7 @@ package com.polka.app.ui
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.webkit.WebChromeClient
@@ -11,6 +12,7 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.*
@@ -30,10 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +55,20 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
+import kotlin.math.roundToInt
+
+private const val PDF_MIN_ZOOM = 1f
+private const val PDF_MAX_ZOOM = 3f
+private const val PDF_RENDER_BUCKET_PX = 256
+private const val PDF_MAX_RENDER_WIDTH_PX = 2048
+
+// A page is treated as a two-page spread when it is at least this much wider than it is tall.
+private const val PDF_WIDE_PAGE_RATIO = 1.2f
+
+private data class PdfPageSize(val width: Float, val height: Float)
+
+// One logical page in the list. half: -1 = full page, 0 = left half, 1 = right half.
+private data class PdfSlot(val pageIndex: Int, val half: Int)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,13 +153,18 @@ private fun NativePdfRulesReader(
     var fallbackToWebViewer by remember(url) { mutableStateOf(false) }
     var pdfFile by remember(url) { mutableStateOf<File?>(null) }
     var pageCount by remember(url) { mutableIntStateOf(0) }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var offsetX by remember { mutableFloatStateOf(0f) }
+    var pageSizes by remember(url) { mutableStateOf<List<PdfPageSize>>(emptyList()) }
+    var splitWidePages by remember(url) { mutableStateOf(false) }
+    var zoom by remember { mutableFloatStateOf(PDF_MIN_ZOOM) }
 
     val rendererMutex = remember(url) { Mutex() }
     var pfd by remember(url) { mutableStateOf<ParcelFileDescriptor?>(null) }
     var renderer by remember(url) { mutableStateOf<PdfRenderer?>(null) }
     val listState = rememberLazyListState()
+    val horizontalScrollState = rememberScrollState()
+    val density = LocalDensity.current
+
+    val slots = remember(pageSizes, splitWidePages) { buildPdfSlots(pageSizes, splitWidePages) }
 
     val currentPage by remember {
         derivedStateOf { (listState.firstVisibleItemIndex + 1).coerceAtLeast(1) }
@@ -178,15 +200,21 @@ private fun NativePdfRulesReader(
                     withContext(Dispatchers.IO) {
                         val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                         val r = PdfRenderer(fd)
-                        fd to r
+                        val sizes = List(r.pageCount) { index ->
+                            r.openPage(index).use { page ->
+                                PdfPageSize(page.width.toFloat(), page.height.toFloat())
+                            }
+                        }
+                        Triple(fd, r, sizes)
                     }
                 }
                 openAttempt
-                    .onSuccess { (fd, r) ->
+                    .onSuccess { (fd, r, sizes) ->
                         pfd = fd
                         renderer = r
                         pdfFile = file
                         pageCount = r.pageCount
+                        pageSizes = sizes
                     }
                     .onFailure {
                         file.delete()
@@ -233,7 +261,7 @@ private fun NativePdfRulesReader(
                         Text(rulebook.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         if (pageCount > 0) {
                             Text(
-                                "Page $currentPage of $pageCount · ${(zoom * 100).toInt()}%",
+                                "Page $currentPage of ${slots.size} · ${(zoom * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -248,13 +276,21 @@ private fun NativePdfRulesReader(
                 },
                 actions = {
                     if (pageCount > 0) {
+                        IconButton(onClick = { splitWidePages = !splitWidePages }) {
+                            Icon(
+                                Icons.Default.ViewColumn,
+                                contentDescription = if (splitWidePages) "Show full pages" else "Split two-page spreads",
+                                tint = if (splitWidePages) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                         IconButton(onClick = {
-                            zoom = (zoom - 0.25f).coerceAtLeast(1f)
-                            if (zoom <= 1f) offsetX = 0f
+                            zoom = (zoom - 0.25f).coerceAtLeast(PDF_MIN_ZOOM)
                         }) {
                             Icon(Icons.Default.ZoomOut, contentDescription = "Zoom out")
                         }
-                        IconButton(onClick = { zoom = (zoom + 0.25f).coerceAtMost(2.5f) }) {
+                        IconButton(onClick = {
+                            zoom = (zoom + 0.25f).coerceAtMost(PDF_MAX_ZOOM)
+                        }) {
                             Icon(Icons.Default.ZoomIn, contentDescription = "Zoom in")
                         }
                     }
@@ -265,7 +301,7 @@ private fun NativePdfRulesReader(
             )
         },
         bottomBar = {
-            if (pageCount > 1) {
+            if (slots.size > 1) {
                 Surface(
                     tonalElevation = 3.dp,
                     modifier = Modifier.fillMaxWidth(),
@@ -286,14 +322,14 @@ private fun NativePdfRulesReader(
                         Slider(
                             value = currentPage.toFloat(),
                             onValueChange = { target ->
-                                val idx = (target.toInt() - 1).coerceIn(0, pageCount - 1)
+                                val idx = (target.toInt() - 1).coerceIn(0, slots.size - 1)
                                 scope.launch { listState.scrollToItem(idx) }
                             },
-                            valueRange = 1f..pageCount.toFloat(),
+                            valueRange = 1f..slots.size.toFloat(),
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            "$pageCount",
+                            "${slots.size}",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
                         )
@@ -339,32 +375,49 @@ private fun NativePdfRulesReader(
                         }
                     }
                 }
-                renderer != null && pageCount > 0 -> {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                renderer != null && pageCount > 0 && slots.isNotEmpty() -> {
+                    val activeRenderer = renderer!!
+                    // Pinch changes zoom. Zoom changes the real layout width of the page list,
+                    // so pages get bigger and re-render sharply instead of overlapping.
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(Unit) {
-                                detectTransformGestures { _, pan, gestureZoom, _ ->
+                                detectTransformGestures(panZoomLock = true) { _, _, gestureZoom, _ ->
                                     if (gestureZoom != 1f) {
-                                        zoom = (zoom * gestureZoom).coerceIn(1f, 2.5f)
-                                        if (zoom <= 1.02f) offsetX = 0f
-                                    } else if (zoom > 1.05f) {
-                                        offsetX = (offsetX + pan.x).coerceIn(-600f * (zoom - 1f), 600f * (zoom - 1f))
+                                        zoom = (zoom * gestureZoom).coerceIn(PDF_MIN_ZOOM, PDF_MAX_ZOOM)
                                     }
                                 }
                             },
                     ) {
-                        items(count = pageCount, key = { it }) { pageIndex ->
-                            PdfPageCard(
-                                renderer = renderer!!,
-                                mutex = rendererMutex,
-                                pageIndex = pageIndex,
-                                zoom = zoom,
-                                offsetX = offsetX,
-                            )
+                        val renderWidthPx = renderBucketWidth(with(density) { (maxWidth * zoom).roundToPx() })
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .horizontalScroll(horizontalScrollState),
+                        ) {
+                            LazyColumn(
+                                state = listState,
+                                contentPadding = PaddingValues(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .width(maxWidth * zoom)
+                                    .fillMaxHeight(),
+                            ) {
+                                items(
+                                    count = slots.size,
+                                    key = { index -> "${slots[index].pageIndex}-${slots[index].half}" },
+                                ) { index ->
+                                    val slot = slots[index]
+                                    PdfPageCard(
+                                        renderer = activeRenderer,
+                                        mutex = rendererMutex,
+                                        slot = slot,
+                                        pageSize = pageSizes[slot.pageIndex],
+                                        renderWidthPx = renderWidthPx,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -377,46 +430,40 @@ private fun NativePdfRulesReader(
 private fun PdfPageCard(
     renderer: PdfRenderer,
     mutex: Mutex,
-    pageIndex: Int,
-    zoom: Float,
-    offsetX: Float,
+    slot: PdfSlot,
+    pageSize: PdfPageSize,
+    renderWidthPx: Int,
 ) {
-    var bitmap by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(slot.pageIndex, slot.half) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(pageIndex) {
-        bitmap = withContext(Dispatchers.IO) {
+    // Re-render when the zoom level changes. The previous bitmap stays visible until the new one is ready.
+    LaunchedEffect(slot, renderWidthPx) {
+        val rendered = withContext(Dispatchers.IO) {
             mutex.withLock {
-                runCatching {
-                    renderer.openPage(pageIndex).use { page ->
-                        val targetWidth = 1440
-                        val scale = targetWidth.toFloat() / page.width.coerceAtLeast(1)
-                        val targetHeight = (page.height * scale).toInt().coerceIn(200, 3200)
-                        val bmp = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-                        bmp.eraseColor(AndroidColor.WHITE)
-                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        bmp
-                    }
-                }.getOrNull()
+                runCatching { renderPdfSlice(renderer, slot, renderWidthPx) }.getOrNull()
             }
         }
+        if (rendered != null) bitmap = rendered
+    }
+
+    val sliceWidth = if (slot.half < 0) pageSize.width else pageSize.width / 2f
+    val aspect = (sliceWidth / pageSize.height.coerceAtLeast(1f)).coerceIn(0.2f, 5f)
+    val description = when (slot.half) {
+        0 -> "Page ${slot.pageIndex + 1}, left half"
+        1 -> "Page ${slot.pageIndex + 1}, right half"
+        else -> "Page ${slot.pageIndex + 1}"
     }
 
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = Color.White,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = zoom
-                scaleY = zoom
-                translationX = offsetX
-            },
+        modifier = Modifier.fillMaxWidth(),
     ) {
         val bmp = bitmap
         if (bmp != null) {
             Image(
                 bitmap = bmp.asImageBitmap(),
-                contentDescription = "Page ${pageIndex + 1}",
+                contentDescription = description,
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -424,7 +471,7 @@ private fun PdfPageCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(420.dp),
+                    .aspectRatio(aspect),
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
@@ -432,6 +479,40 @@ private fun PdfPageCard(
         }
     }
 }
+
+private fun buildPdfSlots(sizes: List<PdfPageSize>, splitWide: Boolean): List<PdfSlot> =
+    buildList {
+        sizes.forEachIndexed { index, size ->
+            if (splitWide && size.width > size.height * PDF_WIDE_PAGE_RATIO) {
+                add(PdfSlot(index, 0))
+                add(PdfSlot(index, 1))
+            } else {
+                add(PdfSlot(index, -1))
+            }
+        }
+    }
+
+// Round up to a bucket so pinch gestures do not trigger a re-render on every frame.
+private fun renderBucketWidth(requestedPx: Int): Int =
+    ((requestedPx + PDF_RENDER_BUCKET_PX - 1) / PDF_RENDER_BUCKET_PX * PDF_RENDER_BUCKET_PX)
+        .coerceIn(PDF_RENDER_BUCKET_PX, PDF_MAX_RENDER_WIDTH_PX)
+
+// Renders the full page or one half of it so that the slice fills targetWidthPx exactly.
+private fun renderPdfSlice(renderer: PdfRenderer, slot: PdfSlot, targetWidthPx: Int): Bitmap =
+    renderer.openPage(slot.pageIndex).use { page ->
+        val sliceWidthPts = if (slot.half < 0) page.width.toFloat() else page.width / 2f
+        val offsetPts = if (slot.half == 1) page.width / 2f else 0f
+        val scale = targetWidthPx / sliceWidthPts
+        val heightPx = (page.height * scale).roundToInt().coerceAtLeast(1)
+        val matrix = Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(-offsetPts * scale, 0f)
+        }
+        val bmp = Bitmap.createBitmap(targetWidthPx, heightPx, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(AndroidColor.WHITE)
+        page.render(bmp, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        bmp
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

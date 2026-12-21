@@ -2,22 +2,22 @@
 
 :root,
 [data-theme="dark"] {
-  --bg: #0c0c0e;
-  --bg-subtle: #111114;
-  --surface: #151518;
-  --surface-hover: #1b1b1f;
-  --surface-active: #222227;
-  --border: #232328;
-  --border-strong: #36363e;
-  --fg: #f3f2ee;
-  --fg-muted: #b0b0b8;
-  --fg-subtle: #787882;
-  --accent: #d99b38;
+  --bg: #0a0a0d;
+  --bg-subtle: #111116;
+  --surface: #17171d;
+  --surface-hover: #202028;
+  --surface-active: #282832;
+  --border: #2c2c36;
+  --border-strong: #40404e;
+  --fg: #f5f4f0;
+  --fg-muted: #bebeca;
+  --fg-subtle: #8c8c9a;
+  --accent: #e5a94c;
   --accent-fg: #120f09;
-  --accent-muted: rgba(217, 155, 56, 0.13);
+  --accent-muted: rgba(229, 169, 76, 0.15);
   --success: #4ade80;
   --danger: #f87171;
-  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 4px 14px rgba(0, 0, 0, 0.28);
   color-scheme: dark;
 }
 

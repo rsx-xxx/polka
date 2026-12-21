@@ -147,6 +147,7 @@ export function GameDetailDrawer({
   const [maxPDraft, setMaxPDraft] = useState("");
   const [minTimeDraft, setMinTimeDraft] = useState("");
   const [maxTimeDraft, setMaxTimeDraft] = useState("");
+  const [weightDraft, setWeightDraft] = useState("");
   const [savingStats, setSavingStats] = useState(false);
 
   useEffect(() => {
@@ -387,6 +388,11 @@ export function GameDetailDrawer({
     const maxP = Math.max(minP, Math.min(30, Number(maxPDraft) || game.maxPlayers));
     const minT = Math.max(5, Math.min(1200, Number(minTimeDraft) || game.minPlayTime));
     const maxT = Math.max(minT, Math.min(1200, Number(maxTimeDraft) || game.maxPlayTime));
+    const parsedW = Number(weightDraft.replace(",", "."));
+    const nextWeight =
+      weightDraft.trim() !== "" && Number.isFinite(parsedW) && parsedW >= 0 && parsedW <= 5
+        ? Math.round(parsedW * 100) / 100
+        : undefined;
     setSavingStats(true);
     try {
       await fetch(`/api/games/${game.id}`, {
@@ -398,6 +404,7 @@ export function GameDetailDrawer({
           minPlayTime: minT,
           maxPlayTime: maxT,
           playTimeMin: Math.round((minT + maxT) / 2),
+          ...(nextWeight !== undefined ? { weight: nextWeight } : {}),
         }),
       });
       setEditingStats(false);
@@ -591,70 +598,120 @@ export function GameDetailDrawer({
                     </p>
                   )}
 
-                  {/* Tabular Monospace Spec Pills */}
-                  <div className="flex flex-wrap gap-2 pt-1 font-mono text-xs tabular-nums">
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1",
-                        activeExpIds.length > 0
-                          ? "border-accent/50 bg-accent-muted text-accent"
-                          : "border-border bg-surface text-fg"
-                      )}
-                    >
-                      <Users className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      {formatPlayers(computedStats.minP, computedStats.maxP)}{" "}
-                      {t("playersSuffix")}
-                    </span>
+                  {/* Tabular Monospace Spec Pills (semantically color-coded) */}
+                  {(() => {
+                    const avgTime = Math.round(
+                      ((game.minPlayTime || game.playTimeMin) +
+                        (game.maxPlayTime || game.playTimeMin)) /
+                        2
+                    );
+                    const playersTone =
+                      computedStats.maxP <= 2
+                        ? "border-sky-500/35 bg-sky-500/10 text-sky-400"
+                        : computedStats.maxP > game.maxPlayers ||
+                            computedStats.minP < game.minPlayers
+                          ? "border-amber-500/40 bg-amber-500/15 text-amber-400"
+                          : "border-emerald-500/30 bg-emerald-500/10 text-emerald-400";
+                    const timeTone =
+                      avgTime <= 30
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                        : avgTime <= 75
+                          ? "border-sky-500/30 bg-sky-500/10 text-sky-400"
+                          : avgTime <= 120
+                            ? "border-amber-500/35 bg-amber-500/10 text-amber-400"
+                            : "border-rose-500/35 bg-rose-500/10 text-rose-400";
+                    const weightTone =
+                      !game.weight || game.weight <= 0
+                        ? "border-border-strong bg-surface text-fg-subtle"
+                        : game.weight < 2.0
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                          : game.weight < 2.9
+                            ? "border-sky-500/30 bg-sky-500/10 text-sky-400"
+                            : game.weight < 3.8
+                              ? "border-amber-500/35 bg-amber-500/10 text-amber-400"
+                              : "border-rose-500/35 bg-rose-500/10 text-rose-400";
+                    const openStatsEditor = () => {
+                      setMinPDraft(String(game.minPlayers));
+                      setMaxPDraft(String(game.maxPlayers));
+                      setMinTimeDraft(String(game.minPlayTime || game.playTimeMin));
+                      setMaxTimeDraft(String(game.maxPlayTime || game.playTimeMin));
+                      setWeightDraft(game.weight > 0 ? String(game.weight) : "");
+                      setEditingStats((v) => !v);
+                    };
+                    return (
+                      <div className="flex flex-wrap gap-2 pt-1 font-mono text-xs tabular-nums">
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium",
+                            playersTone
+                          )}
+                        >
+                          <Users className="h-3.5 w-3.5" strokeWidth={1.6} />
+                          {formatPlayers(computedStats.minP, computedStats.maxP, lang)}{" "}
+                          {computedStats.maxP > 2 ? t("playersSuffix") : ""}
+                        </span>
 
-                    {game.bestPlayers.length > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-accent">
-                        <Star className="h-3 w-3 fill-current" />
-                        {t("bestAt")} {game.bestPlayers.join(", ")}
-                      </span>
-                    )}
+                        {game.bestPlayers.length > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-amber-400 font-medium">
+                            <Star className="h-3 w-3 fill-current" />
+                            {t("bestAt")} {game.bestPlayers.join(", ")}
+                          </span>
+                        )}
 
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1",
-                        activeExpIds.length > 0
-                          ? "border-accent/50 bg-accent-muted text-accent"
-                          : "border-border bg-surface text-fg"
-                      )}
-                    >
-                      <Clock className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      {game.minPlayTime && game.maxPlayTime && game.minPlayTime < game.maxPlayTime
-                        ? `${game.minPlayTime}–${game.maxPlayTime} ${t("min")} (${lang === "ru" ? "ср." : "avg"} ${Math.round((game.minPlayTime + game.maxPlayTime) / 2)})`
-                        : `${computedStats.playMin} ${t("min")}`}
-                    </span>
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium",
+                            timeTone
+                          )}
+                        >
+                          <Clock className="h-3.5 w-3.5" strokeWidth={1.6} />
+                          {game.minPlayTime && game.maxPlayTime && game.minPlayTime < game.maxPlayTime
+                            ? `${game.minPlayTime}–${game.maxPlayTime} ${t("min")} (${lang === "ru" ? "ср." : "avg"} ${avgTime})`
+                            : `${computedStats.playMin} ${t("min")}`}
+                        </span>
 
-                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-fg-muted">
-                      <Gauge className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      {formatWeight(game.weight)} · {weightLabel(game.weight, lang)}
-                    </span>
+                        {isOwner && (!game.weight || game.weight <= 0) ? (
+                          <button
+                            type="button"
+                            onClick={openStatsEditor}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-accent/60 bg-accent-muted/50 px-2.5 py-1 text-accent hover:bg-accent-muted cursor-pointer transition-colors"
+                          >
+                            <Gauge className="h-3.5 w-3.5" strokeWidth={1.6} />
+                            <span>
+                              {lang === "ru" ? "Указать сложность" : "Rate weight"}
+                            </span>
+                          </button>
+                        ) : (
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium",
+                              weightTone
+                            )}
+                          >
+                            <Gauge className="h-3.5 w-3.5" strokeWidth={1.6} />
+                            {formatWeight(game.weight)} · {weightLabel(game.weight, lang)}
+                          </span>
+                        )}
 
-                    {isOwner && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMinPDraft(String(game.minPlayers));
-                          setMaxPDraft(String(game.maxPlayers));
-                          setMinTimeDraft(String(game.minPlayTime || game.playTimeMin));
-                          setMaxTimeDraft(String(game.maxPlayTime || game.playTimeMin));
-                          setEditingStats((v) => !v);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg px-2.5 py-1 text-[11px] font-sans text-fg-subtle hover:border-accent hover:text-accent cursor-pointer transition-colors"
-                      >
-                        <span>{lang === "ru" ? "Изм." : "Edit"}</span>
-                      </button>
-                    )}
-                  </div>
+                        {isOwner && (
+                          <button
+                            type="button"
+                            onClick={openStatsEditor}
+                            className="inline-flex items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 py-1 text-[11px] font-sans text-fg-muted hover:border-accent hover:text-accent cursor-pointer transition-colors"
+                          >
+                            <span>{lang === "ru" ? "Изм." : "Edit"}</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {isOwner && editingStats && (
                     <form
                       onSubmit={handleSaveStats}
-                      className="rounded-xl border border-border-strong bg-surface p-3 space-y-2.5"
+                      className="rounded-xl border border-border-strong bg-surface p-3.5 space-y-3 shadow-sm"
                     >
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                         <label className="space-y-1">
                           <span className="block text-[10px] text-fg-subtle">
                             {lang === "ru" ? "Мин. игроков" : "Min players"}
@@ -665,7 +722,7 @@ export function GameDetailDrawer({
                             max={30}
                             value={minPDraft}
                             onChange={(e) => setMinPDraft(e.target.value)}
-                            className="w-full rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                            className="w-full rounded-md border border-border-strong bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
                           />
                         </label>
                         <label className="space-y-1">
@@ -678,7 +735,7 @@ export function GameDetailDrawer({
                             max={30}
                             value={maxPDraft}
                             onChange={(e) => setMaxPDraft(e.target.value)}
-                            className="w-full rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                            className="w-full rounded-md border border-border-strong bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
                           />
                         </label>
                         <label className="space-y-1">
@@ -691,7 +748,7 @@ export function GameDetailDrawer({
                             max={1200}
                             value={minTimeDraft}
                             onChange={(e) => setMinTimeDraft(e.target.value)}
-                            className="w-full rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                            className="w-full rounded-md border border-border-strong bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
                           />
                         </label>
                         <label className="space-y-1">
@@ -704,7 +761,22 @@ export function GameDetailDrawer({
                             max={1200}
                             value={maxTimeDraft}
                             onChange={(e) => setMaxTimeDraft(e.target.value)}
-                            className="w-full rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                            className="w-full rounded-md border border-border-strong bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10px] text-fg-subtle">
+                            {lang === "ru" ? "Сложность (1–5)" : "Weight (1–5)"}
+                          </span>
+                          <input
+                            type="number"
+                            step="0.05"
+                            min={0}
+                            max={5}
+                            placeholder="2.50"
+                            value={weightDraft}
+                            onChange={(e) => setWeightDraft(e.target.value)}
+                            className="w-full rounded-md border border-border-strong bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
                           />
                         </label>
                       </div>
@@ -1048,10 +1120,13 @@ export function GameDetailDrawer({
 
               {/* Nested Expansions Section */}
               {(ownedExpansions.length > 0 || (isOwner && unownedExpansions.length > 0)) && (
-                <section className="space-y-2.5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
-                      {t("expansionsOwned")} ({ownedExpansions.length})
+                <section className="rounded-2xl border border-accent/30 bg-surface p-4 space-y-3 shadow-sm">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
+                    <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-accent">
+                      <Layers className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                      <span>
+                        {t("expansionsOwned")} ({ownedExpansions.length})
+                      </span>
                     </h3>
                     <span className="text-[11px] text-fg-subtle">
                       {t("toggleExpansionHint")}
@@ -1068,12 +1143,12 @@ export function GameDetailDrawer({
                             <div
                               key={exp.id}
                               className={cn(
-                                "group relative flex items-center gap-2.5 rounded-xl border p-2.5 text-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-8px_rgba(217,155,56,0.35)]",
+                                "group relative flex items-center gap-2.5 rounded-xl border p-2.5 text-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-8px_rgba(229,169,76,0.3)]",
                                 isInspected
-                                  ? "border-accent bg-accent-muted text-fg ring-1 ring-accent/60"
+                                  ? "border-accent bg-accent-muted text-fg ring-1 ring-accent/70"
                                   : active
-                                    ? "border-accent/70 bg-accent-muted/70 text-fg hover:border-accent hover:bg-accent-muted"
-                                    : "border-border bg-surface text-fg-muted hover:border-accent/60 hover:bg-surface-hover"
+                                    ? "border-accent/65 bg-bg text-fg shadow-sm hover:border-accent"
+                                    : "border-border-strong bg-bg/70 text-fg-muted hover:border-accent/60 hover:bg-bg"
                               )}
                             >
                               {/* Checkbox toggles included/excluded in table stats */}

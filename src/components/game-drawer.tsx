@@ -34,6 +34,7 @@ import type { ShelfGameDTO } from "@/lib/queries";
 import { cn, computeEffectivePlayers, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
 import { MarkdownView } from "./markdown-view";
 import { BggLogo, PdfLogo, SourceLogo, TelegramLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
+import { CommentsSection } from "./comments-section";
 
 interface DrawerPlayItem {
   id: number;
@@ -102,6 +103,7 @@ export function GameDetailDrawer({
   const [savingTgUrl, setSavingTgUrl] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [playInlineVideo, setPlayInlineVideo] = useState(false);
+  const [autoGallery, setAutoGallery] = useState<string[] | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [pullingTgPhotos, setPullingTgPhotos] = useState(false);
   const [bggSyncInput, setBggSyncInput] = useState("");
@@ -259,6 +261,27 @@ export function GameDetailDrawer({
     setConfirmDelete(false);
     setInspectedExpId(null);
     setPlayInlineVideo(false);
+    setAutoGallery(null);
+  }, [game]);
+
+  // Automatically fetch component & table setup photos when a game has none cached yet
+  useEffect(() => {
+    if (!game) return;
+    const existing = Array.isArray(game.galleryUrls) ? game.galleryUrls : [];
+    if (existing.length > 0) return;
+    if (!game.bggId && !game.teseraAlias && !game.telegramUrl) return;
+    let active = true;
+    fetch(`/api/games/${game.id}/photos/auto`, { method: "POST" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.galleryUrls) && data.galleryUrls.length > 0) {
+          setAutoGallery(data.galleryUrls);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [game]);
 
   useEffect(() => {
@@ -1247,16 +1270,22 @@ export function GameDetailDrawer({
                 </div>
               </div>
 
-              {/* Photo Gallery (more than just cover art!) */}
-              {((Array.isArray(game.galleryUrls) && game.galleryUrls.length > 0) || isOwner) && (
+              {/* Photo Gallery (auto-fetched from BGG/Tesera/Telegram + owner uploads) */}
+              {(() => {
+                const effectiveGallery =
+                  Array.isArray(game.galleryUrls) && game.galleryUrls.length > 0
+                    ? game.galleryUrls
+                    : autoGallery || [];
+                if (effectiveGallery.length === 0 && !isOwner) return null;
+                return (
                 <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-fg">
                       <ImageIcon className="h-3.5 w-3.5 text-accent" strokeWidth={1.5} />
                       {lang === "ru" ? "Фото и компоненты" : "Photos & components"}
-                      {Array.isArray(game.galleryUrls) && game.galleryUrls.length > 0 && (
+                      {effectiveGallery.length > 0 && (
                         <span className="font-mono text-[11px] text-fg-subtle">
-                          ({game.galleryUrls.length})
+                          ({effectiveGallery.length})
                         </span>
                       )}
                     </span>
@@ -1277,10 +1306,9 @@ export function GameDetailDrawer({
                                 });
                                 const data = await res.json();
                                 if (res.ok && Array.isArray(data.suggestedImages) && data.suggestedImages.length > 0) {
-                                  const existing = Array.isArray(game.galleryUrls) ? game.galleryUrls : [];
                                   const merged = Array.from(
                                     new Set([
-                                      ...existing,
+                                      ...effectiveGallery,
                                       ...data.suggestedImages.filter((u: string) => u !== game.coverUrl),
                                     ])
                                   ).slice(0, 16);
@@ -1347,9 +1375,9 @@ export function GameDetailDrawer({
                     )}
                   </div>
 
-                  {Array.isArray(game.galleryUrls) && game.galleryUrls.length > 0 ? (
+                  {effectiveGallery.length > 0 && (
                     <div className="flex gap-2 overflow-x-auto pb-1">
-                      {game.galleryUrls.map((url, idx) => (
+                      {effectiveGallery.map((url, idx) => (
                         <div
                           key={`${url}-${idx}`}
                           className="group relative h-24 w-32 shrink-0 overflow-hidden rounded-lg border border-border bg-bg"
@@ -1367,7 +1395,8 @@ export function GameDetailDrawer({
                               title={lang === "ru" ? "Удалить фото" : "Remove photo"}
                               onClick={async (e) => {
                                 e.stopPropagation();
-                                const next = (game.galleryUrls || []).filter((u) => u !== url);
+                                const next = effectiveGallery.filter((u) => u !== url);
+                                setAutoGallery(next);
                                 await fetch(`/api/games/${game.id}`, {
                                   method: "PATCH",
                                   headers: { "Content-Type": "application/json" },
@@ -1383,15 +1412,10 @@ export function GameDetailDrawer({
                         </div>
                       ))}
                     </div>
-                  ) : (
-                    <p className="text-[11px] text-fg-subtle">
-                      {lang === "ru"
-                        ? "Добавьте фото раскладки, компонентов или карточек игры."
-                        : "Add table setup, component, or gameplay photos."}
-                    </p>
                   )}
                 </div>
-              )}
+                );
+              })()}
 
               {lightboxUrl && (
                 <div
@@ -1429,7 +1453,7 @@ export function GameDetailDrawer({
                     {playInlineVideo ? (
                       <div className="aspect-video w-full bg-black">
                         <iframe
-                          src={`https://www.youtube.com/embed/${videoId}?autoplay=1`}
+                          src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1`}
                           title={ytRb.title}
                           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                           allowFullScreen
@@ -2447,6 +2471,8 @@ export function GameDetailDrawer({
                   </div>
                 </section>
               )}
+
+              <CommentsSection targetType="game" targetId={game.id} />
             </div>
           </motion.aside>
         </div>

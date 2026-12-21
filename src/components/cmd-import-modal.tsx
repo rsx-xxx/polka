@@ -211,20 +211,23 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       if (data.titleRu) setCTitleRu((prev) => prev || data.titleRu);
       if (data.description) setCDesc((prev) => prev || data.description);
       if (data.coverUrl) setCRemoteCover(data.coverUrl);
+      if (data.rulesPdfUrl) setCRulesPdfUrl((prev) => prev || data.rulesPdfUrl);
+      if (data.rulesVideoUrl) setCRulesVideoUrl((prev) => prev || data.rulesVideoUrl);
       if (Array.isArray(data.suggestedImages) && data.suggestedImages.length > 0) {
         setCSuggestedImgs(data.suggestedImages);
         setCGalleryUrls(
           data.suggestedImages.filter((u: string) => u !== data.coverUrl).slice(0, 6)
         );
       }
+      const extras = [
+        data.rulesPdfTitle ? `PDF: ${data.rulesPdfTitle}` : null,
+        data.rulesVideoUrl ? (lang === "ru" ? "видео найдено" : "video found") : null,
+        data.suggestedImages?.length ? `${data.suggestedImages.length} фото` : null,
+      ].filter(Boolean);
       setFeedback(
         lang === "ru"
-          ? `Подтянуто из Telegram (${data.isPost ? "пост с правилами" : "канал автора"}${
-              data.suggestedImages?.length ? ` · ${data.suggestedImages.length} фото` : ""
-            })`
-          : `Fetched from Telegram (${data.isPost ? "rules post" : "author channel"}${
-              data.suggestedImages?.length ? ` · ${data.suggestedImages.length} photos` : ""
-            })`
+          ? `Подтянуто из Telegram${extras.length ? ` (${extras.join(" · ")})` : ""}`
+          : `Fetched from Telegram${extras.length ? ` (${extras.join(" · ")})` : ""}`
       );
     } catch {
       setFeedback(lang === "ru" ? "Ошибка сети" : "Network error");

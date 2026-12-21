@@ -70,3 +70,23 @@ export function weightLabel(weight: number | null | undefined, lang: "en" | "ru"
   if (weight < 4.1) return lang === "ru" ? "Сложная" : "Heavy";
   return lang === "ru" ? "Хардкор" : "Very Heavy";
 }
+
+// Strip CJK (Chinese/Japanese/Korean), Arabic, Hebrew, Thai, Devanagari, Hangul, etc.
+// Polka displays English and Russian text only.
+const NON_EN_RU_SCRIPT_RE =
+  /[\u0590-\u07FF\u0900-\u1FFF\u2E80-\u9FFF\uA960-\uD7FF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]+/g;
+
+export function hasDisallowedScript(text: string | null | undefined): boolean {
+  if (!text) return false;
+  return NON_EN_RU_SCRIPT_RE.test(text);
+}
+
+export function sanitizeEnRuText(text: string | null | undefined): string {
+  if (!text) return "";
+  return text
+    .replace(NON_EN_RU_SCRIPT_RE, " ")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\[\s*\]/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}

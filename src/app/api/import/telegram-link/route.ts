@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { isSafeTelegramPhotoUrl } from "@/lib/telegram";
+import { sanitizeEnRuText } from "@/lib/utils";
 
 function decodeEntities(raw: string): string {
   return raw
@@ -63,6 +64,52 @@ function extractPostText(html: string): string | null {
     .replace(/<[^>]+>/g, "")
     .trim();
   return decodeEntities(plain) || null;
+}
+
+function extractDocumentTitle(html: string): string | null {
+  const m = html.match(/<div class="tgme_widget_message_document_title[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+  if (!m?.[1]) return null;
+  return decodeEntities(m[1].replace(/<[^>]+>/g, "")) || null;
+}
+
+function extractVideoLinksFromChannel(html: string, channel: string): string[] {
+  const found: string[] = [];
+  const seen = new Set<string>();
+
+  // 1. Direct YouTube / VK / RuTube links mentioned in channel posts
+  const extRe =
+    /https:\/\/(?:www\.)?(?:youtube\.com\/watch\?v=[a-zA-Z0-9_-]{11}|youtu\.be\/[a-zA-Z0-9_-]{11}|vk\.com\/video-?\d+_\d+|rutube\.ru\/video\/[a-zA-Z0-9]+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = extRe.exec(html)) !== null) {
+    if (!seen.has(m[0])) {
+      seen.add(m[0]);
+      found.push(m[0]);
+    }
+  }
+
+  // 2. Native Telegram video posts in the channel feed
+  const tgVidRe = new RegExp(
+    `href=["'](https:\\/\\/t\\.me\\/${channel}\\/(\\d+))["'][^>]*class=["'][^"']*tgme_widget_message_video_player`,
+    "gi"
+  );
+  while ((m = tgVidRe.exec(html)) !== null) {
+    if (!seen.has(m[1])) {
+      seen.add(m[1]);
+      found.push(m[1]);
+    }
+  }
+  const tgVidRe2 = new RegExp(
+    `class=["'][^"']*tgme_widget_message_video_player[^"']*["'][^>]*href=["'](https:\\/\\/t\\.me\\/${channel}\\/(\\d+))["']`,
+    "gi"
+  );
+  while ((m = tgVidRe2.exec(html)) !== null) {
+    if (!seen.has(m[1])) {
+      seen.add(m[1]);
+      found.push(m[1]);
+    }
+  }
+
+  return found.slice(0, 8);
 }
 
 async function fetchHtmlSafe(url: string): Promise<string | null> {
@@ -164,13 +211,21 @@ export async function POST(req: Request) {
   // Prefer actual post photo over generic channel avatar
   const coverUrl = postPhotos[0] || channelPhotos[0] || ogImage || null;
   const postText = embedHtml ? extractPostText(embedHtml) : null;
-  const description = (postText || ogDesc || "").slice(0, 1000);
+  const description = sanitizeEnRuText(postText || ogDesc || "").slice(0, 1000);
+  const documentTitle = embedHtml ? extractDocumentTitle(embedHtml) : null;
+  const videoUrls = [
+    ...(embedHtml ? extractVideoLinksFromChannel(embedHtml, channel) : []),
+    ...(channelFeedHtml ? extractVideoLinksFromChannel(channelFeedHtml, channel) : []),
+  ];
+  const uniqueVideos = Array.from(new Set(videoUrls));
 
   // Clean Telegram's default "Telegram: Contact @..." prefix if present
-  const cleanTitle = ogTitle
-    .replace(/^Telegram:\s*(Contact|View)\s*@?/i, "")
-    .replace(/\s*[–—-]\s*Telegram$/i, "")
-    .trim();
+  const cleanTitle = sanitizeEnRuText(
+    ogTitle
+      .replace(/^Telegram:\s*(Contact|View)\s*@?/i, "")
+      .replace(/\s*[–—-]\s*Telegram$/i, "")
+      .trim()
+  );
 
   const isCyrillic = /[а-яё]/i.test(cleanTitle);
 
@@ -182,5 +237,9 @@ export async function POST(req: Request) {
     description,
     coverUrl,
     suggestedImages,
+    rulesPdfUrl: documentTitle || postId ? canonicalUrl : null,
+    rulesPdfTitle: documentTitle,
+    rulesVideoUrl: uniqueVideos[0] || null,
+    videoUrls: uniqueVideos,
   });
 }

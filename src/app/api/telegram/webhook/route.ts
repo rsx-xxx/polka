@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { and, asc, desc, eq, gte, like } from "drizzle-orm";
 import { db } from "@/db";
 import { eventRsvps, events, eventVotes, games, rulebooks, users, type Game } from "@/db/schema";
-import { slugify } from "@/lib/utils";
+import { slugify, sanitizeEnRuText } from "@/lib/utils";
 import { searchGamesCombined } from "@/lib/importers";
 import {
   buildGameNightCard,
@@ -241,6 +241,21 @@ function buildPollWizardDateCard(): {
   };
 }
 
+function shortGamePitch(g: Game): string {
+  const raw = sanitizeEnRuText(g.taglineRu || g.taglineEn || g.descRu || g.descEn || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (raw) {
+    const first = raw.split(/(?<=[.!?])\s+/)[0] || raw;
+    if (first.length <= 64) return first;
+    const cut = first.slice(0, 62);
+    const sp = cut.lastIndexOf(" ");
+    return `${(sp > 30 ? cut.slice(0, sp) : cut).replace(/[,:;—–-]+$/, "")}…`;
+  }
+  const mechs = (g.mechanics || []).map((m) => sanitizeEnRuText(m)).filter(Boolean).slice(0, 3);
+  return mechs.length > 0 ? mechs.join(" · ") : "";
+}
+
 function buildPickForPlayersResult(
   count: number,
   isPrivate: boolean,
@@ -302,30 +317,27 @@ function buildPickForPlayersResult(
 
   const label = count >= 6 ? "6+" : String(count);
   const lines = [
-    `🎯 <b>Игры на ${label} игроков (${matching.length})</b>${
+    `🎯 <b>Игры на ${label} игроков</b> <code>(${matching.length})</code>${
       totalPages > 1 ? ` · <i>стр. ${safePage + 1}/${totalPages}</i>` : ""
-    }:`,
+    }`,
     ``,
   ];
   const covers: Array<{ media: string; caption: string }> = [];
 
   pageItems.forEach((m, i) => {
     const num = start + i + 1;
-    const title = m.game.titleRu || m.game.titleEn;
+    const title = sanitizeEnRuText(m.game.titleRu || m.game.titleEn);
     const best = m.isBest ? " 🏆" : "";
     const check = selSet.has(m.game.id) ? "✅ " : "";
     const tEm = timeEmojiFor(m.game.playTimeMin);
     const wEm = weightEmojiFor(m.game.weight);
-    lines.push(
-      `${num}. ${check}<b>${escapeHtml(title)}</b>${best} — 👥 ${m.minP}–${m.maxP}P · ${tEm} ${m.game.playTimeMin}м · ${wEm} ${m.game.weight.toFixed(1)}`
-    );
-    const shortDesc = (m.game.taglineRu || m.game.taglineEn || m.game.descRu || m.game.descEn || "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 88);
-    if (shortDesc) {
-      lines.push(`   <i>${escapeHtml(shortDesc)}${shortDesc.length >= 88 ? "…" : ""}</i>`);
-    }
+    const pitch = shortGamePitch(m.game);
+    const block = [
+      `<b>${num}. ${check}${escapeHtml(title)}</b>${best}`,
+      `<code>👥 ${m.minP}–${m.maxP}P</code> · <code>${tEm} ${m.game.playTimeMin}м</code> · <code>${wEm} ${m.game.weight.toFixed(1)}</code>`,
+      ...(pitch ? [`<i>${escapeHtml(pitch)}</i>`] : []),
+    ].join("\n");
+    lines.push(`<blockquote>${block}</blockquote>`);
     const cov = resolvePublicCoverUrl(m.game.coverUrl);
     if (cov && safePage === 0) {
       covers.push({
@@ -427,7 +439,7 @@ function searchShelfGames(
   isCallerShelf: boolean;
   rulebookUrl: string | null;
   youtubeUrl: string | null;
-  ownedExpansionsCount: number;
+  ownedExpansions: Array<{ title: string; ruleUrl: string }>;
 }> {
   const q = query.trim().toLowerCase();
   const callerUser = callerTgUserId
@@ -525,17 +537,29 @@ function searchShelfGames(
     }
   }
 
-  // Count owned expansions per base game
-  const expCounts = new Map<number, number>();
+  // Collect owned expansions (with exact names + direct rule links) per base game
+  const appUrl = getAppBaseUrl();
+  const expsByParent = new Map<number, Array<{ title: string; ruleUrl: string }>>();
   const allOwnedExps = db
-    .select({ parentGameId: games.parentGameId })
+    .select()
     .from(games)
     .where(and(eq(games.isExpansion, true), eq(games.isOwned, true)))
     .all();
   for (const e of allOwnedExps) {
-    if (e.parentGameId) {
-      expCounts.set(e.parentGameId, (expCounts.get(e.parentGameId) || 0) + 1);
-    }
+    if (!e.parentGameId) continue;
+    const ownerU = ownerMap.get(e.ownerId) || "rsx";
+    const directRb = rbByGame.get(e.id);
+    const ruleUrl = directRb
+      ? directRb.startsWith("http")
+        ? directRb
+        : `${appUrl}${directRb}`
+      : `${appUrl}/u/${ownerU}?game=${encodeURIComponent(e.slug)}#rules`;
+    const list = expsByParent.get(e.parentGameId) || [];
+    list.push({
+      title: sanitizeEnRuText(e.titleRu || e.titleEn),
+      ruleUrl,
+    });
+    expsByParent.set(e.parentGameId, list);
   }
 
   return deduped.map((g) => ({
@@ -544,7 +568,7 @@ function searchShelfGames(
     isCallerShelf: callerId !== null && g.ownerId === callerId,
     rulebookUrl: rbByGame.get(g.id) || null,
     youtubeUrl: ytByGame.get(g.id) || null,
-    ownedExpansionsCount: expCounts.get(g.id) || 0,
+    ownedExpansions: expsByParent.get(g.id) || [],
   }));
 }
 
@@ -576,12 +600,12 @@ export async function POST(req: Request) {
     const seenInline = new Set<string>();
     const results: Array<Record<string, unknown>> = [];
 
-    for (const { game, ownerUsername, isCallerShelf, rulebookUrl, youtubeUrl, ownedExpansionsCount } of matches) {
+    for (const { game, ownerUsername, isCallerShelf, rulebookUrl, youtubeUrl, ownedExpansions } of matches) {
       if (game.bggId) seenInline.add(`bgg:${game.bggId}`);
       if (game.teseraAlias) seenInline.add(`tes:${game.teseraAlias.toLowerCase()}`);
       seenInline.add(`t:${norm(game.titleEn)}`);
 
-      const title = game.titleRu || game.titleEn;
+      const title = sanitizeEnRuText(game.titleRu || game.titleEn);
       const gamePageUrl = `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
       const absRuleUrl = rulebookUrl
         ? rulebookUrl.startsWith("http")
@@ -599,18 +623,23 @@ export async function POST(req: Request) {
       const msgLines = [
         `🎲 <b>${escapeHtml(title)}</b>${
           game.titleRu && game.titleEn !== game.titleRu
-            ? ` <i>(${escapeHtml(game.titleEn)})</i>`
+            ? ` <i>(${escapeHtml(sanitizeEnRuText(game.titleEn))})</i>`
             : ""
         }`,
         `👥 ${game.minPlayers}–${game.maxPlayers}P · ${tEm} ${game.playTimeMin}м · ${wEm} ${game.weight.toFixed(1)}${
           game.bggRating ? ` · ⭐ ${game.bggRating.toFixed(1)}` : ""
         }`,
       ];
-      if (ownedExpansionsCount > 0) {
-        msgLines.push(`🧩 Дополнения на полке: +${ownedExpansionsCount} (правила в Polka)`);
+      if (ownedExpansions.length > 0) {
+        const expLinks = ownedExpansions
+          .slice(0, 6)
+          .map((e) => `<a href="${escapeHtml(e.ruleUrl)}">${escapeHtml(e.title)}</a>`)
+          .join(", ");
+        msgLines.push(`🧩 <b>Дополнения:</b> ${expLinks}`);
       }
-      if (game.taglineRu || game.taglineEn) {
-        msgLines.push(``, escapeHtml((game.taglineRu || game.taglineEn || "").slice(0, 180)));
+      const pitch = shortGamePitch(game);
+      if (pitch) {
+        msgLines.push(``, `<i>${escapeHtml(pitch)}</i>`);
       }
       msgLines.push(``, `▶️ Видеоправила: ${ytUrl}`);
 
@@ -1508,8 +1537,8 @@ export async function POST(req: Request) {
       }
 
       const lines = ["📖 <b>Правила и видео-разборы:</b>"];
-      const rows = matches.map(({ game, ownerUsername, rulebookUrl, youtubeUrl, ownedExpansionsCount }, idx) => {
-        const title = game.titleRu || game.titleEn;
+      const rows = matches.map(({ game, ownerUsername, rulebookUrl, youtubeUrl, ownedExpansions }, idx) => {
+        const title = sanitizeEnRuText(game.titleRu || game.titleEn);
         const gamePageUrl = `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
         const absRule = rulebookUrl
           ? rulebookUrl.startsWith("http")
@@ -1519,8 +1548,14 @@ export async function POST(req: Request) {
             ? game.telegramUrl
             : `${gamePageUrl}#rules`;
         const ytUrl = youtubeUrl || buildYouTubeRulesUrl(title);
-        const expNote = ownedExpansionsCount > 0 ? ` · 🧩 +${ownedExpansionsCount} доп.` : "";
-        lines.push(`${idx + 1}. <b>${escapeHtml(title)}</b>${expNote}\n   ▶️ ${ytUrl}`);
+        const expLine =
+          ownedExpansions.length > 0
+            ? `\n   🧩 Допы: ${ownedExpansions
+                .slice(0, 5)
+                .map((e) => `<a href="${escapeHtml(e.ruleUrl)}">${escapeHtml(e.title)}</a>`)
+                .join(", ")}`
+            : "";
+        lines.push(`${idx + 1}. <b>${escapeHtml(title)}</b>${expLine}\n   ▶️ ${ytUrl}`);
         return [{ text: `📖 ${title.slice(0, 32)}`, url: absRule }];
       });
 

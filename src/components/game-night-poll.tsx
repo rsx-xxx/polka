@@ -18,6 +18,7 @@ import type { PublicUser, PublicEvent } from "@/lib/auth";
 import type { ShelfGameDTO } from "@/lib/queries";
 import { cn, formatPlayers, formatWeight } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
+import { CommentsSection } from "./comments-section";
 import { triggerTelegramHaptic } from "./telegram-webapp-bridge";
 
 interface VoteRow {
@@ -438,6 +439,8 @@ export function GameNightPoll({
           );
         })}
       </div>
+
+      <CommentsSection targetType="event" targetId={event.id} />
 
       {/* Guests can tap any box on the Game Night page to inspect rules & expansions without leaving! */}
       <GameDetailDrawer

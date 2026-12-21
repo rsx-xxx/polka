@@ -169,6 +169,19 @@ export const gameLikes = sqliteTable(
   (table) => [uniqueIndex("game_likes_game_user_idx").on(table.gameId, table.userId)]
 );
 
+export const comments = sqliteTable("comments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  targetType: text("target_type").$type<"game" | "event">().notNull(),
+  targetId: integer("target_id").notNull(),
+  authorId: integer("author_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`(unixepoch() * 1000)`),
+});
+
 export const players = sqliteTable("players", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   ownerId: integer("owner_id")

@@ -2,6 +2,7 @@ import { fetchBggById, fetchBggExpansions, searchBggXml } from "./bgg";
 import { fetchTeseraGameByAlias, searchTeseraGames } from "./tesera";
 import { searchWikidataBgg } from "./wikidata";
 import { discoverRulebooksMultiSource } from "./rulebooks";
+import { sanitizeEnRuText } from "@/lib/utils";
 import type {
   DiscoveredRulebook,
   ImportedExpansion,
@@ -277,8 +278,11 @@ export async function fetchFullImportBundle(opts: {
     }
   }
 
-  const titleEn = bgg?.titleEn || tesera?.titleEn || tesera?.titleRu || "Untitled Game";
-  const titleRu = tesera?.titleRu;
+  const titleEn =
+    sanitizeEnRuText(bgg?.titleEn || tesera?.titleEn || tesera?.titleRu) || "Untitled Game";
+  const titleRu = sanitizeEnRuText(tesera?.titleRu) || undefined;
+  const cleanDescEn = sanitizeEnRuText(bgg?.descEn) || undefined;
+  const cleanDescRu = sanitizeEnRuText(tesera?.descRu) || undefined;
 
   const extraRules = await discoverRulebooksMultiSource({
     titleEn,
@@ -345,10 +349,10 @@ ${(tesera?.descRu || bgg?.descEn || "Добавьте сюда быструю п
     parentBggId: bgg?.parentBggId,
     titleEn,
     titleRu,
-    taglineEn: firstSentence(bgg?.descEn),
-    taglineRu: tesera?.taglineRu || firstSentence(tesera?.descRu),
-    descEn: bgg?.descEn,
-    descRu: tesera?.descRu,
+    taglineEn: firstSentence(cleanDescEn),
+    taglineRu: sanitizeEnRuText(tesera?.taglineRu) || firstSentence(cleanDescRu),
+    descEn: cleanDescEn,
+    descRu: cleanDescRu,
     coverUrl: bgg?.coverUrl || tesera?.coverUrl,
     yearPublished: bgg?.yearPublished || tesera?.yearPublished,
     minPlayers,

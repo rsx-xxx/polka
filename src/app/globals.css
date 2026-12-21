@@ -27,19 +27,28 @@
   --surface: #ffffff;
   --surface-hover: #f2f4f8;
   --surface-active: #e4e8f0;
-  --border: #dce1ea;
-  --border-strong: #bac3d3;
+  --border: #d5dce6;
+  --border-strong: #b0bccf;
   --fg: #0f172a;
-  --fg-muted: #475569;
-  --fg-subtle: #64748b;
-  --accent: #c26d0a;
+  --fg-muted: #334155;
+  --fg-subtle: #475569;
+  --accent: #b45309;
   --accent-fg: #ffffff;
-  --accent-muted: rgba(194, 109, 10, 0.12);
+  --accent-muted: rgba(180, 83, 9, 0.12);
   --success: #15803d;
   --danger: #dc2626;
   --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
   color-scheme: light;
 }
+
+/* Dark-first pastel semantic pills need deeper contrast in light mode */
+:root[data-theme="light"] .text-emerald-400 { color: #047857; }
+:root[data-theme="light"] .text-sky-400 { color: #0369a1; }
+:root[data-theme="light"] .text-amber-400 { color: #b45309; }
+:root[data-theme="light"] .text-rose-400 { color: #be123c; }
+:root[data-theme="light"] .text-violet-400 { color: #6d28d9; }
+:root[data-theme="light"] .text-indigo-400 { color: #4338ca; }
+:root[data-theme="light"] .text-yellow-400 { color: #a16207; }
 
 @theme inline {
   --color-bg: var(--bg);

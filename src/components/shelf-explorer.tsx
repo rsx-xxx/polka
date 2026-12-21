@@ -473,7 +473,7 @@ export function ShelfExplorer({
       if (playersFiltered) {
         const targetMax = playersTo >= 9 ? 99 : playersTo;
         if (effectiveMaxP < playersFrom) return false;
-        if (playersTo < 9 && effectiveMinP > targetMax) return false;
+        if (playersTo < 9 && effectiveMaxP > targetMax) return false;
         if (playersFrom === playersTo && (effectiveMinP > playersFrom || effectiveMaxP < playersTo)) {
           return false;
         }

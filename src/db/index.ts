@@ -185,6 +185,16 @@ CREATE TABLE IF NOT EXISTS game_likes (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS game_likes_game_user_idx ON game_likes(game_id, user_id);
+
+CREATE TABLE IF NOT EXISTS comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  target_type TEXT NOT NULL,
+  target_id INTEGER NOT NULL,
+  author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+);
+CREATE INDEX IF NOT EXISTS comments_target_idx ON comments(target_type, target_id);
 `;
 
 declare global {

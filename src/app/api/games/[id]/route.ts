@@ -17,6 +17,8 @@ const patchGameSchema = z.object({
   hostNotesRu: z.string().max(1000).nullable().optional(),
   minPlayers: z.number().int().min(1).max(30).optional(),
   maxPlayers: z.number().int().min(1).max(30).optional(),
+  minPlayTime: z.number().int().min(5).max(1200).optional(),
+  maxPlayTime: z.number().int().min(5).max(1200).optional(),
   playTimeMin: z.number().int().min(5).max(1200).optional(),
   playCount: z.number().int().min(0).max(10000).optional(),
   scoreTemplateKey: z.string().max(40).optional(),
@@ -178,6 +180,14 @@ export async function PATCH(
     const finalPatch = { ...patch };
     if (finalPatch.isOwned === true && finalPatch.isWishlisted === undefined) {
       finalPatch.isWishlisted = false;
+    }
+    if (
+      (finalPatch.minPlayTime !== undefined || finalPatch.maxPlayTime !== undefined) &&
+      finalPatch.playTimeMin === undefined
+    ) {
+      const nextMin = finalPatch.minPlayTime ?? existing.minPlayTime;
+      const nextMax = finalPatch.maxPlayTime ?? existing.maxPlayTime;
+      finalPatch.playTimeMin = Math.round((nextMin + nextMax) / 2);
     }
     const [row] = db
       .update(games)

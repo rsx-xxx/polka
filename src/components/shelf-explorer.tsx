@@ -509,7 +509,9 @@ export function ShelfExplorer({
             (likeOverrides[b.id]?.count ?? b.likesCount);
           break;
         case "time":
-          cmp = a.playTimeMin - b.playTimeMin;
+          const avgA = Math.round(((a.minPlayTime || a.playTimeMin) + (a.maxPlayTime || a.playTimeMin)) / 2);
+          const avgB = Math.round(((b.minPlayTime || b.playTimeMin) + (b.maxPlayTime || b.playTimeMin)) / 2);
+          cmp = avgA - avgB;
           break;
         case "weight":
           cmp = (a.weight || 0) - (b.weight || 0);
@@ -1542,12 +1544,17 @@ export function ShelfExplorer({
 
                         <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5 font-mono text-[11px] text-fg-muted tabular-nums">
                           {(() => {
+                            const avgTime = Math.round(
+                              ((game.minPlayTime || game.playTimeMin) +
+                                (game.maxPlayTime || game.playTimeMin)) /
+                                2
+                            );
                             const timeColor =
-                              game.playTimeMin <= 30
+                              avgTime <= 30
                                 ? "text-emerald-400"
-                                : game.playTimeMin <= 75
+                                : avgTime <= 75
                                   ? "text-sky-400"
-                                  : game.playTimeMin <= 120
+                                  : avgTime <= 120
                                     ? "text-amber-400"
                                     : "text-rose-400";
                             const weightColor =
@@ -1598,10 +1605,20 @@ export function ShelfExplorer({
                                 </span>
                                 <span
                                   className={cn("inline-flex items-center gap-1", timeColor)}
-                                  title={lang === "ru" ? "Время партии" : "Play time"}
+                                  title={
+                                    lang === "ru"
+                                      ? `Время партии (среднее: ${Math.round(((game.minPlayTime || game.playTimeMin) + (game.maxPlayTime || game.playTimeMin)) / 2)} мин)`
+                                      : `Play time (avg: ${Math.round(((game.minPlayTime || game.playTimeMin) + (game.maxPlayTime || game.playTimeMin)) / 2)} min)`
+                                  }
                                 >
                                   <Clock className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                                  <span>{game.playTimeMin}m</span>
+                                  <span>
+                                    {game.minPlayTime &&
+                                    game.maxPlayTime &&
+                                    game.minPlayTime < game.maxPlayTime
+                                      ? `${game.minPlayTime}–${game.maxPlayTime}m`
+                                      : `${game.playTimeMin}m`}
+                                  </span>
                                 </span>
                                 <span
                                   className={cn("inline-flex items-center gap-1", weightColor)}

@@ -142,6 +142,12 @@ export function GameDetailDrawer({
   const [playsDraft, setPlaysDraft] = useState("");
   const [showSimilar, setShowSimilar] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [editingStats, setEditingStats] = useState(false);
+  const [minPDraft, setMinPDraft] = useState("");
+  const [maxPDraft, setMaxPDraft] = useState("");
+  const [minTimeDraft, setMinTimeDraft] = useState("");
+  const [maxTimeDraft, setMaxTimeDraft] = useState("");
+  const [savingStats, setSavingStats] = useState(false);
 
   useEffect(() => {
     setPlayCountLocal(game?.playsCount ?? 0);
@@ -375,6 +381,33 @@ export function GameDetailDrawer({
     router.refresh();
   };
 
+  const handleSaveStats = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!game) return;
+    const minP = Math.max(1, Math.min(30, Number(minPDraft) || game.minPlayers));
+    const maxP = Math.max(minP, Math.min(30, Number(maxPDraft) || game.maxPlayers));
+    const minT = Math.max(5, Math.min(1200, Number(minTimeDraft) || game.minPlayTime));
+    const maxT = Math.max(minT, Math.min(1200, Number(maxTimeDraft) || game.maxPlayTime));
+    setSavingStats(true);
+    try {
+      await fetch(`/api/games/${game.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          minPlayers: minP,
+          maxPlayers: maxP,
+          minPlayTime: minT,
+          maxPlayTime: maxT,
+          playTimeMin: Math.round((minT + maxT) / 2),
+        }),
+      });
+      setEditingStats(false);
+      router.refresh();
+    } finally {
+      setSavingStats(false);
+    }
+  };
+
   const handleAttachRulebook = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!game || !ruleTitle.trim()) return;
@@ -590,14 +623,110 @@ export function GameDetailDrawer({
                       )}
                     >
                       <Clock className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      {computedStats.playMin} {t("min")}
+                      {game.minPlayTime && game.maxPlayTime && game.minPlayTime < game.maxPlayTime
+                        ? `${game.minPlayTime}–${game.maxPlayTime} ${t("min")} (${lang === "ru" ? "ср." : "avg"} ${Math.round((game.minPlayTime + game.maxPlayTime) / 2)})`
+                        : `${computedStats.playMin} ${t("min")}`}
                     </span>
 
                     <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-fg-muted">
                       <Gauge className="h-3.5 w-3.5" strokeWidth={1.5} />
                       {formatWeight(game.weight)} · {weightLabel(game.weight, lang)}
                     </span>
+
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMinPDraft(String(game.minPlayers));
+                          setMaxPDraft(String(game.maxPlayers));
+                          setMinTimeDraft(String(game.minPlayTime || game.playTimeMin));
+                          setMaxTimeDraft(String(game.maxPlayTime || game.playTimeMin));
+                          setEditingStats((v) => !v);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-bg px-2.5 py-1 text-[11px] font-sans text-fg-subtle hover:border-accent hover:text-accent cursor-pointer transition-colors"
+                      >
+                        <span>{lang === "ru" ? "Изм." : "Edit"}</span>
+                      </button>
+                    )}
                   </div>
+
+                  {isOwner && editingStats && (
+                    <form
+                      onSubmit={handleSaveStats}
+                      className="rounded-xl border border-border-strong bg-surface p-3 space-y-2.5"
+                    >
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <label className="space-y-1">
+                          <span className="block text-[10px] text-fg-subtle">
+                            {lang === "ru" ? "Мин. игроков" : "Min players"}
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={30}
+                            value={minPDraft}
+                            onChange={(e) => setMinPDraft(e.target.value)}
+                            className="w-full rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10px] text-fg-subtle">
+                            {lang === "ru" ? "Макс. игроков" : "Max players"}
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={30}
+                            value={maxPDraft}
+                            onChange={(e) => setMaxPDraft(e.target.value)}
+                            className="w-full rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10px] text-fg-subtle">
+                            {lang === "ru" ? "Мин. время (м)" : "Min time (m)"}
+                          </span>
+                          <input
+                            type="number"
+                            min={5}
+                            max={1200}
+                            value={minTimeDraft}
+                            onChange={(e) => setMinTimeDraft(e.target.value)}
+                            className="w-full rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10px] text-fg-subtle">
+                            {lang === "ru" ? "Макс. время (м)" : "Max time (m)"}
+                          </span>
+                          <input
+                            type="number"
+                            min={5}
+                            max={1200}
+                            value={maxTimeDraft}
+                            onChange={(e) => setMaxTimeDraft(e.target.value)}
+                            className="w-full rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingStats(false)}
+                          className="rounded-md px-2.5 py-1 text-xs text-fg-muted hover:text-fg cursor-pointer"
+                        >
+                          {lang === "ru" ? "Отмена" : "Cancel"}
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingStats}
+                          className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+                        >
+                          {lang === "ru" ? "Сохранить" : "Save"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   {game.mechanics.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-0.5">

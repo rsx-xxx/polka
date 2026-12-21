@@ -37,7 +37,7 @@ export function getTelegramBotUsername(): string {
 }
 
 export function getAppBaseUrl(): string {
-  return (process.env.NEXT_PUBLIC_APP_URL || "https://wiki.deltaclans.win").replace(/\/$/, "");
+  return (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
 }
 
 export function resolvePublicCoverUrl(coverUrl: string | null | undefined): string | null {

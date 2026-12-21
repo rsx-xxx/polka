@@ -428,9 +428,8 @@ export function GameNightPoll({
                           : "border border-border-strong bg-bg text-fg hover:bg-surface-hover"
                       )}
                     >
-                      <ThumbsUp className="h-3 w-3" strokeWidth={1.75} />
-                      <span>{hasVoted ? t("voted") : t("vote")}</span>
-                      <span className="font-mono tabular-nums">({voteCount})</span>
+                      <ThumbsUp className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span className="font-mono tabular-nums">{voteCount}</span>
                     </button>
                   </div>
                 </div>

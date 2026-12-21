@@ -146,8 +146,10 @@ export function ShelfExplorer({
   const [onlyWithExpansions, setOnlyWithExpansions] = useState(false);
   const [sortBy, setSortBy] = useState<
     "title" | "plays" | "likes" | "rating" | "time" | "weight" | "newest"
-  >("title");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  >(() => (currentUser?.id === owner.id ? "title" : "plays"));
+  const [sortDir, setSortDir] = useState<"asc" | "desc">(() =>
+    currentUser?.id === owner.id ? "asc" : "desc"
+  );
 
   const handleSortClick = (
     key: "title" | "plays" | "likes" | "rating" | "time" | "weight" | "newest"

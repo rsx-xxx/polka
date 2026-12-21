@@ -118,7 +118,7 @@ async function fetchHtmlSafe(url: string): Promise<string | null> {
     const res = await fetch(url, {
       headers: {
         "User-Agent":
-          "Mozilla/5.0 (compatible; PolkaBot/1.0; +https://wiki.deltaclans.win)",
+          `Mozilla/5.0 (compatible; PolkaBot/1.0; +${process.env.NEXT_PUBLIC_APP_URL || "https://github.com/rsx-xxx/polka"})`,
         Accept: "text/html",
       },
       signal: AbortSignal.timeout(8000),

@@ -57,7 +57,7 @@ export async function POST(
       const res = await fetch(
         `https://api.geekdo.com/api/images?objectid=${game.bggId}&objecttype=thing&gallery=game&nosession=1&pageid=1&showcount=6&size=original&sort=hot`,
         {
-          headers: { "User-Agent": "Polka/1.0 (+https://wiki.deltaclans.win)" },
+          headers: { "User-Agent": `Polka/1.0 (+${process.env.NEXT_PUBLIC_APP_URL || "https://github.com/rsx-xxx/polka"})` },
           signal: AbortSignal.timeout(5000),
         }
       );

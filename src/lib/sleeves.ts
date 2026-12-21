@@ -95,7 +95,7 @@ export async function fetchBggCardSleeves(bggId: number): Promise<SleeveSpec[]> 
       `https://api.geekdo.com/api/cardsetsbygame?nosession=1&objectid=${bggId}`,
       {
         headers: {
-          "User-Agent": "Mozilla/5.0 (compatible; Polka/1.0; +https://wiki.deltaclans.win)",
+          "User-Agent": `Mozilla/5.0 (compatible; Polka/1.0; +${process.env.NEXT_PUBLIC_APP_URL || "https://github.com/rsx-xxx/polka"})`,
           Accept: "application/json",
         },
         cache: "no-store",

@@ -376,23 +376,44 @@ class PolkaApi(context: Context) {
             }
         }
 
-    suspend fun postComment(targetId: Int, body: String, targetType: String = "game"): Result<Unit> =
+    suspend fun postComment(
+        targetId: Int,
+        body: String,
+        targetType: String = "game",
+        replyToCommentId: Int? = null,
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val payload = JSONObject()
+                val json = JSONObject()
                     .put("targetType", targetType)
                     .put("targetId", targetId)
                     .put("body", body.trim())
-                    .toString()
+                if (replyToCommentId != null) {
+                    json.put("replyToCommentId", replyToCommentId)
+                }
                 val req = Request.Builder()
                     .url("$baseUrl/api/comments")
-                    .post(payload.toRequestBody(jsonMediaType))
+                    .post(json.toString().toRequestBody(jsonMediaType))
                     .build()
                 client.newCall(req).execute().use { res ->
                     if (!res.isSuccessful) error("Sign in to post comments")
                 }
             }
         }
+
+    suspend fun fetchNotifications(): Result<List<NotificationItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder()
+                .url("$baseUrl/api/mobile/notifications")
+                .header("Accept", "application/json")
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@runCatching emptyList()
+                val obj = JSONObject(res.body?.string().orEmpty())
+                PolkaJsonParser.parseNotifications(obj.optJSONArray("notifications"))
+            }
+        }
+    }
 
     suspend fun deleteComment(commentId: Int): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {

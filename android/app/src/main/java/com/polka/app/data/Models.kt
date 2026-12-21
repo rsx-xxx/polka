@@ -83,11 +83,11 @@ fun cleanGameTitle(raw: String?): String {
     if (original.isEmpty()) return ""
     var s = original
         .replace(
-            Regex("""^(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|dice\s+game)\s*[:—–-]*\s*""", RegexOption.IGNORE_CASE),
+            Regex("""^(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|tabletop|dice\s+game)\s*[:—–-]*\s*""", RegexOption.IGNORE_CASE),
             ""
         )
         .replace(
-            Regex("""\s*(?:[:—–-]\s*|\(\s*)?(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|dice\s+game)\s*\)?$""", RegexOption.IGNORE_CASE),
+            Regex("""\s*(?:[:—–-]\s*|\(\s*)?(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|tabletop|dice\s+game)\s*\)?$""", RegexOption.IGNORE_CASE),
             ""
         )
         .trim()
@@ -213,7 +213,24 @@ data class CommentItem(
     val authorId: Int,
     val authorUsername: String,
     val authorDisplayName: String,
+    val authorAvatarUrl: String? = null,
+    val authorAvatarColor: String = "#E5A94C",
+    val replyToCommentId: Int? = null,
     val body: String,
+    val createdAt: String,
+)
+
+data class NotificationItem(
+    val id: String,
+    val type: String, // "comment" | "reply" | "like"
+    val actorUsername: String,
+    val actorDisplayName: String,
+    val actorAvatarUrl: String?,
+    val actorAvatarColor: String,
+    val gameId: Int?,
+    val gameTitle: String,
+    val gameCoverUrl: String?,
+    val body: String?,
     val createdAt: String,
 )
 
@@ -449,10 +466,31 @@ object PolkaJsonParser {
             authorDisplayName = author?.optStringOrNull("displayName")
                 ?: author?.optStringOrNull("username")
                 ?: "Player",
+            authorAvatarUrl = resolvePolkaUrl(author?.optStringOrNull("avatarUrl")),
+            authorAvatarColor = author?.optStringOrNull("avatarColor") ?: "#E5A94C",
+            replyToCommentId = if (obj.isNull("replyToCommentId")) null else obj.optInt("replyToCommentId").takeIf { it > 0 },
             body = obj.optStringOrNull("body") ?: "",
             createdAt = obj.optStringOrNull("createdAt") ?: "",
         )
     }.filter { it.body.isNotBlank() }
+
+    fun parseNotifications(arr: JSONArray?): List<NotificationItem> = parseArray(arr) { obj ->
+        NotificationItem(
+            id = obj.optStringOrNull("id") ?: "",
+            type = obj.optStringOrNull("type") ?: "comment",
+            actorUsername = obj.optStringOrNull("actorUsername") ?: "",
+            actorDisplayName = obj.optStringOrNull("actorDisplayName")
+                ?: obj.optStringOrNull("actorUsername")
+                ?: "Player",
+            actorAvatarUrl = resolvePolkaUrl(obj.optStringOrNull("actorAvatarUrl")),
+            actorAvatarColor = obj.optStringOrNull("actorAvatarColor") ?: "#E5A94C",
+            gameId = if (obj.isNull("gameId")) null else obj.optInt("gameId").takeIf { it > 0 },
+            gameTitle = obj.optStringOrNull("gameTitle") ?: "",
+            gameCoverUrl = resolvePolkaUrl(obj.optStringOrNull("gameCoverUrl")),
+            body = obj.optStringOrNull("body"),
+            createdAt = obj.optStringOrNull("createdAt") ?: "",
+        )
+    }.filter { it.id.isNotBlank() }
 
     fun parseSearchCandidates(arr: JSONArray?): List<SearchCandidate> = parseArray(arr) { obj ->
         SearchCandidate(

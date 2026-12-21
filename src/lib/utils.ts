@@ -15,12 +15,12 @@ export function cleanGameTitle(raw: string): string {
   let s = original
     // Leading phrases (with optional colon/dash/quotes)
     .replace(
-      /^(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|dice\s+game)\s*[:—–-]*\s*/i,
+      /^(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|tabletop|dice\s+game)\s*[:—–-]*\s*/i,
       ""
     )
     // Trailing phrases (with optional colon/dash/parens)
     .replace(
-      /\s*(?:[:—–-]\s*|\(\s*)?(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|dice\s+game)\s*\)?$/i,
+      /\s*(?:[:—–-]\s*|\(\s*)?(?:настольно-ролевая\s+игра|настольная\s+игра|карточная\s+игра|ролевая\s+игра|the\s+board\s+game|board\s+game|the\s+card\s+game|card\s+game|tabletop\s+game|tabletop|dice\s+game)\s*\)?$/i,
       ""
     )
     .trim();

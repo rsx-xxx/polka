@@ -1,26 +1,43 @@
 package com.polka.app
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import com.polka.app.data.PolkaApi
 import com.polka.app.ui.PolkaApp
 import com.polka.app.ui.theme.PolkaTheme
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val NOTIF_CHANNEL_ID = "polka_activity"
+    }
+
     private var authEpoch by mutableIntStateOf(0)
     private var deepLinkUsername by mutableStateOf<String?>(null)
+
+    private val requestNotifPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* Permission result handled gracefully by system */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        ensureNotificationChannel()
+        requestNotificationPermissionIfNeeded()
         handleIncomingIntent(intent)
 
         setContent {
@@ -29,6 +46,30 @@ class MainActivity : ComponentActivity() {
                     initialUsername = deepLinkUsername,
                     authEpoch = authEpoch,
                 )
+            }
+        }
+    }
+
+    private fun ensureNotificationChannel() {
+        val mgr = getSystemService(NotificationManager::class.java) ?: return
+        val channel = NotificationChannel(
+            NOTIF_CHANNEL_ID,
+            "Comments & Likes",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Notifications for new comments, replies, and likes on your shelf"
+        }
+        mgr.createNotificationChannel(channel)
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                requestNotifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }

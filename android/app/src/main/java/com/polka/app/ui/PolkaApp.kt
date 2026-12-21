@@ -1,10 +1,19 @@
 package com.polka.app.ui
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.polka.app.MainActivity
+import com.polka.app.data.NotificationItem
+import kotlinx.coroutines.delay
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -240,7 +249,44 @@ private enum class BottomTab(val label: String) {
     Shelf("Shelf"),
     Wishlist("Wishlist"),
     Nights("Nights"),
+    Notifications("Alerts"),
     Account("Account"),
+}
+
+private fun postPolkaSystemNotification(context: Context, item: NotificationItem) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) return
+    }
+    val title = when (item.type) {
+        "like" -> "${item.actorDisplayName} liked ${item.gameTitle}"
+        "reply" -> "${item.actorDisplayName} replied on ${item.gameTitle}"
+        else -> "${item.actorDisplayName} commented on ${item.gameTitle}"
+    }
+    val text = item.body?.take(120) ?: item.gameTitle
+    val openIntent = Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    val pending = PendingIntent.getActivity(
+        context,
+        item.id.hashCode(),
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val notif = NotificationCompat.Builder(context, MainActivity.NOTIF_CHANNEL_ID)
+        .setSmallIcon(android.R.drawable.ic_dialog_info)
+        .setContentTitle(title)
+        .setContentText(text)
+        .setAutoCancel(true)
+        .setContentIntent(pending)
+        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        .build()
+    runCatching {
+        NotificationManagerCompat.from(context).notify(item.id.hashCode(), notif)
+    }
 }
 
 private fun openInCustomTab(context: Context, url: String) {
@@ -289,6 +335,31 @@ fun PolkaApp(
     // In-app update state
     var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
     var downloadingUpdate by remember { mutableStateOf(false) }
+    var notifications by remember { mutableStateOf<List<NotificationItem>>(emptyList()) }
+    var lastSeenNotifId by remember { mutableStateOf(prefs.getString("last_seen_notif_id", null)) }
+    val hasUnreadNotifs = remember(notifications, lastSeenNotifId) {
+        val newest = notifications.firstOrNull()?.id
+        newest != null && newest != lastSeenNotifId
+    }
+
+    LaunchedEffect(payload?.viewer?.id) {
+        val viewerId = payload?.viewer?.id ?: return@LaunchedEffect
+        while (true) {
+            api.fetchNotifications().onSuccess { list ->
+                val newest = list.firstOrNull()
+                if (newest != null) {
+                    val prevNotified = prefs.getString("last_notified_id_$viewerId", null)
+                    if (prevNotified != null && prevNotified != newest.id) {
+                        val fresh = list.takeWhile { it.id != prevNotified }.take(3)
+                        fresh.reversed().forEach { postPolkaSystemNotification(context, it) }
+                    }
+                    prefs.edit().putString("last_notified_id_$viewerId", newest.id).apply()
+                }
+                notifications = list
+            }
+            delay(45_000L)
+        }
+    }
 
     fun refreshShelf(username: String? = selectedUsername) {
         scope.launch {
@@ -418,6 +489,7 @@ fun PolkaApp(
                                         BottomTab.Shelf -> owner?.displayName ?: "Polka"
                                         BottomTab.Wishlist -> if (appLang == "ru") "Вишлист" else "Wishlist"
                                         BottomTab.Nights -> if (appLang == "ru") "Игротеки" else "Game Nights"
+                                        BottomTab.Notifications -> if (appLang == "ru") "Уведомления" else "Notifications"
                                         BottomTab.Account -> if (appLang == "ru") "Настройки" else "Settings"
                                     },
                                     style = MaterialTheme.typography.titleMedium,
@@ -553,7 +625,7 @@ fun PolkaApp(
                             Icon(Icons.Default.Add, contentDescription = "Create game night")
                         }
                     }
-                    BottomTab.Account -> Unit
+                    BottomTab.Notifications, BottomTab.Account -> Unit
                 }
             }
         },
@@ -576,6 +648,28 @@ fun PolkaApp(
                     onClick = { activeTab = BottomTab.Nights },
                     icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
                     label = { Text(tr("Nights", "Игротеки")) },
+                )
+                NavigationBarItem(
+                    selected = activeTab == BottomTab.Notifications,
+                    onClick = {
+                        activeTab = BottomTab.Notifications
+                        notifications.firstOrNull()?.id?.let { newestId ->
+                            lastSeenNotifId = newestId
+                            prefs.edit().putString("last_seen_notif_id", newestId).apply()
+                        }
+                    },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (hasUnreadNotifs) {
+                                    Badge()
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Default.Notifications, contentDescription = null)
+                        }
+                    },
+                    label = { Text(tr("Alerts", "События")) },
                 )
                 NavigationBarItem(
                     selected = activeTab == BottomTab.Account,
@@ -670,6 +764,7 @@ fun PolkaApp(
                         games = payload!!.games,
                         shelves = payload!!.shelves,
                         currentUsername = payload!!.owner.username,
+                        isOwnShelf = payload!!.viewer?.username == payload!!.owner.username,
                         appLang = appLang,
                         onSelectShelf = { selectedUsername = it },
                         onOpenGame = { selectedGame = it },
@@ -682,6 +777,17 @@ fun PolkaApp(
                         events = payload!!.events,
                         games = payload!!.games + payload!!.wishlist,
                         onOpenEvent = { selectedEvent = it },
+                    )
+                    BottomTab.Notifications -> NotificationsTab(
+                        viewer = payload!!.viewer,
+                        notifications = notifications,
+                        games = payload!!.games + payload!!.wishlist,
+                        onOpenGame = { selectedGame = it },
+                        onRefresh = {
+                            scope.launch {
+                                api.fetchNotifications().onSuccess { notifications = it }
+                            }
+                        },
                     )
                     BottomTab.Account -> AccountTab(
                         payload = payload!!,
@@ -1073,77 +1179,32 @@ private fun EventDetailScreen(
 
             // Native Event Comments
             SectionCard(title = "${tr("Comments", "Комментарии")} (${comments.size})", icon = Icons.Default.Comment) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (comments.isEmpty()) {
-                        Text("No comments yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        comments.forEach { c ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "${c.authorDisplayName} (@${c.authorUsername})",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Text(c.body, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    if (viewer != null && viewer.id == c.authorId) {
-                                        IconButton(
-                                            onClick = {
-                                                scope.launch {
-                                                    api.deleteComment(c.id).onSuccess {
-                                                        comments = comments.filterNot { it.id == c.id }
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier.size(28.dp),
-                                        ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp))
-                                        }
-                                    }
+                CommentsSectionBlock(
+                    comments = comments,
+                    viewer = viewer,
+                    commentDraft = commentDraft,
+                    postingComment = postingComment,
+                    onDraftChange = { commentDraft = it },
+                    onDelete = { id ->
+                        scope.launch {
+                            api.deleteComment(id).onSuccess {
+                                comments = comments.filterNot { it.id == id }
+                            }
+                        }
+                    },
+                    onPost = { replyToId ->
+                        scope.launch {
+                            postingComment = true
+                            api.postComment(event.id, commentDraft, targetType = "event", replyToCommentId = replyToId)
+                                .onSuccess {
+                                    commentDraft = ""
+                                    api.fetchComments(event.id, targetType = "event").onSuccess { comments = it }
                                 }
-                            }
+                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                            postingComment = false
                         }
-                    }
-                    if (viewer != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(
-                                value = commentDraft,
-                                onValueChange = { commentDraft = it },
-                                placeholder = { Text("Add a comment...") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                enabled = !postingComment && commentDraft.trim().isNotEmpty(),
-                                onClick = {
-                                    scope.launch {
-                                        postingComment = true
-                                        api.postComment(event.id, commentDraft, targetType = "event")
-                                            .onSuccess {
-                                                commentDraft = ""
-                                                api.fetchComments(event.id, targetType = "event").onSuccess { comments = it }
-                                            }
-                                            .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
-                                        postingComment = false
-                                    }
-                                },
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
-                            }
-                        }
-                    }
-                }
+                    },
+                )
             }
         }
     }
@@ -1286,6 +1347,7 @@ private fun ShelfTab(
     games: List<GameItem>,
     shelves: List<ShelfSummary>,
     currentUsername: String,
+    isOwnShelf: Boolean,
     appLang: String,
     onSelectShelf: (String) -> Unit,
     onOpenGame: (GameItem) -> Unit,
@@ -1294,9 +1356,9 @@ private fun ShelfTab(
     var playerFilter by remember { mutableStateOf<Int?>(null) }
     var quickOnly by remember { mutableStateOf(false) }
 
-    val filtered = remember(games, query, playerFilter, quickOnly) {
+    val filtered = remember(games, query, playerFilter, quickOnly, isOwnShelf) {
         val q = query.trim().lowercase()
-        games.filter { g ->
+        val list = games.filter { g ->
             val matchesQuery = q.isEmpty() ||
                 g.titleEn.lowercase().contains(q) ||
                 (g.titleRu?.lowercase()?.contains(q) == true) ||
@@ -1306,6 +1368,7 @@ private fun ShelfTab(
             val matchesTime = !quickOnly || g.playTimeMin <= 45
             matchesQuery && matchesPlayers && matchesTime
         }
+        if (isOwnShelf) list else list.sortedByDescending { it.playsCount }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1797,6 +1860,272 @@ private fun NightsTab(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationsTab(
+    viewer: PolkaUser?,
+    notifications: List<NotificationItem>,
+    games: List<GameItem>,
+    onOpenGame: (GameItem) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val gamesById = remember(games) { games.associateBy { it.id } }
+    if (viewer == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                tr("Sign in to see comments & likes", "Войдите, чтобы видеть комментарии и лайки"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    if (notifications.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    tr("No notifications yet", "Пока нет уведомлений"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(onClick = onRefresh) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("Refresh", "Обновить"))
+                }
+            }
+        }
+        return
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(notifications, key = { it.id }) { n ->
+            val targetGame = n.gameId?.let { gamesById[it] }
+            Card(
+                onClick = { if (targetGame != null) onOpenGame(targetGame) },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    UserAvatar(
+                        avatarUrl = n.actorAvatarUrl,
+                        displayName = n.actorDisplayName,
+                        avatarColor = n.actorAvatarColor,
+                        size = 36.dp,
+                        active = false,
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val actionText = when (n.type) {
+                            "like" -> tr("liked", "лайкнул(а)")
+                            "reply" -> tr("replied on", "ответил(а) в")
+                            else -> tr("commented on", "прокомментировал(а)")
+                        }
+                        Text(
+                            text = "${n.actorDisplayName} $actionText ${n.gameTitle}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!n.body.isNullOrBlank()) {
+                            Text(
+                                text = n.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (n.createdAt.length >= 16) {
+                            Text(
+                                text = n.createdAt.take(16).replace("T", " "),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (n.gameCoverUrl != null) {
+                        AsyncImage(
+                            model = n.gameCoverUrl,
+                            contentDescription = n.gameTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        )
+                    } else if (n.type == "like") {
+                        Icon(
+                            Icons.Default.Favorite,
+                            contentDescription = null,
+                            tint = Color(0xFFF43F5E),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommentsSectionBlock(
+    comments: List<CommentItem>,
+    viewer: PolkaUser?,
+    commentDraft: String,
+    postingComment: Boolean,
+    onDraftChange: (String) -> Unit,
+    onDelete: (Int) -> Unit,
+    onPost: (replyToCommentId: Int?) -> Unit,
+) {
+    var replyTo by remember { mutableStateOf<CommentItem?>(null) }
+    val byId = remember(comments) { comments.associateBy { it.id } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (comments.isEmpty()) {
+            Text(
+                tr("No comments yet.", "Пока нет комментариев."),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            comments.forEach { c ->
+                val parent = c.replyToCommentId?.let { byId[it] }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        UserAvatar(
+                            avatarUrl = c.authorAvatarUrl,
+                            displayName = c.authorDisplayName,
+                            avatarColor = c.authorAvatarColor,
+                            size = 30.dp,
+                            active = false,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = "${c.authorDisplayName} (@${c.authorUsername})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (parent != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                ) {
+                                    Text(
+                                        text = "↳ ${parent.authorDisplayName}: ${parent.body.take(60)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            Text(c.body, style = MaterialTheme.typography.bodySmall)
+                            if (viewer != null) {
+                                Text(
+                                    text = tr("Reply", "Ответить"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .clickable { replyTo = c },
+                                )
+                            }
+                        }
+                        if (viewer != null && viewer.id == c.authorId) {
+                            IconButton(
+                                onClick = { onDelete(c.id) },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (viewer != null) {
+            replyTo?.let { target ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${tr("Replying to", "Ответ для")} @${target.authorUsername}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { replyTo = null },
+                            modifier = Modifier.size(22.dp),
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Cancel reply", modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                OutlinedTextField(
+                    value = commentDraft,
+                    onValueChange = onDraftChange,
+                    placeholder = {
+                        Text(
+                            if (replyTo != null) tr("Write a reply...", "Напишите ответ...")
+                            else tr("Add a comment...", "Добавить комментарий..."),
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    enabled = !postingComment && commentDraft.trim().isNotEmpty(),
+                    onClick = {
+                        val targetId = replyTo?.id
+                        replyTo = null
+                        onPost(targetId)
+                    },
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
                 }
             }
         }
@@ -2929,85 +3258,32 @@ private fun GameDetailScreen(
 
             // Comments Section
             SectionCard(title = "${tr("Comments", "Комментарии")} (${comments.size})", icon = Icons.Default.Comment) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (comments.isEmpty()) {
-                        Text(
-                            "No comments yet.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        comments.forEach { c ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "${c.authorDisplayName} (@${c.authorUsername})",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Text(c.body, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    if (viewer != null && viewer.id == c.authorId) {
-                                        IconButton(
-                                            onClick = {
-                                                scope.launch {
-                                                    api.deleteComment(c.id).onSuccess {
-                                                        comments = comments.filterNot { it.id == c.id }
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier.size(28.dp),
-                                        ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp))
-                                        }
-                                    }
+                CommentsSectionBlock(
+                    comments = comments,
+                    viewer = viewer,
+                    commentDraft = commentDraft,
+                    postingComment = postingComment,
+                    onDraftChange = { commentDraft = it },
+                    onDelete = { id ->
+                        scope.launch {
+                            api.deleteComment(id).onSuccess {
+                                comments = comments.filterNot { it.id == id }
+                            }
+                        }
+                    },
+                    onPost = { replyToId ->
+                        scope.launch {
+                            postingComment = true
+                            api.postComment(game.id, commentDraft, targetType = "game", replyToCommentId = replyToId)
+                                .onSuccess {
+                                    commentDraft = ""
+                                    api.fetchComments(game.id, targetType = "game").onSuccess { comments = it }
                                 }
-                            }
+                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                            postingComment = false
                         }
-                    }
-
-                    if (viewer != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = commentDraft,
-                                onValueChange = { commentDraft = it },
-                                placeholder = { Text("Add a comment...") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                enabled = !postingComment && commentDraft.trim().isNotEmpty(),
-                                onClick = {
-                                    scope.launch {
-                                        postingComment = true
-                                        api.postComment(game.id, commentDraft, targetType = "game")
-                                            .onSuccess {
-                                                commentDraft = ""
-                                                api.fetchComments(game.id, targetType = "game").onSuccess { comments = it }
-                                            }
-                                            .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
-                                        postingComment = false
-                                    }
-                                },
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
-                            }
-                        }
-                    }
-                }
+                    },
+                )
             }
 
             Spacer(Modifier.height(16.dp))

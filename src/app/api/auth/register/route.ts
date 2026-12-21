@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { eq, and, gt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { users, invites } from "@/db/schema";
+import { users, invites, friendships } from "@/db/schema";
 import { hashPassword } from "@/lib/password";
 import { createSession, setSessionCookie, toPublicUser } from "@/lib/auth";
 
@@ -87,6 +87,21 @@ export async function POST(req: Request) {
         .set({ usesCount: sql`${invites.usesCount} + 1` })
         .where(eq(invites.id, matchedInviteId))
         .run();
+      const inv = db
+        .select({ createdById: invites.createdById })
+        .from(invites)
+        .where(eq(invites.id, matchedInviteId))
+        .get();
+      if (inv && inv.createdById !== created.id) {
+        db.insert(friendships)
+          .values({
+            requesterId: inv.createdById,
+            addresseeId: created.id,
+            status: "accepted",
+          })
+          .onConflictDoNothing()
+          .run();
+      }
     }
 
     const { token, expiresAt } = createSession(created.id);

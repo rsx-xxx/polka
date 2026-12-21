@@ -325,6 +325,36 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   if (!eventCols.includes("telegram_answers")) {
     sqlite.exec("ALTER TABLE events ADD COLUMN telegram_answers TEXT NOT NULL DEFAULT '{}';");
   }
+  if (!userCols.includes("is_public")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0;");
+  }
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS friendships (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      addressee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      UNIQUE(requester_id, addressee_id)
+    );
+  `);
+  // Make all existing users friends with each other once on initial migration
+  const friendshipCount = (
+    sqlite.prepare("SELECT COUNT(*) as cnt FROM friendships").get() as { cnt: number }
+  ).cnt;
+  if (friendshipCount === 0) {
+    const existingUsers = sqlite.prepare("SELECT id FROM users ORDER BY id ASC").all() as Array<{ id: number }>;
+    if (existingUsers.length >= 2) {
+      const insertStmt = sqlite.prepare(
+        "INSERT OR IGNORE INTO friendships (requester_id, addressee_id, status) VALUES (?, ?, 'accepted')"
+      );
+      for (let i = 0; i < existingUsers.length; i++) {
+        for (let j = i + 1; j < existingUsers.length; j++) {
+          insertStmt.run(existingUsers[i].id, existingUsers[j].id);
+        }
+      }
+    }
+  }
   return drizzle(sqlite, { schema });
 }
 

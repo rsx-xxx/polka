@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { getCurrentUser } from "@/lib/auth";
+import { canViewShelf, getFriendshipStatus } from "@/lib/friends";
 import { getAllPublicShelves, getShelfDataByUsername } from "@/lib/queries";
+import { PrivateShelfGate } from "@/components/private-shelf-gate";
 import { formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
 import { TopBar } from "@/components/top-bar";
 import { ShelfExplorer } from "@/components/shelf-explorer";
@@ -33,6 +35,13 @@ export async function generateMetadata({
     getShelfDataByUsername(username),
   ]);
   if (!shelfData) return { title: "Polka" };
+  if (!shelfData.owner.isPublic) {
+    return {
+      metadataBase: new URL(origin),
+      title: `@${shelfData.owner.username} — Polka`,
+      description: `Private shelf on Polka`,
+    };
+  }
 
   if (gameSlug) {
     const g =
@@ -100,11 +109,36 @@ export default async function UserShelfPage({
   const { game: initialGameSlug } = await searchParams;
   const currentUser = await getCurrentUser();
   const [shelves, shelfData] = await Promise.all([
-    getAllPublicShelves(),
+    getAllPublicShelves(currentUser?.id ?? null),
     getShelfDataByUsername(username, currentUser?.id ?? null),
   ]);
 
   if (!shelfData) notFound();
+
+  const allowed = canViewShelf(
+    { id: shelfData.owner.id, isPublic: Boolean(shelfData.owner.isPublic) },
+    currentUser?.id ?? null
+  );
+
+  if (!allowed) {
+    const status = currentUser
+      ? getFriendshipStatus(currentUser.id, shelfData.owner.id)
+      : "none";
+    return (
+      <main className="min-h-screen">
+        <TopBar
+          currentUser={currentUser}
+          activeOwner={shelfData.owner}
+          shelves={shelves}
+        />
+        <PrivateShelfGate
+          owner={shelfData.owner}
+          isSignedIn={Boolean(currentUser)}
+          initialStatus={status}
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen">

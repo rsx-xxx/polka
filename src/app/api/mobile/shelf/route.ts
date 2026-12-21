@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { canViewShelf } from "@/lib/friends";
 import { getAllPublicShelves, getShelfDataByUsername } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -17,11 +18,18 @@ export async function GET(req: Request) {
 
   const [shelf, shelves] = await Promise.all([
     getShelfDataByUsername(requestedUsername, viewer?.id ?? null),
-    getAllPublicShelves(),
+    getAllPublicShelves(viewer?.id ?? null),
   ]);
 
   if (!shelf) {
     return NextResponse.json({ error: "Shelf not found" }, { status: 404 });
+  }
+
+  if (!canViewShelf({ id: shelf.owner.id, isPublic: Boolean(shelf.owner.isPublic) }, viewer?.id ?? null)) {
+    return NextResponse.json(
+      { error: "This shelf is private. Add them as a friend to view it." },
+      { status: 403 }
+    );
   }
 
   return NextResponse.json(

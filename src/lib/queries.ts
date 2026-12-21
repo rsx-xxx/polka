@@ -1,5 +1,6 @@
 import { eq, desc, asc, inArray } from "drizzle-orm";
 import { db } from "@/db";
+import { getFriendIds } from "@/lib/friends";
 import {
   users,
   games,
@@ -66,20 +67,27 @@ export async function ensureInitialized() {
   autoSeeded = true;
 }
 
-export async function getAllPublicShelves() {
+export async function getAllPublicShelves(viewerUserId?: number | null) {
   await ensureInitialized();
   const allUsers = db.select().from(users).orderBy(asc(users.id)).all();
+  const friendIds = viewerUserId ? getFriendIds(viewerUserId) : new Set<number>();
+  const visibleUsers = allUsers.filter(
+    (u) =>
+      Boolean(u.isPublic) ||
+      (viewerUserId != null && (u.id === viewerUserId || friendIds.has(u.id)))
+  );
   const allBaseGames = db
     .select({ id: games.id, ownerId: games.ownerId, isExpansion: games.isExpansion, isOwned: games.isOwned })
     .from(games)
     .all();
 
-  return allUsers.map((u) => {
+  return visibleUsers.map((u) => {
     const count = allBaseGames.filter(
       (g) => g.ownerId === u.id && !g.isExpansion && g.isOwned
     ).length;
     return {
       ...toPublicUser(u),
+      isPublic: Boolean(u.isPublic),
       gameCount: count,
     };
   });

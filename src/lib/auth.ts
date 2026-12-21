@@ -20,6 +20,7 @@ export type PublicUser = Pick<
   | "bggUsername"
   | "notifyTelegramComments"
   | "hideOtherComments"
+  | "isPublic"
   | "isAdmin"
 > & {
   telegramLinked: boolean;
@@ -78,6 +79,7 @@ export function toPublicUser(u: User): PublicUser {
     bggUsername: u.bggUsername ?? null,
     notifyTelegramComments: Boolean(u.notifyTelegramComments),
     hideOtherComments: Boolean(u.hideOtherComments),
+    isPublic: Boolean(u.isPublic),
     telegramLinked: Boolean(u.telegramId),
     isAdmin: u.isAdmin,
   };

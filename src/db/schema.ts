@@ -30,6 +30,7 @@ export const users = sqliteTable("users", {
   hideOtherComments: integer("hide_other_comments", { mode: "boolean" })
     .notNull()
     .default(false),
+  isPublic: integer("is_public", { mode: "boolean" }).notNull().default(false),
   isAdmin: integer("is_admin", { mode: "boolean" }).notNull().default(false),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
@@ -84,6 +85,24 @@ export const invites = sqliteTable("invites", {
     .notNull()
     .default(sql`(unixepoch() * 1000)`),
 });
+
+export const friendships = sqliteTable(
+  "friendships",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    requesterId: integer("requester_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    addresseeId: integer("addressee_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: text("status").$type<"pending" | "accepted">().notNull().default("pending"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [uniqueIndex("friendships_pair_idx").on(table.requesterId, table.addresseeId)]
+);
 
 export const games = sqliteTable(
   "games",

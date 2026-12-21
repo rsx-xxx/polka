@@ -72,6 +72,7 @@ const patchAccountSchema = z.object({
   bioRu: z.string().trim().max(240).nullable().optional(),
   notifyTelegramComments: z.boolean().optional(),
   hideOtherComments: z.boolean().optional(),
+  isPublic: z.boolean().optional(),
   currentPassword: z.string().min(1).max(128).optional(),
   newPassword: z.string().min(8, "Password must be at least 8 characters").max(128).optional(),
 });
@@ -110,6 +111,9 @@ export async function PATCH(req: Request) {
     }
     if (body.hideOtherComments !== undefined) {
       updates.hideOtherComments = body.hideOtherComments;
+    }
+    if (body.isPublic !== undefined) {
+      updates.isPublic = body.isPublic;
     }
 
     if (body.newPassword) {

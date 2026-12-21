@@ -21,6 +21,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
+import { FriendsSettingsSection } from "@/components/friends-settings-section";
 import type { PublicUser } from "@/lib/auth";
 import { TelegramLoginButton } from "@/components/telegram-login-button";
 import { BggLogo, TelegramLogo } from "@/components/brand-icons";
@@ -663,6 +664,8 @@ export function AccountSettings({ user }: { user: PublicUser }) {
           </div>
         </form>
       </section>
+
+      <FriendsSettingsSection initialIsPublic={Boolean(user.isPublic)} />
 
       {/* Polka & Android App Promo (QR + Latest Release) */}
       <section className="rounded-xl border border-border bg-surface p-5">

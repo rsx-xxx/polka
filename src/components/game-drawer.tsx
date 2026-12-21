@@ -33,7 +33,7 @@ import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
 import { cn, computeEffectivePlayers, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
 import { MarkdownView } from "./markdown-view";
-import { BggLogo, PdfLogo, TelegramLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
+import { BggLogo, PdfLogo, SourceLogo, TelegramLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
 
 interface DrawerPlayItem {
   id: number;
@@ -94,8 +94,14 @@ export function GameDetailDrawer({
   const [notesDraft, setNotesDraft] = useState("");
   const [editingTgUrl, setEditingTgUrl] = useState(false);
   const [tgUrlDraft, setTgUrlDraft] = useState("");
+  const [bggIdDraft, setBggIdDraft] = useState("");
+  const [teseraDraft, setTeseraDraft] = useState("");
+  const [extLinksDraft, setExtLinksDraft] = useState<Array<{ label: string; url: string }>>([]);
+  const [newExtUrl, setNewExtUrl] = useState("");
+  const [newExtLabel, setNewExtLabel] = useState("");
   const [savingTgUrl, setSavingTgUrl] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [playInlineVideo, setPlayInlineVideo] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [pullingTgPhotos, setPullingTgPhotos] = useState(false);
   const [bggSyncInput, setBggSyncInput] = useState("");
@@ -252,6 +258,7 @@ export function GameDetailDrawer({
     setEditingNotes(false);
     setConfirmDelete(false);
     setInspectedExpId(null);
+    setPlayInlineVideo(false);
   }, [game]);
 
   useEffect(() => {
@@ -573,14 +580,15 @@ export function GameDetailDrawer({
 
             <div className="p-5 sm:p-6 space-y-6">
               {/* Hero Box Art + Core Tactile Metadata */}
-              <div className="flex flex-col sm:flex-row gap-5">
-                <div className="w-36 sm:w-40 aspect-square shrink-0 overflow-hidden rounded-xl border border-border-strong bg-surface shadow-lg mx-auto sm:mx-0">
+              <div className="flex flex-col sm:flex-row sm:items-start gap-5">
+                <div className="h-36 w-36 sm:h-40 sm:w-40 self-center sm:self-start shrink-0 overflow-hidden rounded-xl border border-border-strong bg-surface shadow-lg">
                   {game.coverUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={game.coverUrl}
                       alt={game.titleEn}
-                      className="h-full w-full object-cover"
+                      onClick={() => setLightboxUrl(game.coverUrl!)}
+                      className="h-full w-full object-cover cursor-zoom-in"
                     />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center font-mono text-xs text-fg-subtle">
@@ -892,7 +900,11 @@ export function GameDetailDrawer({
                   </div>
 
                   {/* Data source links (BGG / Tesera) + owner nest control */}
-                  {(game.bggId || game.teseraAlias || (isOwner && allBaseGames.length > 1)) && (
+                  {(game.bggId ||
+                    game.teseraAlias ||
+                    game.telegramUrl ||
+                    (Array.isArray(game.externalLinks) && game.externalLinks.length > 0) ||
+                    isOwner) && (
                     <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
                       {game.bggId && (
                         <a
@@ -918,46 +930,50 @@ export function GameDetailDrawer({
                           <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
                         </a>
                       )}
-                      {game.telegramUrl && !editingTgUrl && (
-                        <span className="inline-flex items-center">
+                      {game.telegramUrl && (
+                        <a
+                          href={game.telegramUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:border-[#229ED9] hover:text-[#229ED9] transition-colors"
+                        >
+                          <TelegramLogo className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {game.telegramUrl.replace(/^https?:\/\/(t\.me|telegram\.me)\//i, "@")}
+                          </span>
+                          <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
+                        </a>
+                      )}
+                      {Array.isArray(game.externalLinks) &&
+                        game.externalLinks.map((lnk, idx) => (
                           <a
-                            href={game.telegramUrl}
+                            key={`${lnk.url}-${idx}`}
+                            href={lnk.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:border-[#229ED9] hover:text-[#229ED9] transition-colors"
+                            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:border-border-strong hover:text-fg transition-colors"
                           >
-                            <TelegramLogo className="h-3.5 w-3.5 shrink-0" />
-                            <span>
-                              {game.telegramUrl.replace(/^https?:\/\/(t\.me|telegram\.me)\//i, "@")}
-                            </span>
+                            <SourceLogo url={lnk.url} className="h-3.5 w-3.5 shrink-0" />
+                            <span>{lnk.label}</span>
                             <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
                           </a>
-                          {isOwner && (
-                            <button
-                              type="button"
-                              title={lang === "ru" ? "Изменить ссылку Telegram" : "Edit Telegram link"}
-                              onClick={() => {
-                                setTgUrlDraft(game.telegramUrl || "");
-                                setEditingTgUrl(true);
-                              }}
-                              className="ml-1 inline-flex h-6 w-6 items-center justify-center rounded-md text-fg-subtle hover:bg-surface hover:text-fg cursor-pointer transition-colors"
-                            >
-                              <span className="text-[11px]">✎</span>
-                            </button>
-                          )}
-                        </span>
-                      )}
-                      {isOwner && !game.telegramUrl && !editingTgUrl && (
+                        ))}
+                      {isOwner && !editingTgUrl && (
                         <button
                           type="button"
+                          title={lang === "ru" ? "Редактировать и добавить ссылки" : "Edit & add source links"}
                           onClick={() => {
-                            setTgUrlDraft("");
+                            setBggIdDraft(game.bggId ? String(game.bggId) : "");
+                            setTeseraDraft(game.teseraAlias || "");
+                            setTgUrlDraft(game.telegramUrl || "");
+                            setExtLinksDraft(Array.isArray(game.externalLinks) ? [...game.externalLinks] : []);
+                            setNewExtUrl("");
+                            setNewExtLabel("");
                             setEditingTgUrl(true);
                           }}
-                          className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg-subtle hover:border-[#229ED9] hover:text-[#229ED9] cursor-pointer transition-colors"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-border bg-bg text-fg-subtle hover:border-accent hover:text-accent cursor-pointer transition-colors"
                         >
-                          <TelegramLogo className="h-3 w-3 shrink-0" />
-                          <span>+ TG</span>
+                          <span className="text-[11px]">✎</span>
                         </button>
                       )}
                       {isOwner && editingTgUrl && (
@@ -966,18 +982,44 @@ export function GameDetailDrawer({
                             e.preventDefault();
                             setSavingTgUrl(true);
                             try {
-                              const raw = tgUrlDraft.trim();
-                              const normalized = !raw
+                              const rawTg = tgUrlDraft.trim();
+                              const normTg = !rawTg
                                 ? null
-                                : raw.startsWith("@")
-                                  ? `https://t.me/${raw.slice(1)}`
-                                  : /^https?:\/\//i.test(raw)
-                                    ? raw
-                                    : `https://${raw}`;
+                                : rawTg.startsWith("@")
+                                  ? `https://t.me/${rawTg.slice(1)}`
+                                  : /^https?:\/\//i.test(rawTg)
+                                    ? rawTg
+                                    : `https://${rawTg}`;
+                              const bggNum = Number(
+                                bggIdDraft.trim().replace(/^.*\/boardgame(?:expansion)?\/(\d+).*$/i, "$1")
+                              );
+                              const tesAlias = teseraDraft
+                                .trim()
+                                .replace(/^.*tesera(?:\.ru|ru\.com)\/game\/([a-z0-9_-]+).*$/i, "$1");
+                              const nextLinks = [...extLinksDraft];
+                              if (newExtUrl.trim()) {
+                                const u = /^https?:\/\//i.test(newExtUrl.trim())
+                                  ? newExtUrl.trim()
+                                  : `https://${newExtUrl.trim()}`;
+                                let autoLabel = newExtLabel.trim();
+                                if (!autoLabel) {
+                                  try {
+                                    autoLabel = new URL(u).hostname.replace(/^www\./, "");
+                                  } catch {
+                                    autoLabel = "Link";
+                                  }
+                                }
+                                nextLinks.push({ label: autoLabel, url: u });
+                              }
                               const res = await fetch(`/api/games/${game.id}`, {
                                 method: "PATCH",
                                 headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ telegramUrl: normalized }),
+                                body: JSON.stringify({
+                                  bggId: Number.isInteger(bggNum) && bggNum > 0 ? bggNum : null,
+                                  teseraAlias: tesAlias || null,
+                                  telegramUrl: normTg,
+                                  externalLinks: nextLinks,
+                                }),
                               });
                               if (res.ok) {
                                 setEditingTgUrl(false);
@@ -987,28 +1029,78 @@ export function GameDetailDrawer({
                               setSavingTgUrl(false);
                             }
                           }}
-                          className="inline-flex items-center gap-1"
+                          className="w-full rounded-lg border border-border-strong bg-surface p-2.5 space-y-2"
                         >
-                          <input
-                            value={tgUrlDraft}
-                            onChange={(e) => setTgUrlDraft(e.target.value)}
-                            placeholder="@channel или https://t.me/..."
-                            className="w-44 rounded-md border border-border-strong bg-bg px-2 py-1 font-mono text-[11px] text-fg outline-none focus:border-accent"
-                          />
-                          <button
-                            type="submit"
-                            disabled={savingTgUrl}
-                            className="rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-accent-fg cursor-pointer disabled:opacity-50"
-                          >
-                            OK
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingTgUrl(false)}
-                            className="rounded-md px-1.5 py-1 text-[11px] text-fg-subtle hover:text-fg cursor-pointer"
-                          >
-                            ✕
-                          </button>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <input
+                              value={bggIdDraft}
+                              onChange={(e) => setBggIdDraft(e.target.value)}
+                              placeholder="BGG ID / URL"
+                              className="rounded-md border border-border bg-bg px-2 py-1 font-mono text-[11px] text-fg outline-none focus:border-accent"
+                            />
+                            <input
+                              value={teseraDraft}
+                              onChange={(e) => setTeseraDraft(e.target.value)}
+                              placeholder="Tesera alias / URL"
+                              className="rounded-md border border-border bg-bg px-2 py-1 font-mono text-[11px] text-fg outline-none focus:border-accent"
+                            />
+                            <input
+                              value={tgUrlDraft}
+                              onChange={(e) => setTgUrlDraft(e.target.value)}
+                              placeholder="Telegram @handle / t.me/..."
+                              className="rounded-md border border-border bg-bg px-2 py-1 font-mono text-[11px] text-fg outline-none focus:border-accent"
+                            />
+                          </div>
+                          {extLinksDraft.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {extLinksDraft.map((lnk, i) => (
+                                <span
+                                  key={`${lnk.url}-${i}`}
+                                  className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 text-[11px] text-fg-muted"
+                                >
+                                  <SourceLogo url={lnk.url} className="h-3 w-3 shrink-0" />
+                                  <span>{lnk.label}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExtLinksDraft((prev) => prev.filter((_, idx) => idx !== i))
+                                    }
+                                    className="text-fg-subtle hover:text-danger cursor-pointer"
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <input
+                              value={newExtLabel}
+                              onChange={(e) => setNewExtLabel(e.target.value)}
+                              placeholder={lang === "ru" ? "Название (VK, сайт...)" : "Label (VK, Publisher...)"}
+                              className="w-32 rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg outline-none focus:border-accent"
+                            />
+                            <input
+                              value={newExtUrl}
+                              onChange={(e) => setNewExtUrl(e.target.value)}
+                              placeholder="https://..."
+                              className="min-w-0 flex-1 rounded-md border border-border bg-bg px-2 py-1 font-mono text-[11px] text-fg outline-none focus:border-accent"
+                            />
+                            <button
+                              type="submit"
+                              disabled={savingTgUrl}
+                              className="rounded-md bg-accent px-2.5 py-1 text-[11px] font-medium text-accent-fg cursor-pointer disabled:opacity-50"
+                            >
+                              {lang === "ru" ? "Сохранить" : "Save"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingTgUrl(false)}
+                              className="rounded-md px-1.5 py-1 text-[11px] text-fg-subtle hover:text-fg cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          </div>
                         </form>
                       )}
 
@@ -1322,6 +1414,64 @@ export function GameDetailDrawer({
                   </button>
                 </div>
               )}
+
+              {/* Inline YouTube How-to-Play Snippet right under main details */}
+              {(() => {
+                const ytRb = allRulebooks.find((r) =>
+                  /(?:youtube\.com\/watch\?v=|youtu\.be\/)/i.test(r.urlOrPath || "")
+                );
+                if (!ytRb?.urlOrPath) return null;
+                const m = ytRb.urlOrPath.match(/(?:v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+                if (!m?.[1]) return null;
+                const videoId = m[1];
+                return (
+                  <div className="rounded-xl border border-border bg-surface overflow-hidden">
+                    {playInlineVideo ? (
+                      <div className="aspect-video w-full bg-black">
+                        <iframe
+                          src={`https://www.youtube.com/embed/${videoId}?autoplay=1`}
+                          title={ytRb.title}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                          className="h-full w-full border-0"
+                        />
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setPlayInlineVideo(true)}
+                        className="group flex w-full items-center gap-3 p-2.5 text-left hover:bg-surface-hover transition-colors cursor-pointer"
+                      >
+                        <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-lg bg-black">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`}
+                            alt={ytRb.title}
+                            className="h-full w-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
+                          />
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/30">
+                            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#FF0033] text-white shadow">
+                              <Play className="h-3.5 w-3.5 fill-current ml-0.5" />
+                            </span>
+                          </div>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 text-[11px] font-medium text-fg-subtle">
+                            <YouTubeLogo className="h-3.5 w-3.5 shrink-0" />
+                            <span>{lang === "ru" ? "Видеоправила" : "How to Play"}</span>
+                          </div>
+                          <p className="text-xs font-medium text-fg truncate mt-0.5">
+                            {ytRb.title}
+                          </p>
+                          <p className="text-[11px] text-fg-subtle mt-0.5">
+                            {lang === "ru" ? "Нажмите, чтобы смотреть прямо здесь" : "Click to watch inline"}
+                          </p>
+                        </div>
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Host Notes */}
               {(pick(game.hostNotesEn, game.hostNotesRu) || isOwner) && (
@@ -1748,6 +1898,33 @@ export function GameDetailDrawer({
                 </div>
 
                 {/* Category Tabs: Quick Cheat Sheet | Base Rules | Expansions */}
+                {ownedExpansions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-accent-muted/35 px-3 py-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1 font-medium text-accent shrink-0">
+                      <Layers className="h-3 w-3" strokeWidth={1.75} />
+                      {lang === "ru"
+                        ? `На полке с допами (${ownedExpansions.length}):`
+                        : `Owned expansions (${ownedExpansions.length}):`}
+                    </span>
+                    {ownedExpansions.map((exp) => {
+                      const expRule = exp.rulebooks.find((r) => r.language === lang) || exp.rulebooks[0];
+                      return (
+                        <button
+                          key={exp.id}
+                          type="button"
+                          onClick={() => {
+                            setRuleTab("expansion");
+                            if (expRule) setSelectedRuleId(expRule.id);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-accent/30 bg-bg px-2 py-0.5 text-[11px] text-fg hover:border-accent hover:text-accent cursor-pointer transition-colors"
+                        >
+                          <span className="truncate max-w-[160px]">{pick(exp.titleEn, exp.titleRu)}</span>
+                          {expRule && <BookOpen className="h-2.5 w-2.5 text-accent shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="flex items-center gap-1 border-b border-border px-3 py-2 overflow-x-auto">
                   {(
                     [

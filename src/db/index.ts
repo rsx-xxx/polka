@@ -86,6 +86,8 @@ CREATE TABLE IF NOT EXISTS games (
   is_owned INTEGER NOT NULL DEFAULT 1,
   parent_game_id INTEGER REFERENCES games(id) ON DELETE CASCADE,
   score_template_key TEXT,
+  telegram_url TEXT,
+  external_links TEXT NOT NULL DEFAULT '[]',
   host_notes_en TEXT,
   host_notes_ru TEXT,
   play_count INTEGER NOT NULL DEFAULT 0,
@@ -250,6 +252,9 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   }
   if (!gameCols.includes("gallery_urls")) {
     sqlite.exec("ALTER TABLE games ADD COLUMN gallery_urls TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!gameCols.includes("external_links")) {
+    sqlite.exec("ALTER TABLE games ADD COLUMN external_links TEXT NOT NULL DEFAULT '[]';");
   }
   const eventCols = (sqlite.prepare("PRAGMA table_info(events)").all() as Array<{ name: string }>).map(
     (c) => c.name

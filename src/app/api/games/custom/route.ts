@@ -190,5 +190,57 @@ export async function POST(req: Request) {
       .run();
   }
 
+  // Optional direct PDF rules URL / uploaded PDF file
+  const rulesPdfUrl = String(form.get("rulesPdfUrl") || "").trim();
+  if (rulesPdfUrl && /^https?:\/\//i.test(rulesPdfUrl)) {
+    db.insert(rulebooks)
+      .values({
+        gameId: created.id,
+        language: titleRu ? "ru" : "en",
+        category: "base",
+        title: titleRu ? "Правила (PDF)" : "Rulebook (PDF)",
+        urlOrPath: rulesPdfUrl,
+        type: "pdf",
+      })
+      .run();
+  }
+  const rulesPdfFile = form.get("rulesPdf");
+  if (rulesPdfFile instanceof File && rulesPdfFile.size > 0 && rulesPdfFile.size <= 30 * 1024 * 1024) {
+    const uploadsRoot = process.env.UPLOADS_DIR || "./data/uploads";
+    const pdfDir = path.resolve(/*turbopackIgnore: true*/ uploadsRoot, "rulebooks");
+    fs.mkdirSync(/*turbopackIgnore: true*/ pdfDir, { recursive: true });
+    const bytes = Buffer.from(await rulesPdfFile.arrayBuffer());
+    const isPdf = bytes.length >= 4 && bytes.subarray(0, 4).toString("ascii") === "%PDF";
+    if (isPdf) {
+      const pdfName = `rb-${created.id}-${Date.now()}.pdf`;
+      fs.writeFileSync(/*turbopackIgnore: true*/ path.join(pdfDir, pdfName), bytes);
+      db.insert(rulebooks)
+        .values({
+          gameId: created.id,
+          language: titleRu ? "ru" : "en",
+          category: "base",
+          title: titleRu ? "Правила (PDF)" : "Rulebook (PDF)",
+          urlOrPath: `/api/rulebooks/files/${pdfName}`,
+          type: "pdf",
+        })
+        .run();
+    }
+  }
+
+  // Optional YouTube / video rules link
+  const rulesVideoUrl = String(form.get("rulesVideoUrl") || "").trim();
+  if (rulesVideoUrl && /^https?:\/\//i.test(rulesVideoUrl)) {
+    db.insert(rulebooks)
+      .values({
+        gameId: created.id,
+        language: titleRu ? "ru" : "en",
+        category: "cheatsheet",
+        title: titleRu ? "Видеоправила (YouTube)" : "How to Play (YouTube)",
+        urlOrPath: rulesVideoUrl,
+        type: "pdf",
+      })
+      .run();
+  }
+
   return NextResponse.json({ game: created }, { status: 201 });
 }

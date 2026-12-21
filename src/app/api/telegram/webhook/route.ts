@@ -151,7 +151,102 @@ function findSoonestUpcomingEvent(chatId?: number | string) {
   );
 }
 
-function buildPickForPlayersResult(count: number, isPrivate: boolean): {
+function timeEmojiFor(min: number): string {
+  if (min <= 30) return "⚡";
+  if (min <= 90) return "⏱";
+  return "🕰";
+}
+
+function weightEmojiFor(w: number): string {
+  if (w < 2.0) return "🪶";
+  if (w < 3.2) return "⚖️";
+  return "🧠";
+}
+
+function gamePollOptionEmoji(m: { isBest: boolean; game: Game }): string {
+  if (m.isBest) return "🏆";
+  if (m.game.playTimeMin <= 30) return "⚡";
+  if (m.game.weight >= 3.2) return "🧠";
+  return "🎲";
+}
+
+const CLOCK_EMOJIS: Record<number, string> = {
+  0: "🕛", 1: "🕐", 2: "🕑", 3: "🕒", 4: "🕓", 5: "🕔",
+  6: "🕕", 7: "🕖", 8: "🕗", 9: "🕘", 10: "🕙", 11: "🕚",
+  12: "🕛", 13: "🕐", 14: "🕑", 15: "🕒", 16: "🕓", 17: "🕔",
+  18: "🕕", 19: "🕖", 20: "🕗", 21: "🕘", 22: "🕙", 23: "🕚",
+};
+
+function buildHourlyPollOptions(startHour: number, endHour: number): string[] {
+  const s = Math.max(0, Math.min(23, startHour));
+  const e = Math.max(s + 1, Math.min(23, endHour));
+  const opts: string[] = [];
+  for (let h = s; h <= e && opts.length < 9; h++) {
+    const emoji = CLOCK_EMOJIS[h] || "🕐";
+    opts.push(`${emoji} ${String(h).padStart(2, "0")}:00`);
+  }
+  opts.push("❌ Не смогу (N/A)");
+  return opts;
+}
+
+function getUpcomingDayOptions(): Array<{ key: string; label: string; date: Date }> {
+  const now = new Date();
+  const daysRu = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+  const items: Array<{ key: string; label: string; date: Date }> = [];
+  for (let offset = 0; offset < 7; offset++) {
+    const d = new Date(now.getTime() + offset * 24 * 60 * 60 * 1000);
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dow = daysRu[d.getDay()];
+    const prefix = offset === 0 ? "Сегодня" : offset === 1 ? "Завтра" : dow;
+    items.push({
+      key: `${d.getFullYear()}-${mm}-${dd}`,
+      label: `${prefix} (${dow} ${dd}.${mm})`,
+      date: d,
+    });
+  }
+  return items;
+}
+
+function buildPollWizardDateCard(): {
+  text: string;
+  reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
+} {
+  const days = getUpcomingDayOptions();
+  return {
+    text: [
+      `📊 <b>Быстрый опрос на игротеку</b>`,
+      ``,
+      `Выберите дату (дальше выберем диапазон времени по часам + вариант <i>N/A</i>), или сразу опрос по дням:`,
+      `<i>Также работает команда: <code>/poll Пт 18-22</code> или <code>/poll Вопрос | Вар 1 | Вар 2</code></i>`,
+    ].join("\n"),
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: `📅 ${days[0].label}`, callback_data: `pollwiz:d:${days[0].key}` },
+          { text: `📅 ${days[1].label}`, callback_data: `pollwiz:d:${days[1].key}` },
+        ],
+        [
+          { text: `📅 ${days[2].label}`, callback_data: `pollwiz:d:${days[2].key}` },
+          { text: `📅 ${days[3].label}`, callback_data: `pollwiz:d:${days[3].key}` },
+        ],
+        [
+          { text: `📅 ${days[4].label}`, callback_data: `pollwiz:d:${days[4].key}` },
+          { text: `📅 ${days[5].label}`, callback_data: `pollwiz:d:${days[5].key}` },
+        ],
+        [{ text: "🗓 Опрос: какой день удобнее? (+ N/A)", callback_data: "pollwiz:days" }],
+        [{ text: "← Меню", callback_data: "menu:home" }],
+      ],
+    },
+  };
+}
+
+function buildPickForPlayersResult(
+  count: number,
+  isPrivate: boolean,
+  page = 0,
+  selectedIds: number[] = []
+): {
   text: string;
   covers: Array<{ media: string; caption: string }>;
   matching: Array<{ game: Game; minP: number; maxP: number; isBest: boolean }>;
@@ -198,31 +293,59 @@ function buildPickForPlayersResult(count: number, isPrivate: boolean): {
       return (b.game.bggRating || 0) - (a.game.bggRating || 0);
     });
 
+  const PAGE_SIZE = 6;
+  const totalPages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
+  const safePage = Math.max(0, Math.min(totalPages - 1, page));
+  const start = safePage * PAGE_SIZE;
+  const pageItems = matching.slice(start, start + PAGE_SIZE);
+  const selSet = new Set(selectedIds);
+
   const label = count >= 6 ? "6+" : String(count);
-  const lines = [`🎯 <b>Игры на ${label} игроков (${matching.length}):</b>`, ``];
+  const lines = [
+    `🎯 <b>Игры на ${label} игроков (${matching.length})</b>${
+      totalPages > 1 ? ` · <i>стр. ${safePage + 1}/${totalPages}</i>` : ""
+    }:`,
+    ``,
+  ];
   const covers: Array<{ media: string; caption: string }> = [];
-  for (const m of matching.slice(0, 6)) {
+
+  pageItems.forEach((m, i) => {
+    const num = start + i + 1;
     const title = m.game.titleRu || m.game.titleEn;
-    const star = m.isBest ? " ⭐" : "";
+    const best = m.isBest ? " 🏆" : "";
+    const check = selSet.has(m.game.id) ? "✅ " : "";
+    const tEm = timeEmojiFor(m.game.playTimeMin);
+    const wEm = weightEmojiFor(m.game.weight);
     lines.push(
-      `• <b>${escapeHtml(title)}</b>${star} — ${m.minP}–${m.maxP}P · ${m.game.playTimeMin}м · W ${m.game.weight.toFixed(1)}`
+      `${num}. ${check}<b>${escapeHtml(title)}</b>${best} — 👥 ${m.minP}–${m.maxP}P · ${tEm} ${m.game.playTimeMin}м · ${wEm} ${m.game.weight.toFixed(1)}`
     );
+    const shortDesc = (m.game.taglineRu || m.game.taglineEn || m.game.descRu || m.game.descEn || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 88);
+    if (shortDesc) {
+      lines.push(`   <i>${escapeHtml(shortDesc)}${shortDesc.length >= 88 ? "…" : ""}</i>`);
+    }
     const cov = resolvePublicCoverUrl(m.game.coverUrl);
-    if (cov) {
+    if (cov && safePage === 0) {
       covers.push({
         media: cov,
-        caption: `${title}${star} · ${m.minP}–${m.maxP}P · ${m.game.playTimeMin}м`,
+        caption: `${num}. ${title}${best} · 👥 ${m.minP}–${m.maxP}P · ${tEm} ${m.game.playTimeMin}м`,
       });
     }
-  }
+  });
+
   if (matching.length === 0) {
     lines.push(`<i>Подходящих игр на полке не найдено.</i>`);
   }
 
+  const encodeSel = (ids: number[]) => ids.slice(0, 8).join(",");
+  const selCsv = encodeSel(selectedIds);
+
   const shelfUrl = owner ? `${appUrl}/u/${owner.username}` : appUrl;
   const openBtn: Record<string, unknown> = isPrivate
-    ? { text: "🎲 Открыть полку", web_app: { url: shelfUrl } }
-    : { text: "🎲 Открыть полку", url: shelfUrl };
+    ? { text: "🎲 Polka", web_app: { url: shelfUrl } }
+    : { text: "🎲 Polka", url: shelfUrl };
 
   const keyboard: Array<Array<Record<string, unknown>>> = [
     [
@@ -234,9 +357,53 @@ function buildPickForPlayersResult(count: number, isPrivate: boolean): {
     ],
   ];
 
+  // Toggle buttons so users can pick any games across pages into the poll
+  if (pageItems.length > 0) {
+    const toggleRow: Array<Record<string, unknown>> = pageItems.map((m, i) => {
+      const num = start + i + 1;
+      const isSel = selSet.has(m.game.id);
+      const nextIds = isSel
+        ? selectedIds.filter((id) => id !== m.game.id)
+        : [...selectedIds, m.game.id].slice(0, 8);
+      return {
+        text: isSel ? `✅ ${num}` : `${num}`,
+        callback_data: `pickp:${count}:${safePage}:${encodeSel(nextIds)}`,
+      };
+    });
+    keyboard.push(toggleRow);
+  }
+
+  // Pagination row to browse ALL matching games in-place
+  if (totalPages > 1) {
+    const navRow: Array<Record<string, unknown>> = [];
+    if (safePage > 0) {
+      navRow.push({
+        text: "◀️ Назад",
+        callback_data: `pickp:${count}:${safePage - 1}:${selCsv}`,
+      });
+    }
+    navRow.push({
+      text: `${safePage + 1}/${totalPages}`,
+      callback_data: `pickp:${count}:${safePage}:${selCsv}`,
+    });
+    if (safePage < totalPages - 1) {
+      navRow.push({
+        text: "Ещё ▶️",
+        callback_data: `pickp:${count}:${safePage + 1}:${selCsv}`,
+      });
+    }
+    keyboard.push(navRow);
+  }
+
   if (matching.length >= 2) {
     keyboard.push([
-      { text: `📊 Опрос / Игротека (${label}P)`, callback_data: `pickpoll:${count}` },
+      {
+        text:
+          selectedIds.length >= 2
+            ? `📊 Опрос по выбранным (${selectedIds.length})`
+            : `📊 Опрос / Игротека (${label}P)`,
+        callback_data: `pickpoll:${count}:${selCsv}`,
+      },
     ]);
   }
   keyboard.push([openBtn, { text: "← Меню", callback_data: "menu:home" }]);
@@ -244,7 +411,7 @@ function buildPickForPlayersResult(count: number, isPrivate: boolean): {
   return {
     text: lines.join("\n"),
     covers,
-    matching: matching.slice(0, 6),
+    matching,
     reply_markup: {
       inline_keyboard: keyboard,
     },
@@ -260,6 +427,7 @@ function searchShelfGames(
   isCallerShelf: boolean;
   rulebookUrl: string | null;
   youtubeUrl: string | null;
+  ownedExpansionsCount: number;
 }> {
   const q = query.trim().toLowerCase();
   const callerUser = callerTgUserId
@@ -324,8 +492,18 @@ function searchShelfGames(
   const rbByGame = new Map<number, string>();
   const ytByGame = new Map<number, string>();
   const isYtUrl = (u: string) => /(?:youtube\.com|youtu\.be)/i.test(u);
-  const isReadableRule = (u: string) =>
-    Boolean(u) && !/google\.com\/search/i.test(u) && !isYtUrl(u);
+  // Direct readable rules ONLY — never generic Tesera/BGG overview pages or Google search
+  const isDirectReadableRule = (u: string) => {
+    if (!u || /google\.com\/search/i.test(u) || isYtUrl(u)) return false;
+    if (/tesera(?:\.ru|ru\.com)\/game\/[^/]+\/?$/i.test(u)) return false;
+    if (/boardgamegeek\.com\/boardgame\/\d+\/?$/i.test(u)) return false;
+    return (
+      u.startsWith("/api/rulebooks/files/") ||
+      /\.pdf([?#].*)?$/i.test(u) ||
+      /^https?:\/\/(t\.me|telegram\.me)\/[a-z0-9_]+\/\d+/i.test(u) ||
+      /(?:rules|pravila|rulebook|files|download|docs)/i.test(u)
+    );
+  };
 
   for (const rb of allRbs) {
     const u = rb.urlOrPath || "";
@@ -336,7 +514,7 @@ function searchShelfGames(
       }
       continue;
     }
-    if (!isReadableRule(u)) continue;
+    if (!isDirectReadableRule(u)) continue;
     const prev = rbByGame.get(rb.gameId);
     const isPdf = u.startsWith("/api/rulebooks/files/") || /\.pdf([?#].*)?$/i.test(u);
     const prevIsPdf = prev
@@ -347,12 +525,26 @@ function searchShelfGames(
     }
   }
 
+  // Count owned expansions per base game
+  const expCounts = new Map<number, number>();
+  const allOwnedExps = db
+    .select({ parentGameId: games.parentGameId })
+    .from(games)
+    .where(and(eq(games.isExpansion, true), eq(games.isOwned, true)))
+    .all();
+  for (const e of allOwnedExps) {
+    if (e.parentGameId) {
+      expCounts.set(e.parentGameId, (expCounts.get(e.parentGameId) || 0) + 1);
+    }
+  }
+
   return deduped.map((g) => ({
     game: g,
     ownerUsername: ownerMap.get(g.ownerId) || "rsx",
     isCallerShelf: callerId !== null && g.ownerId === callerId,
     rulebookUrl: rbByGame.get(g.id) || null,
     youtubeUrl: ytByGame.get(g.id) || null,
+    ownedExpansionsCount: expCounts.get(g.id) || 0,
   }));
 }
 
@@ -384,7 +576,7 @@ export async function POST(req: Request) {
     const seenInline = new Set<string>();
     const results: Array<Record<string, unknown>> = [];
 
-    for (const { game, ownerUsername, isCallerShelf, rulebookUrl, youtubeUrl } of matches) {
+    for (const { game, ownerUsername, isCallerShelf, rulebookUrl, youtubeUrl, ownedExpansionsCount } of matches) {
       if (game.bggId) seenInline.add(`bgg:${game.bggId}`);
       if (game.teseraAlias) seenInline.add(`tes:${game.teseraAlias.toLowerCase()}`);
       seenInline.add(`t:${norm(game.titleEn)}`);
@@ -395,21 +587,28 @@ export async function POST(req: Request) {
         ? rulebookUrl.startsWith("http")
           ? rulebookUrl
           : `${appUrl}${rulebookUrl}`
-        : game.telegramUrl || gamePageUrl;
+        : game.telegramUrl && /^https?:\/\/(t\.me|telegram\.me)\/[a-z0-9_]+\/\d+/i.test(game.telegramUrl)
+          ? game.telegramUrl
+          : `${gamePageUrl}#rules`;
       const ytUrl = youtubeUrl || buildYouTubeRulesUrl(title);
       const scoreUrl = `${appUrl}/games/${game.slug}/score?u=${ownerUsername}`;
       const coverUrl = resolvePublicCoverUrl(game.coverUrl);
 
+      const tEm = timeEmojiFor(game.playTimeMin);
+      const wEm = weightEmojiFor(game.weight);
       const msgLines = [
         `🎲 <b>${escapeHtml(title)}</b>${
           game.titleRu && game.titleEn !== game.titleRu
             ? ` <i>(${escapeHtml(game.titleEn)})</i>`
             : ""
         }`,
-        `👥 ${game.minPlayers}–${game.maxPlayers}P · ⏱ ${game.playTimeMin}м · ⚖️ ${game.weight.toFixed(1)}${
+        `👥 ${game.minPlayers}–${game.maxPlayers}P · ${tEm} ${game.playTimeMin}м · ${wEm} ${game.weight.toFixed(1)}${
           game.bggRating ? ` · ⭐ ${game.bggRating.toFixed(1)}` : ""
         }`,
       ];
+      if (ownedExpansionsCount > 0) {
+        msgLines.push(`🧩 Дополнения на полке: +${ownedExpansionsCount} (правила в Polka)`);
+      }
       if (game.taglineRu || game.taglineEn) {
         msgLines.push(``, escapeHtml((game.taglineRu || game.taglineEn || "").slice(0, 180)));
       }
@@ -420,22 +619,22 @@ export async function POST(req: Request) {
         { text: "🧮 Счёт", url: scoreUrl },
       ];
       const row2: Array<Record<string, unknown>> = [
-        { text: "🎲 Открыть в Polka", url: gamePageUrl },
+        { text: "🎲 Polka", url: gamePageUrl },
       ];
 
       results.push({
         type: "article",
         id: `shelf-${game.id}`,
         title,
-        description: `${isCallerShelf ? "★ Моя полка · " : `@${ownerUsername} · `}${game.minPlayers}–${game.maxPlayers}P · ${game.playTimeMin}м`,
+        description: `${isCallerShelf ? "★ Моя полка · " : `@${ownerUsername} · `}👥 ${game.minPlayers}–${game.maxPlayers}P · ${tEm} ${game.playTimeMin}м`,
         ...(coverUrl ? { thumbnail_url: coverUrl } : {}),
         input_message_content: {
           message_text: msgLines.join("\n"),
           parse_mode: "HTML",
           link_preview_options: {
             is_disabled: false,
-            url: youtubeUrl ? ytUrl : coverUrl || ytUrl,
-            show_above_text: Boolean(!youtubeUrl && coverUrl),
+            url: ytUrl,
+            show_above_text: false,
           },
         },
         reply_markup: { inline_keyboard: [row1, row2] },
@@ -485,8 +684,8 @@ export async function POST(req: Request) {
               parse_mode: "HTML",
               link_preview_options: {
                 is_disabled: false,
-                url: coverUrl || ytUrl,
-                show_above_text: Boolean(coverUrl),
+                url: ytUrl,
+                show_above_text: false,
               },
             },
             reply_markup: {
@@ -585,10 +784,15 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true });
       }
 
-      const pollOptions = top.map((c) => {
-        const name = c.game.titleRu || c.game.titleEn;
-        return `${name}${c.isBest ? " ⭐" : ""} (${c.game.playTimeMin}м)`.slice(0, 100);
-      });
+      const pollOptions = [
+        ...top.map((c) => {
+          const name = c.game.titleRu || c.game.titleEn;
+          const em = gamePollOptionEmoji(c);
+          const tEm = timeEmojiFor(c.game.playTimeMin);
+          return `${em} ${name} (${tEm} ${c.game.playTimeMin}м)`.slice(0, 100);
+        }),
+        "🤷 Без разницы / N/A",
+      ];
 
       const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
         chat_id: chatId,
@@ -710,6 +914,145 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    if (data === "menu:poll" && chatId && msgId) {
+      const card = buildPollWizardDateCard();
+      await tgApi("editMessageText", {
+        chat_id: chatId,
+        message_id: msgId,
+        text: card.text,
+        parse_mode: "HTML",
+        reply_markup: card.reply_markup,
+      });
+      await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (data === "pollwiz:days" && chatId) {
+      const days = getUpcomingDayOptions().slice(0, 6);
+      const opts = [...days.map((d) => `📅 ${d.label}`), "❌ Не смогу (N/A)"];
+      const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
+        chat_id: chatId,
+        question: "🎲 Когда собираемся на игротеку?",
+        options: opts,
+        is_anonymous: false,
+        allows_multiple_answers: true,
+      });
+      if (pollRes.ok) {
+        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "📊 Опрос по дням создан!" });
+      } else {
+        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Не удалось создать опрос" });
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (data.startsWith("pollwiz:d:") && chatId && msgId) {
+      const dateKey = data.slice("pollwiz:d:".length);
+      const day = getUpcomingDayOptions().find((d) => d.key === dateKey);
+      const label = day ? day.label : dateKey;
+      await tgApi("editMessageText", {
+        chat_id: chatId,
+        message_id: msgId,
+        text: `🕐 <b>Диапазон времени для ${escapeHtml(label)}</b>\n<i>(шаг 1 час + вариант N/A):</i>`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: "☀️ 12:00 – 16:00", callback_data: `pollwiz:t:${dateKey}:12:16` },
+              { text: "🌆 15:00 – 20:00", callback_data: `pollwiz:t:${dateKey}:15:20` },
+            ],
+            [
+              { text: "🌙 18:00 – 23:00", callback_data: `pollwiz:t:${dateKey}:18:23` },
+              { text: "🕛 11:00 – 18:00", callback_data: `pollwiz:t:${dateKey}:11:18` },
+            ],
+            [{ text: "← Другая дата", callback_data: "menu:poll" }],
+          ],
+        },
+      });
+      await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (data.startsWith("pollwiz:t:") && chatId) {
+      const [, , dateKey, sStr, eStr] = data.split(":");
+      const day = getUpcomingDayOptions().find((d) => d.key === dateKey);
+      const label = day ? day.label : dateKey;
+      const startH = Number(sStr) || 18;
+      const endH = Number(eStr) || 22;
+      const opts = buildHourlyPollOptions(startH, endH);
+
+      const pollRes = await tgApi<{ poll?: TgPoll; message_id?: number }>("sendPoll", {
+        chat_id: chatId,
+        question: `🎲 Игротека ${label} — во сколько удобно?`,
+        options: opts,
+        is_anonymous: false,
+        allows_multiple_answers: true,
+      });
+
+      if (pollRes.ok && pollRes.result?.poll?.id) {
+        const ownerId = resolveDefaultOwnerId(cq.from.id);
+        if (ownerId) {
+          const scheduledAt = day ? new Date(day.date.getTime()) : new Date(Date.now() + 24 * 60 * 60 * 1000);
+          scheduledAt.setHours(startH, 0, 0, 0);
+          const slug = `night-${dateKey}-${crypto.randomBytes(2).toString("hex")}`;
+          const [created] = db
+            .insert(events)
+            .values({
+              ownerId,
+              slug,
+              title: `Игротека ${label}`,
+              scheduledAt,
+              targetPlayers: 2,
+              invitedPlayers: [formatTgHandle(cq.from)],
+              telegramPollId: pollRes.result.poll.id,
+              telegramChatId: String(chatId),
+              telegramPollOptions: opts,
+              telegramAnswers: {},
+            })
+            .returning()
+            .all();
+          const card = buildGameNightCard(created, isPrivate);
+          const sent = await tgApi<{ message_id: number }>("sendMessage", {
+            chat_id: chatId,
+            text: card.text,
+            parse_mode: "HTML",
+            disable_web_page_preview: true,
+            reply_markup: card.reply_markup,
+          });
+          if (sent.ok && sent.result?.message_id) {
+            db.update(events)
+              .set({ telegramMessageId: sent.result.message_id })
+              .where(eq(events.id, created.id))
+              .run();
+          }
+        }
+        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "📊 Опрос и игротека созданы!" });
+      } else {
+        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Не удалось создать опрос" });
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (data.startsWith("pickp:") && chatId && msgId) {
+      const parts = data.split(":");
+      const count = Math.max(1, Math.min(12, Number(parts[1]) || 4));
+      const page = Math.max(0, Number(parts[2]) || 0);
+      const selIds = (parts[3] || "")
+        .split(",")
+        .map((x) => Number(x))
+        .filter((n) => Number.isInteger(n) && n > 0);
+      const res = buildPickForPlayersResult(count, isPrivate, page, selIds);
+      await tgApi("editMessageText", {
+        chat_id: chatId,
+        message_id: msgId,
+        text: res.text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        reply_markup: res.reply_markup,
+      });
+      await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
+      return NextResponse.json({ ok: true });
+    }
+
     if (data.startsWith("pick:") && chatId && msgId) {
       const count = Math.max(1, Math.min(12, Number(data.split(":")[1]) || 4));
       const res = buildPickForPlayersResult(count, isPrivate);
@@ -743,9 +1086,18 @@ export async function POST(req: Request) {
     }
 
     if (data.startsWith("pickpoll:") && chatId) {
-      const count = Math.max(1, Math.min(12, Number(data.split(":")[1]) || 4));
-      const res = buildPickForPlayersResult(count, isPrivate);
-      const top = res.matching;
+      const parts = data.split(":");
+      const count = Math.max(1, Math.min(12, Number(parts[1]) || 4));
+      const selIds = (parts[2] || "")
+        .split(",")
+        .map((x) => Number(x))
+        .filter((n) => Number.isInteger(n) && n > 0);
+      const res = buildPickForPlayersResult(count, isPrivate, 0, selIds);
+      const chosenPool =
+        selIds.length >= 2
+          ? res.matching.filter((m) => selIds.includes(m.game.id))
+          : res.matching.slice(0, 6);
+      const top = chosenPool.slice(0, 8);
       if (top.length < 2) {
         await tgApi("answerCallbackQuery", {
           callback_query_id: cq.id,
@@ -784,10 +1136,15 @@ export async function POST(req: Request) {
         }
       }
 
-      const pollOptions = top.map((m) => {
-        const name = m.game.titleRu || m.game.titleEn;
-        return `${name}${m.isBest ? " ⭐" : ""} (${m.game.playTimeMin}м)`.slice(0, 100);
-      });
+      const pollOptions = [
+        ...top.map((m) => {
+          const name = m.game.titleRu || m.game.titleEn;
+          const em = gamePollOptionEmoji(m);
+          const tEm = timeEmojiFor(m.game.playTimeMin);
+          return `${em} ${name} (${tEm} ${m.game.playTimeMin}м)`.slice(0, 100);
+        }),
+        "🤷 Без разницы / N/A",
+      ];
 
       const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
         chat_id: chatId,
@@ -1035,14 +1392,99 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    if (cmd === "/poll") {
+      const rest = args.join(" ").trim();
+      if (!rest) {
+        const card = buildPollWizardDateCard();
+        await tgApi("sendMessage", {
+          chat_id: msg.chat.id,
+          text: card.text,
+          parse_mode: "HTML",
+          reply_markup: card.reply_markup,
+        });
+        return NextResponse.json({ ok: true });
+      }
+
+      // Pattern 1: `/poll Question | Option 1 | Option 2` -> auto-adds N/A + emojis
+      if (rest.includes("|")) {
+        const parts = rest
+          .split("|")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (parts.length >= 3) {
+          const [question, ...rawOpts] = parts;
+          const hasNa = rawOpts.some((o) => /(?:n\/a|не смогу|пас|нет)/i.test(o));
+          const numEmojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣"];
+          const opts = rawOpts
+            .slice(0, hasNa ? 10 : 9)
+            .map((o, idx) =>
+              /^\p{Emoji}/u.test(o) ? o.slice(0, 100) : `${numEmojis[idx] || "🔹"} ${o}`.slice(0, 100)
+            );
+          if (!hasNa) opts.push("❌ Не смогу (N/A)");
+          await tgApi("sendPoll", {
+            chat_id: msg.chat.id,
+            question: `🎲 ${question}`.slice(0, 290),
+            options: opts,
+            is_anonymous: false,
+            allows_multiple_answers: true,
+          });
+          return NextResponse.json({ ok: true });
+        }
+      }
+
+      // Pattern 2: `/poll <date/day> 18-22` -> hourly time slots + N/A!
+      const rangeMatch = rest.match(/(\d{1,2})(?::00)?\s*[-–—]\s*(\d{1,2})(?::00)?/);
+      if (rangeMatch) {
+        const startH = Number(rangeMatch[1]);
+        const endH = Number(rangeMatch[2]);
+        const titlePart = rest.replace(rangeMatch[0], "").trim() || "Игротека";
+        const opts = buildHourlyPollOptions(startH, endH);
+        await tgApi("sendPoll", {
+          chat_id: msg.chat.id,
+          question: `🎲 ${titlePart} — во сколько удобно?`.slice(0, 290),
+          options: opts,
+          is_anonymous: false,
+          allows_multiple_answers: true,
+        });
+        return NextResponse.json({ ok: true });
+      }
+
+      // Fallback: open interactive poll wizard
+      const card = buildPollWizardDateCard();
+      await tgApi("sendMessage", {
+        chat_id: msg.chat.id,
+        text: card.text,
+        parse_mode: "HTML",
+        reply_markup: card.reply_markup,
+      });
+      return NextResponse.json({ ok: true });
+    }
+
     if (cmd === "/rules" || cmd === "/score") {
-      const query = args.join(" ");
+      const query = args.join(" ").trim();
       const appUrl = getAppBaseUrl();
-      const matches = searchShelfGames(query).slice(0, 4);
+      if (!query) {
+        await tgApi("sendMessage", {
+          chat_id: msg.chat.id,
+          text:
+            cmd === "/rules"
+              ? "📖 <b>Укажите название игры</b> (например: <code>/rules Root</code>) или выберите через поиск:"
+              : "🧮 <b>Укажите название игры</b> (например: <code>/score Wingspan</code>) или выберите через поиск:",
+          parse_mode: "HTML",
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "🔎 Выбрать игру", switch_inline_query_current_chat: "" }],
+            ],
+          },
+        });
+        return NextResponse.json({ ok: true });
+      }
+      const matches = searchShelfGames(query, msg.from?.id).slice(0, 4);
       if (matches.length === 0) {
         await tgApi("sendMessage", {
           chat_id: msg.chat.id,
-          text: "Игр по запросу не найдено.",
+          text: `По запросу «${escapeHtml(query)}» игр на полке не найдено.`,
+          parse_mode: "HTML",
         });
         return NextResponse.json({ ok: true });
       }
@@ -1066,22 +1508,33 @@ export async function POST(req: Request) {
       }
 
       const lines = ["📖 <b>Правила и видео-разборы:</b>"];
-      const rows = matches.map(({ game, ownerUsername, rulebookUrl, youtubeUrl }) => {
+      const rows = matches.map(({ game, ownerUsername, rulebookUrl, youtubeUrl, ownedExpansionsCount }, idx) => {
         const title = game.titleRu || game.titleEn;
+        const gamePageUrl = `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
         const absRule = rulebookUrl
           ? rulebookUrl.startsWith("http")
             ? rulebookUrl
             : `${appUrl}${rulebookUrl}`
-          : game.telegramUrl || `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
+          : game.telegramUrl && /^https?:\/\/(t\.me|telegram\.me)\/[a-z0-9_]+\/\d+/i.test(game.telegramUrl)
+            ? game.telegramUrl
+            : `${gamePageUrl}#rules`;
         const ytUrl = youtubeUrl || buildYouTubeRulesUrl(title);
-        lines.push(`• <b>${escapeHtml(title)}</b> — ▶️ ${ytUrl}`);
+        const expNote = ownedExpansionsCount > 0 ? ` · 🧩 +${ownedExpansionsCount} доп.` : "";
+        lines.push(`${idx + 1}. <b>${escapeHtml(title)}</b>${expNote}\n   ▶️ ${ytUrl}`);
         return [{ text: `📖 ${title.slice(0, 32)}`, url: absRule }];
       });
 
+      const firstYt =
+        matches[0].youtubeUrl || buildYouTubeRulesUrl(matches[0].game.titleRu || matches[0].game.titleEn);
       await tgApi("sendMessage", {
         chat_id: msg.chat.id,
         text: lines.join("\n"),
         parse_mode: "HTML",
+        link_preview_options: {
+          is_disabled: false,
+          url: firstYt,
+          show_above_text: false,
+        },
         reply_markup: { inline_keyboard: rows },
       });
       return NextResponse.json({ ok: true });

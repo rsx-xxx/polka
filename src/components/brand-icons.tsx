@@ -68,3 +68,31 @@ export function TelegramLogo({ className = "h-3.5 w-3.5" }: { className?: string
     </svg>
   );
 }
+
+export function VkLogo({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <rect width="24" height="24" rx="5" fill="#0077FF" />
+      <path
+        fill="#FFFFFF"
+        d="M12.7 16.5c-4.7 0-7.4-3.2-7.5-8.5h2.4c.1 3.9 1.8 5.6 3.2 5.9V8h2.2v3.4c1.3-.1 2.7-1.7 3.2-3.4h2.2c-.4 2.1-1.9 3.7-3 4.3 1.1.5 2.8 1.9 3.4 4.2h-2.5c-.5-1.6-1.8-2.9-3.4-3.1v3.1h-.2Z"
+      />
+    </svg>
+  );
+}
+
+export function SourceLogo({ url, className = "h-3.5 w-3.5" }: { url: string; className?: string }) {
+  const lower = url.toLowerCase();
+  if (lower.includes("boardgamegeek.com")) return <BggLogo className={className} />;
+  if (lower.includes("tesera.ru") || lower.includes("teseraru.com")) return <TeseraLogo className={className} />;
+  if (lower.includes("t.me/") || lower.includes("telegram.me/")) return <TelegramLogo className={className} />;
+  if (lower.includes("youtube.com") || lower.includes("youtu.be")) return <YouTubeLogo className={className} />;
+  if (lower.includes("vk.com") || lower.includes("vk.ru")) return <VkLogo className={className} />;
+  if (lower.endsWith(".pdf")) return <PdfLogo className={className} />;
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" fill="none" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  );
+}

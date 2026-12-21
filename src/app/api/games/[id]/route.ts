@@ -23,7 +23,18 @@ const patchGameSchema = z.object({
   weight: z.number().min(0).max(5).optional(),
   playCount: z.number().int().min(0).max(10000).optional(),
   scoreTemplateKey: z.string().max(40).optional(),
+  bggId: z.number().int().positive().nullable().optional(),
+  teseraAlias: z.string().trim().max(120).nullable().optional(),
   telegramUrl: z.string().trim().max(300).nullable().optional(),
+  externalLinks: z
+    .array(
+      z.object({
+        label: z.string().trim().min(1).max(60),
+        url: z.string().trim().min(4).max(500),
+      })
+    )
+    .max(12)
+    .optional(),
   coverUrl: z.string().trim().max(1000).nullable().optional(),
   galleryUrls: z.array(z.string().trim().min(1).max(1000)).max(20).optional(),
   syncBggId: z.number().int().positive().optional(),

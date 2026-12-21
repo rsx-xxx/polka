@@ -121,6 +121,10 @@ export const games = sqliteTable(
     }),
     scoreTemplateKey: text("score_template_key"),
     telegramUrl: text("telegram_url"),
+    externalLinks: text("external_links", { mode: "json" })
+      .$type<Array<{ label: string; url: string }>>()
+      .notNull()
+      .default([]),
     hostNotesEn: text("host_notes_en"),
     hostNotesRu: text("host_notes_ru"),
     playCount: integer("play_count").notNull().default(0),

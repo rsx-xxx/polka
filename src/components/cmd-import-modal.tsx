@@ -44,6 +44,9 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
   const [cGalleryUrls, setCGalleryUrls] = useState<string[]>([]);
   const [cFetchingTg, setCFetchingTg] = useState(false);
   const [cCover, setCCover] = useState<File | null>(null);
+  const [cRulesPdf, setCRulesPdf] = useState<File | null>(null);
+  const [cRulesPdfUrl, setCRulesPdfUrl] = useState("");
+  const [cRulesVideoUrl, setCRulesVideoUrl] = useState("");
   const [cSaving, setCSaving] = useState(false);
   const [createdCustom, setCreatedCustom] = useState<{
     titleEn: string;
@@ -254,6 +257,9 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       }
       fd.set("wishlist", String(wishlist));
       if (cCover) fd.set("cover", cCover);
+      if (cRulesPdf) fd.set("rulesPdf", cRulesPdf);
+      if (cRulesPdfUrl.trim()) fd.set("rulesPdfUrl", cRulesPdfUrl.trim());
+      if (cRulesVideoUrl.trim()) fd.set("rulesVideoUrl", cRulesVideoUrl.trim());
 
       const res = await fetch("/api/games/custom", { method: "POST", body: fd });
       const data = await res.json();
@@ -275,6 +281,9 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       setCSuggestedImgs([]);
       setCGalleryUrls([]);
       setCCover(null);
+      setCRulesPdf(null);
+      setCRulesPdfUrl("");
+      setCRulesVideoUrl("");
       router.refresh();
     } finally {
       setCSaving(false);
@@ -519,12 +528,96 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
                     {lang === "ru" ? "Описание / заметки" : "Description / notes"}
                   </label>
                   <textarea
-                    rows={2}
+                    rows={5}
                     value={cDesc}
                     onChange={(e) => setCDesc(e.target.value)}
-                    placeholder={lang === "ru" ? "Коротко об игре..." : "Short summary of the game..."}
-                    className="w-full rounded-md border border-border bg-surface px-3 py-2 text-xs text-fg outline-none focus:border-accent resize-none"
+                    placeholder={lang === "ru" ? "Коротко об игре, сеттинге и основных механиках..." : "Short summary of the game, theme, and core loop..."}
+                    className="w-full rounded-md border border-border bg-surface px-3 py-2 text-xs text-fg outline-none focus:border-accent resize-y min-h-[104px]"
                   />
+                </div>
+
+                {/* Live Game Card Preview */}
+                {(cTitleEn.trim() || cTitleRu.trim() || cRemoteCover || cCover) && (
+                  <div className="rounded-lg border border-border bg-surface/80 p-3 space-y-1.5">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-fg-subtle">
+                      {lang === "ru" ? "Предпросмотр карточки" : "Card preview"}
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-border-strong bg-bg-subtle">
+                        {cCover ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={URL.createObjectURL(cCover)}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+                        ) : cRemoteCover ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={cRemoteCover}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center font-mono text-[10px] text-fg-subtle">
+                            BOX
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-sm font-semibold text-fg truncate">
+                          {(lang === "ru" ? cTitleRu || cTitleEn : cTitleEn || cTitleRu) || "Untitled"}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 font-mono text-[11px] text-fg-muted">
+                          <span>👥 {cMinP}–{cMaxP}P</span>
+                          <span>· ⏱ {cTime}m</span>
+                          <span>· ⚖️ {cWeight}</span>
+                          {cYear.trim() && <span>· {cYear.trim()}</span>}
+                        </div>
+                        {cDesc.trim() && (
+                          <p className="text-[11px] text-fg-subtle line-clamp-2">
+                            {cDesc.trim()}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Recommended Rules (PDF & YouTube Video) */}
+                <div className="rounded-lg border border-border bg-surface/60 p-3 space-y-2">
+                  <div className="text-[11px] font-medium text-fg">
+                    {lang === "ru"
+                      ? "📖 Правила и видео-разбор (рекомендуем добавить)"
+                      : "📖 PDF rules & video tutorial (recommended)"}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          value={cRulesPdfUrl}
+                          onChange={(e) => setCRulesPdfUrl(e.target.value)}
+                          placeholder={lang === "ru" ? "Ссылка на PDF правил..." : "PDF rules URL..."}
+                          className="min-w-0 flex-1 rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
+                        />
+                        <label className="shrink-0 rounded-md border border-border-strong bg-bg px-2 py-1.5 text-[11px] text-fg-muted hover:border-accent hover:text-accent cursor-pointer">
+                          {cRulesPdf ? "PDF ✓" : "PDF ↑"}
+                          <input
+                            type="file"
+                            accept="application/pdf,.pdf"
+                            onChange={(e) => setCRulesPdf(e.target.files?.[0] || null)}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                    <input
+                      value={cRulesVideoUrl}
+                      onChange={(e) => setCRulesVideoUrl(e.target.value)}
+                      placeholder={lang === "ru" ? "Ссылка на YouTube видеоправила..." : "YouTube how-to-play URL..."}
+                      className="w-full rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
+                    />
+                  </div>
                 </div>
 
                 {cSuggestedImgs.length > 0 && (

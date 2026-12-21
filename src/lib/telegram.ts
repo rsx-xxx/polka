@@ -363,15 +363,17 @@ export function buildGameNightCard(
   if (top.length > 0) {
     lines.push(``);
     lines.push(`<b>Подходят на ${event.targetPlayers}P (${candidates.length}):</b>`);
-    for (const c of top) {
+    top.forEach((c, idx) => {
       const title = escapeHtml(c.game.titleRu || c.game.titleEn);
       const picked = chosenSet.has(c.game.id) ? "✅ " : "";
-      const star = c.isBest ? " ⭐" : "";
+      const best = c.isBest ? " 🏆" : "";
+      const timeEmoji = c.game.playTimeMin <= 30 ? "⚡" : c.game.playTimeMin <= 90 ? "⏱" : "🕰";
+      const weightEmoji = c.game.weight < 2.0 ? "🪶" : c.game.weight < 3.2 ? "⚖️" : "🧠";
       const voteBadge = c.votes > 0 ? ` · 👍 ${c.votes}` : "";
       lines.push(
-        `• ${picked}<b>${title}</b>${star} — ${c.effMin}–${c.effMax}P · ${c.game.playTimeMin}м${voteBadge}`
+        `${idx + 1}. ${picked}<b>${title}</b>${best} — 👥 ${c.effMin}–${c.effMax}P · ${timeEmoji} ${c.game.playTimeMin}м · ${weightEmoji} ${c.game.weight.toFixed(1)}${voteBadge}`
       );
-    }
+    });
   } else {
     lines.push(``);
     lines.push(`<i>На ${event.targetPlayers} игроков пока нет подходящих игр на полке.</i>`);
@@ -379,8 +381,8 @@ export function buildGameNightCard(
 
   const nightUrl = `${appUrl}/night/${event.slug}`;
   const openButton: Record<string, unknown> = isPrivateChat
-    ? { text: "🗳 Открыть Polka", web_app: { url: nightUrl } }
-    : { text: "🗳 Открыть Polka", url: nightUrl };
+    ? { text: "🎲 Polka", web_app: { url: nightUrl } }
+    : { text: "🎲 Polka", url: nightUrl };
 
   const keyboard: Array<Array<Record<string, unknown>>> = [[openButton]];
 
@@ -437,10 +439,9 @@ export function buildMainMenuCard(isPrivateChat: boolean): {
   reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
 } {
   const appUrl = getAppBaseUrl();
-  const botUsername = getTelegramBotUsername();
   const openBtn: Record<string, unknown> = isPrivateChat
-    ? { text: "🎲 Открыть полку Polka", web_app: { url: appUrl } }
-    : { text: "🎲 Открыть полку Polka", url: appUrl };
+    ? { text: "🎲 Polka", web_app: { url: appUrl } }
+    : { text: "🎲 Polka", url: appUrl };
 
   return {
     text: [
@@ -457,8 +458,9 @@ export function buildMainMenuCard(isPrivateChat: boolean): {
           { text: "🎯 Подобрать игру", callback_data: "menu:pick" },
         ],
         [
+          { text: "📊 Быстрый опрос", callback_data: "menu:poll" },
           {
-            text: "🔎 Поиск игры и правил",
+            text: "🔎 Поиск игры",
             switch_inline_query_current_chat: "",
           },
         ],

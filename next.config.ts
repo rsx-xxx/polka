@@ -54,7 +54,7 @@ const nextConfig: NextConfig = {
               "default-src 'self'",
               "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://telegram.org",
               "style-src 'self' 'unsafe-inline'",
-              "img-src 'self' data: blob: https://t.me https://*.telegram.org https://*.telesco.pe https://*.cdn-telegram.org https://cf.geekdo-images.com https://s.tesera.ru https://teseraru.com https://images.unsplash.com https://i.ytimg.com https://img.youtube.com",
+              "img-src 'self' data: blob: https://api.qrserver.com https://t.me https://*.telegram.org https://*.telesco.pe https://*.cdn-telegram.org https://cf.geekdo-images.com https://s.tesera.ru https://teseraru.com https://images.unsplash.com https://i.ytimg.com https://img.youtube.com",
               "font-src 'self' data:",
               "connect-src 'self' https://telegram.org",
               "frame-src 'self' https://oauth.telegram.org https://telegram.org https://www.youtube.com https://www.youtube-nocookie.com https://vk.com",

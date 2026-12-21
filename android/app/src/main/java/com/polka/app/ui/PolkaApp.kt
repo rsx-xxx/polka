@@ -17,7 +17,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -161,6 +168,71 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.max
 
+private val LocalAppLang = compositionLocalOf { "en" }
+
+@Composable
+private fun tr(en: String, ru: String): String = if (LocalAppLang.current == "ru") ru else en
+
+private val D20Icon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "D20",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        val stroke = SolidColor(Color.Black)
+        // Outer icosahedron hexagon
+        path(
+            fill = null,
+            stroke = stroke,
+            strokeLineWidth = 1.7f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+            pathFillType = PathFillType.NonZero,
+        ) {
+            moveTo(12f, 2f)
+            lineTo(20.6f, 7f)
+            lineTo(20.6f, 17f)
+            lineTo(12f, 22f)
+            lineTo(3.4f, 17f)
+            lineTo(3.4f, 7f)
+            close()
+        }
+        // Center D20 triangle
+        path(
+            fill = null,
+            stroke = stroke,
+            strokeLineWidth = 1.5f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(12f, 6.2f)
+            lineTo(17.1f, 15.2f)
+            lineTo(6.9f, 15.2f)
+            close()
+        }
+        // Facet lines connecting outer vertices to inner triangle
+        path(
+            fill = null,
+            stroke = stroke,
+            strokeLineWidth = 1.35f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(12f, 2f); lineTo(12f, 6.2f)
+            moveTo(20.6f, 7f); lineTo(12f, 6.2f)
+            moveTo(3.4f, 7f); lineTo(12f, 6.2f)
+            moveTo(20.6f, 7f); lineTo(17.1f, 15.2f)
+            moveTo(20.6f, 17f); lineTo(17.1f, 15.2f)
+            moveTo(12f, 22f); lineTo(17.1f, 15.2f)
+            moveTo(12f, 22f); lineTo(6.9f, 15.2f)
+            moveTo(3.4f, 17f); lineTo(6.9f, 15.2f)
+            moveTo(3.4f, 7f); lineTo(6.9f, 15.2f)
+        }
+    }.build()
+}
+
 private enum class BottomTab(val label: String) {
     Shelf("Shelf"),
     Wishlist("Wishlist"),
@@ -250,40 +322,45 @@ fun PolkaApp(
 
     val openGame = selectedGame
     if (openGame != null) {
-        GameDetailScreen(
-            game = openGame,
-            viewer = payload?.viewer,
-            ownerUsername = payload?.owner?.username ?: "",
-            api = api,
-            appLang = appLang,
-            onBack = { selectedGame = null },
-            onGameUpdated = { updated ->
-                selectedGame = updated
-                payload = payload?.let { p ->
-                    p.copy(
-                        games = p.games.map { if (it.id == updated.id) updated else it },
-                        wishlist = p.wishlist.map { if (it.id == updated.id) updated else it },
-                    )
-                }
-            },
-            onRefreshNeeded = { refreshShelf() },
-        )
+        CompositionLocalProvider(LocalAppLang provides appLang) {
+            GameDetailScreen(
+                game = openGame,
+                viewer = payload?.viewer,
+                ownerUsername = payload?.owner?.username ?: "",
+                api = api,
+                appLang = appLang,
+                onBack = { selectedGame = null },
+                onGameUpdated = { updated ->
+                    selectedGame = updated
+                    payload = payload?.let { p ->
+                        p.copy(
+                            games = p.games.map { if (it.id == updated.id) updated else it },
+                            wishlist = p.wishlist.map { if (it.id == updated.id) updated else it },
+                        )
+                    }
+                },
+                onRefreshNeeded = { refreshShelf() },
+            )
+        }
         return
     }
 
     val openEvent = selectedEvent
     if (openEvent != null) {
-        EventDetailScreen(
-            event = openEvent,
-            shelfGames = payload?.games.orEmpty(),
-            viewer = payload?.viewer,
-            api = api,
-            onBack = { selectedEvent = null },
-            onRefreshNeeded = { refreshShelf() },
-        )
+        CompositionLocalProvider(LocalAppLang provides appLang) {
+            EventDetailScreen(
+                event = openEvent,
+                shelfGames = payload?.games.orEmpty(),
+                viewer = payload?.viewer,
+                api = api,
+                onBack = { selectedEvent = null },
+                onRefreshNeeded = { refreshShelf() },
+            )
+        }
         return
     }
 
+    CompositionLocalProvider(LocalAppLang provides appLang) {
     var shelfMenuExpanded by remember { mutableStateOf(false) }
     val viewer = payload?.viewer
 
@@ -316,7 +393,7 @@ fun PolkaApp(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Default.Casino,
+                                imageVector = D20Icon,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp),
@@ -350,7 +427,7 @@ fun PolkaApp(
                             }
                             if (activeTab == BottomTab.Shelf && payload != null) {
                                 Text(
-                                    text = "@${payload!!.owner.username} · ${payload!!.games.size} games",
+                                    text = "@${payload!!.owner.username} · ${payload!!.games.size} ${tr("games", "игр")}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -422,7 +499,7 @@ fun PolkaApp(
                                 },
                             )
                             Text(
-                                text = if (viewer != null) "@${viewer.username}" else "Sign in",
+                                text = if (viewer != null) "@${viewer.username}" else tr("Sign in", "Войти"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
                                 color = if (viewer != null) {
@@ -476,26 +553,26 @@ fun PolkaApp(
                 NavigationBarItem(
                     selected = activeTab == BottomTab.Shelf,
                     onClick = { activeTab = BottomTab.Shelf },
-                    icon = { Icon(Icons.Default.Casino, contentDescription = null) },
-                    label = { Text("Shelf") },
+                    icon = { Icon(D20Icon, contentDescription = null) },
+                    label = { Text(tr("Shelf", "Полка")) },
                 )
                 NavigationBarItem(
                     selected = activeTab == BottomTab.Wishlist,
                     onClick = { activeTab = BottomTab.Wishlist },
                     icon = { Icon(Icons.Default.Bookmark, contentDescription = null) },
-                    label = { Text("Wishlist") },
+                    label = { Text(tr("Wishlist", "Вишлист")) },
                 )
                 NavigationBarItem(
                     selected = activeTab == BottomTab.Nights,
                     onClick = { activeTab = BottomTab.Nights },
                     icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
-                    label = { Text("Nights") },
+                    label = { Text(tr("Nights", "Игротеки")) },
                 )
                 NavigationBarItem(
                     selected = activeTab == BottomTab.Account,
                     onClick = { activeTab = BottomTab.Account },
                     icon = { Icon(Icons.Default.Person, contentDescription = null) },
-                    label = { Text("Account") },
+                    label = { Text(tr("Settings", "Настройки")) },
                 )
             }
         },
@@ -530,7 +607,7 @@ fun PolkaApp(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = "Update ${rel.tag} ready",
+                                text = tr("Update ${rel.tag} ready", "Доступно обновление ${rel.tag}"),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
@@ -554,7 +631,7 @@ fun PolkaApp(
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(if (downloadingUpdate) "Downloading..." else "Install")
+                            Text(if (downloadingUpdate) tr("Downloading...", "Загрузка...") else tr("Install", "Установить"))
                         }
                     }
                 }
@@ -570,7 +647,7 @@ fun PolkaApp(
                         Button(onClick = { refreshShelf() }) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Retry")
+                            Text(tr("Retry", "Повторить"))
                         }
                     }
                 }
@@ -661,6 +738,7 @@ fun PolkaApp(
                 refreshShelf()
             },
         )
+    }
     }
 }
 
@@ -837,7 +915,7 @@ private fun EventDetailScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            SectionCard(title = "Details", icon = Icons.Default.CalendarMonth) {
+            SectionCard(title = tr("Details", "Детали"), icon = Icons.Default.CalendarMonth) {
                 Text(
                     text = "${event.scheduledAt.take(16).replace("T", " ")} · Target ${event.targetPlayers}P",
                     style = MaterialTheme.typography.bodyMedium,
@@ -902,7 +980,7 @@ private fun EventDetailScreen(
 
             // Players RSVP list
             if (event.rsvps.isNotEmpty() || event.invitedPlayers.isNotEmpty()) {
-                SectionCard(title = "Players (${event.rsvps.size}/${event.targetPlayers})", icon = Icons.Default.Groups) {
+                SectionCard(title = "${tr("Players", "Игроки")} (${event.rsvps.size}/${event.targetPlayers})", icon = Icons.Default.Groups) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         event.rsvps.forEach { r ->
                             AssistChip(
@@ -924,7 +1002,7 @@ private fun EventDetailScreen(
 
             // Native Game Voting
             if (candidateGames.isNotEmpty()) {
-                SectionCard(title = "Vote for Games", icon = Icons.Default.ThumbUp) {
+                SectionCard(title = tr("Vote for Games", "Голосование за игры"), icon = Icons.Default.ThumbUp) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         candidateGames.forEach { g ->
                             val votes = voteCountByGame[g.id] ?: 0
@@ -970,7 +1048,7 @@ private fun EventDetailScreen(
             }
 
             // Native Event Comments
-            SectionCard(title = "Comments (${comments.size})", icon = Icons.Default.Comment) {
+            SectionCard(title = "${tr("Comments", "Комментарии")} (${comments.size})", icon = Icons.Default.Comment) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (comments.isEmpty()) {
                         Text("No comments yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1949,7 +2027,7 @@ private fun AccountTab(
             }
         }
 
-        SectionCard(title = if (appLang == "ru") "Язык / Language" else "Language", icon = Icons.Default.Language) {
+        SectionCard(title = tr("Language", "Язык"), icon = Icons.Default.Language) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1987,7 +2065,7 @@ private fun AccountTab(
         }
 
         if (viewer != null) {
-            SectionCard(title = "Notifications & Comment Privacy", icon = Icons.Default.Notifications) {
+            SectionCard(title = tr("Notifications & Comment Privacy", "Уведомления и приватность"), icon = Icons.Default.Notifications) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2040,13 +2118,45 @@ private fun AccountTab(
             }
         }
 
-        SectionCard(title = "Polka Android App", icon = Icons.Default.SystemUpdate) {
-            Text(
-                text = "Installed version: v${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        SectionCard(title = "Polka", icon = D20Icon) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "${tr("Version", "Версия")}: v${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    onClick = {
+                        openInCustomTab(context, "https://github.com/${BuildConfig.POLKA_GITHUB_REPO}")
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.OpenInNew,
+                            contentDescription = "GitHub",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "GitHub",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
             if (availableUpdate != null) {
                 Button(
                     enabled = !downloadingUpdate,
@@ -2055,13 +2165,16 @@ private fun AccountTab(
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (downloadingUpdate) "Downloading ${availableUpdate.tag}..." else "Install ${availableUpdate.tag}")
+                    Text(
+                        if (downloadingUpdate) tr("Downloading ${availableUpdate.tag}...", "Загрузка ${availableUpdate.tag}...")
+                        else tr("Install ${availableUpdate.tag}", "Установить ${availableUpdate.tag}")
+                    )
                 }
             } else {
                 OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Check for updates")
+                    Text(tr("Check for updates", "Проверить обновления"))
                 }
             }
         }
@@ -2310,13 +2423,13 @@ private fun GameDetailScreen(
                 ) {
                     Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Move from Wishlist to Shelf")
+                    Text(tr("Move from Wishlist to Shelf", "Перенести из вишлиста на полку"))
                 }
             }
 
             // Photo Gallery Strip
             if (game.galleryUrls.isNotEmpty()) {
-                SectionCard(title = "Photos (${game.galleryUrls.size})", icon = Icons.Default.PhotoLibrary) {
+                SectionCard(title = "${tr("Photos", "Фото")} (${game.galleryUrls.size})", icon = Icons.Default.PhotoLibrary) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(game.galleryUrls) { photoUrl ->
                             AsyncImage(
@@ -2335,7 +2448,7 @@ private fun GameDetailScreen(
 
             // Owned Expansions Section
             if (ownedExpansions.isNotEmpty()) {
-                SectionCard(title = "Owned Expansions (${ownedExpansions.size})", icon = Icons.Default.Layers) {
+                SectionCard(title = "${tr("Owned Expansions", "Дополнения")} (${ownedExpansions.size})", icon = Icons.Default.Layers) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ownedExpansions.forEach { exp ->
                             val isActive = exp.id in activeExpIds
@@ -2414,7 +2527,7 @@ private fun GameDetailScreen(
             val docRulebooks = visibleRules.filter { extractYouTubeId(it.urlOrPath) == null }
 
             if (allRulebooks.isNotEmpty()) {
-                SectionCard(title = "Rules & Reference (${allRulebooks.size})", icon = Icons.AutoMirrored.Filled.MenuBook) {
+                SectionCard(title = "${tr("Rules & Reference", "Правила и памятки")} (${allRulebooks.size})", icon = Icons.AutoMirrored.Filled.MenuBook) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (hasEnRules && hasRuRules) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2485,14 +2598,14 @@ private fun GameDetailScreen(
 
             // Host Notes
             game.displayNotes()?.let { notes ->
-                SectionCard(title = "Host Notes", icon = Icons.Default.StickyNote2) {
+                SectionCard(title = tr("Host Notes", "Заметки"), icon = Icons.Default.StickyNote2) {
                     Text(notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
             // Description
             game.displayDesc()?.let { desc ->
-                SectionCard(title = "About", icon = Icons.Default.Casino) {
+                SectionCard(title = tr("About", "Об игре"), icon = D20Icon) {
                     Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -2502,7 +2615,7 @@ private fun GameDetailScreen(
             val ownedExpSleeves = ownedExpansions.map { it to sleevesById[it.id].orEmpty() }.filter { it.second.isNotEmpty() }
             val activeExpSleeves = ownedExpSleeves.filter { it.first.id in activeExpIds }
             if (baseSleeves.isNotEmpty() || ownedExpSleeves.isNotEmpty() || loadingSleeves) {
-                SectionCard(title = "Card Sleeves", icon = Icons.Default.Style) {
+                SectionCard(title = tr("Card Sleeves", "Протекторы"), icon = Icons.Default.Style) {
                     if (loadingSleeves && baseSleeves.isEmpty() && ownedExpSleeves.isEmpty()) {
                         Text(
                             "Loading card sleeve sizes from BGG...",
@@ -2557,7 +2670,7 @@ private fun GameDetailScreen(
                 game.externalLinks.forEach { add(it.label to it.url) }
             }
             if (links.isNotEmpty()) {
-                SectionCard(title = "Links", icon = Icons.Default.Link) {
+                SectionCard(title = tr("Links", "Ссылки"), icon = Icons.Default.Link) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         links.forEach { (label, url) ->
                             AssistChip(
@@ -2579,7 +2692,7 @@ private fun GameDetailScreen(
             }
 
             // Comments Section
-            SectionCard(title = "Comments (${comments.size})", icon = Icons.Default.Comment) {
+            SectionCard(title = "${tr("Comments", "Комментарии")} (${comments.size})", icon = Icons.Default.Comment) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (comments.isEmpty()) {
                         Text(

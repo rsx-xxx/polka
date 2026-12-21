@@ -4,12 +4,13 @@ import java.net.URI
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 val polkaAppUrl = System.getenv("POLKA_APP_URL")?.takeIf { it.isNotBlank() } ?: "https://wiki.deltaclans.win"
 val polkaAppHost = runCatching { URI(polkaAppUrl).host }.getOrNull() ?: "wiki.deltaclans.win"
 val polkaGithubRepo = System.getenv("POLKA_GITHUB_REPO")?.takeIf { it.isNotBlank() } ?: "rsx-xxx/polka"
-val polkaVersionName = System.getenv("POLKA_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.0.1"
+val polkaVersionName = System.getenv("POLKA_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.3.0"
 val polkaVersionCode = (System.getenv("POLKA_VERSION_CODE") ?: "1").toIntOrNull() ?: 1
 
 val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -37,6 +38,7 @@ android {
 
     buildFeatures {
         buildConfig = true
+        compose = true
     }
 
     signingConfigs {
@@ -70,6 +72,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
 }
 
 kotlin {
@@ -77,8 +85,18 @@ kotlin {
 }
 
 dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+
+    implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.core:core-ktx:1.16.0")
-    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.browser:browser:1.8.0")
-    implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.6.2")
+
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { isSafeTelegramPhotoUrl } from "@/lib/telegram";
+import { tryDownloadTelegramPostPdfViaMtproto } from "@/lib/telegram-mtproto";
 import { sanitizeEnRuText } from "@/lib/utils";
 
 function decodeEntities(raw: string): string {
@@ -229,6 +230,20 @@ export async function POST(req: Request) {
 
   const isCyrillic = /[а-яё]/i.test(cleanTitle);
 
+  // If MTProto session credentials are configured on the server and this post has a PDF,
+  // download the real PDF locally automatically (otherwise fall back to the t.me link + DM forward).
+  let resolvedPdfUrl: string | null = documentTitle || postId ? canonicalUrl : null;
+  let resolvedPdfTitle: string | null = documentTitle;
+  let pdfDownloadedLocally = false;
+  if (postId && (!documentTitle || /\.pdf$/i.test(documentTitle))) {
+    const mt = await tryDownloadTelegramPostPdfViaMtproto(channel, Number(postId));
+    if (mt) {
+      resolvedPdfUrl = mt.localUrl;
+      resolvedPdfTitle = mt.fileName || documentTitle;
+      pdfDownloadedLocally = true;
+    }
+  }
+
   return NextResponse.json({
     telegramUrl: canonicalUrl,
     isPost: Boolean(postId),
@@ -237,8 +252,9 @@ export async function POST(req: Request) {
     description,
     coverUrl,
     suggestedImages,
-    rulesPdfUrl: documentTitle || postId ? canonicalUrl : null,
-    rulesPdfTitle: documentTitle,
+    rulesPdfUrl: resolvedPdfUrl,
+    rulesPdfTitle: resolvedPdfTitle,
+    pdfDownloadedLocally,
     rulesVideoUrl: uniqueVideos[0] || null,
     videoUrls: uniqueVideos,
   });

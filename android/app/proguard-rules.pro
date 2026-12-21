@@ -1,3 +1,4 @@
-# Keep Android Browser Helper TWA classes
--keep class com.google.androidbrowserhelper.** { *; }
--keep class androidx.browser.** { *; }
+-keep class com.polka.app.data.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**

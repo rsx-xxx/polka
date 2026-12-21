@@ -16,6 +16,8 @@ const createEventSchema = z.object({
   invitedPlayers: z.array(z.string().trim().min(1).max(40)).max(16).default([]),
   maxDurationMin: z.number().int().min(15).max(1440).nullable().optional(),
   notes: z.string().trim().max(500).optional(),
+  telegramPollUrl: z.string().trim().max(300).nullable().optional(),
+  telegramPollId: z.string().trim().max(120).nullable().optional(),
 });
 
 export async function POST(req: Request) {
@@ -71,6 +73,8 @@ export async function POST(req: Request) {
       invitedPlayers: dedupedPlayers,
       maxDurationMin: computedDurationMin,
       notes: body.notes || null,
+      telegramPollUrl: body.telegramPollUrl || null,
+      telegramPollId: body.telegramPollId || null,
     })
     .returning()
     .all();

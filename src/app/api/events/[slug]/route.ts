@@ -16,6 +16,8 @@ const updateEventSchema = z.object({
   maxDurationMin: z.number().int().min(15).max(1440).nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
   status: z.enum(["open", "locked"]).optional(),
+  telegramPollUrl: z.string().trim().max(300).nullable().optional(),
+  telegramPollId: z.string().trim().max(120).nullable().optional(),
 });
 
 export async function PATCH(
@@ -102,6 +104,14 @@ export async function PATCH(
       maxDurationMin: computedDurationMin,
       notes: body.notes !== undefined ? body.notes || null : existing.notes,
       status: body.status ?? existing.status,
+      telegramPollUrl:
+        body.telegramPollUrl !== undefined
+          ? body.telegramPollUrl || null
+          : existing.telegramPollUrl,
+      telegramPollId:
+        body.telegramPollId !== undefined
+          ? body.telegramPollId || null
+          : existing.telegramPollId,
     })
     .where(eq(events.id, existing.id))
     .returning()

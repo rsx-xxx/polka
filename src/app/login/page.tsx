@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { Boxes, Fingerprint, KeyRound, Loader2, ArrowLeft } from "lucide-react";
 import { useUI } from "@/lib/i18n";
+import { TelegramLoginButton } from "@/components/telegram-login-button";
 
 export default function LoginPage() {
   const { lang } = useUI();
@@ -171,6 +172,10 @@ export default function LoginPage() {
               <span>{lang === "ru" ? "Войти" : "Continue"}</span>
             </button>
           </form>
+
+          <div className="flex justify-center pt-1">
+            <TelegramLoginButton mode="login" />
+          </div>
         </div>
 
         <p className="text-center text-[11px] text-fg-subtle">

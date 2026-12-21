@@ -183,6 +183,8 @@ export function ShelfExplorer({
   const [nightRoster, setNightRoster] = useState<string[]>([]);
   const [nightPlayerDraft, setNightPlayerDraft] = useState("");
   const [nightNotes, setNightNotes] = useState("");
+  const [nightTelegramPollUrl, setNightTelegramPollUrl] = useState("");
+  const [nightShowAllGames, setNightShowAllGames] = useState(false);
   const [copiedShelf, setCopiedShelf] = useState(false);
   const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
   const [pickingPlayGame, setPickingPlayGame] = useState(false);
@@ -768,6 +770,7 @@ export function ShelfExplorer({
       targetPlayers: Math.max(nightPlayers, nightRoster.length || 1),
       invitedPlayers: nightRoster,
       notes: nightNotes,
+      telegramPollUrl: nightTelegramPollUrl.trim() || null,
     };
 
     if (editingNightSlug) {
@@ -2337,26 +2340,13 @@ export function ShelfExplorer({
       {/* TAB 3: GAME NIGHT VOTING / RSVP */}
       {activeTab === "nights" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-fg-muted">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-fg-muted leading-relaxed">
               {lang === "ru"
-                ? "Создайте публичную ссылку на вечер: гости без регистрации отметятся и проголосуют за игры под размер компании."
-                : "Share a zero-login Game Night link — guests enter their name and upvote games automatically filtered for the group size."}
+                ? "Задайте число игроков (или привяжите опрос в Telegram) — Polka автоматически подберёт подходящие игры."
+                : "Set player count (or link a Telegram poll) — Polka automatically filters fitting games for the table."}
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={`/api/events/calendar.ics?u=${owner.username}`}
-                className="sm:hidden inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:text-fg hover:border-accent transition-colors"
-                title={
-                  lang === "ru"
-                    ? "Подписаться на календарь (.ics)"
-                    : "Subscribe to .ics calendar feed"
-                }
-              >
-                <CalendarDays className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
-                <span>{lang === "ru" ? "Календарь (.ics)" : "Sync Calendar (.ics)"}</span>
-              </a>
-              {isOwner && (
+            {isOwner && (
               <button
                 type="button"
                 onClick={() => {
@@ -2366,13 +2356,12 @@ export function ShelfExplorer({
                     openNewNightForm();
                   }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg cursor-pointer shrink-0 w-full sm:w-auto"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{t("planNight")}</span>
               </button>
             )}
-            </div>
           </div>
 
           {creatingNight && isOwner && (
@@ -2402,110 +2391,174 @@ export function ShelfExplorer({
                 </button>
               </div>
 
-              {/* Visual Game Picker with Covers */}
+              {/* Players count selector first (drives smart game filtering) */}
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center justify-between">
                   <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
-                    {lang === "ru"
-                      ? "Игра из полки (или открытое голосование)"
-                      : "Game from library (or open shelf vote)"}
+                    {lang === "ru" ? "Сколько игроков за столом" : "Players at the table"}
                   </label>
-                  <div className="flex items-center gap-2">
-                    {games.length > 6 && (
-                      <input
-                        value={nightGameQuery}
-                        onChange={(e) => setNightGameQuery(e.target.value)}
-                        placeholder={lang === "ru" ? "Фильтр игр…" : "Filter games…"}
-                        className="w-36 rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openCmdWithQuery("")}
-                      className="rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg-muted hover:text-fg cursor-pointer"
-                      title={lang === "ru" ? "Добавить новую игру на полку" : "Add a new game to shelf"}
-                    >
-                      + {lang === "ru" ? "Новая игра" : "New game"}
-                    </button>
-                  </div>
+                  <span className="font-mono text-xs font-semibold text-accent tabular-nums">
+                    {nightPlayers} {lang === "ru" ? "игр." : "players"}
+                  </span>
                 </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[2, 3, 4, 5, 6, 7, 8].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setNightPlayers(n)}
+                      className={cn(
+                        "h-9 min-w-[2.5rem] rounded-lg border font-mono text-xs font-medium cursor-pointer transition-colors",
+                        nightPlayers === n
+                          ? "border-accent bg-accent text-accent-fg"
+                          : "border-border bg-bg text-fg-muted hover:border-border-strong hover:text-fg"
+                      )}
+                    >
+                      {n === 8 ? "8+" : n}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-56 overflow-y-auto pr-1">
-                  {/* Open Vote card */}
-                  <button
-                    type="button"
-                    onClick={() => setNightGameId("")}
-                    className={cn(
-                      "flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors cursor-pointer",
-                      nightGameId === ""
-                        ? "border-accent bg-accent-muted text-fg"
-                        : "border-border bg-bg text-fg-muted hover:border-border-strong"
-                    )}
-                  >
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-accent">
-                      <Dices className="h-5 w-5" strokeWidth={1.6} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-medium text-fg">
-                        {lang === "ru" ? "Голосование" : "Open vote"}
-                      </div>
-                      <div className="truncate text-[10px] text-fg-subtle">
-                        {lang === "ru" ? "Гости выберут" : "Guests pick"}
-                      </div>
-                    </div>
-                  </button>
-
-                  {games
-                    .filter((g) => {
-                      const q = nightGameQuery.trim().toLowerCase();
-                      if (!q) return true;
-                      return `${g.titleEn} ${g.titleRu || ""}`.toLowerCase().includes(q);
-                    })
-                    .map((g) => {
-                      const selected = nightGameId === String(g.id);
-                      return (
+              {/* Visual Game Picker automatically filtered for player count */}
+              {(() => {
+                const fittingGames = games.filter((g) => {
+                  const eff = computeEffectivePlayers(g, g.expansions);
+                  return nightPlayers >= eff.minP && nightPlayers <= eff.maxP;
+                });
+                const pool = nightShowAllGames ? games : fittingGames;
+                return (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                        {lang === "ru"
+                          ? `Подходящие игры на ${nightPlayers} (${fittingGames.length})`
+                          : `Games fitting ${nightPlayers} players (${fittingGames.length})`}
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
-                          key={g.id}
                           type="button"
-                          onClick={() => {
-                            setNightGameId(String(g.id));
-                            if (!nightTitle.trim()) {
-                              setNightTitle(`${pick(g.titleEn, g.titleRu)} Night`);
-                            }
-                          }}
+                          onClick={() => setNightShowAllGames((v) => !v)}
                           className={cn(
-                            "flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors cursor-pointer",
-                            selected
-                              ? "border-accent bg-accent-muted text-fg"
-                              : "border-border bg-bg text-fg-muted hover:border-border-strong"
+                            "rounded-md border px-2 py-1 text-[11px] cursor-pointer transition-colors",
+                            nightShowAllGames
+                              ? "border-accent bg-accent-muted text-accent"
+                              : "border-border bg-bg text-fg-muted hover:text-fg"
                           )}
                         >
-                          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-md border border-border bg-surface">
-                            {g.coverUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={g.coverUrl}
-                                alt={g.titleEn}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center font-mono text-[9px] text-fg-subtle">
-                                BOX
-                              </div>
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-xs font-medium text-fg">
-                              {pick(g.titleEn, g.titleRu)}
-                            </div>
-                            <div className="font-mono text-[10px] text-fg-subtle tabular-nums">
-                              {formatPlayers(g.minPlayers, g.maxPlayers)}P · {g.playTimeMin}m
-                            </div>
-                          </div>
+                          {nightShowAllGames
+                            ? lang === "ru"
+                              ? `Только на ${nightPlayers}`
+                              : `Only ${nightPlayers}P`
+                            : lang === "ru"
+                              ? `Все (${games.length})`
+                              : `All (${games.length})`}
                         </button>
-                      );
-                    })}
-                </div>
+                        {games.length > 6 && (
+                          <input
+                            value={nightGameQuery}
+                            onChange={(e) => setNightGameQuery(e.target.value)}
+                            placeholder={lang === "ru" ? "Фильтр…" : "Filter…"}
+                            className="w-28 sm:w-36 rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 max-h-56 overflow-y-auto pr-1">
+                      {/* Open Vote card */}
+                      <button
+                        type="button"
+                        onClick={() => setNightGameId("")}
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors cursor-pointer",
+                          nightGameId === ""
+                            ? "border-accent bg-accent-muted text-fg"
+                            : "border-border bg-bg text-fg-muted hover:border-border-strong"
+                        )}
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-accent">
+                          <Dices className="h-5 w-5" strokeWidth={1.6} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-medium text-fg">
+                            {lang === "ru" ? "Открытое голосование" : "Open vote"}
+                          </div>
+                          <div className="truncate text-[10px] text-fg-subtle">
+                            {lang === "ru" ? "Гости выберут из подходящих" : "Guests vote on fitting games"}
+                          </div>
+                        </div>
+                      </button>
+
+                      {pool
+                        .filter((g) => {
+                          const q = nightGameQuery.trim().toLowerCase();
+                          if (!q) return true;
+                          return `${g.titleEn} ${g.titleRu || ""}`.toLowerCase().includes(q);
+                        })
+                        .map((g) => {
+                          const selected = nightGameId === String(g.id);
+                          const eff = computeEffectivePlayers(g, g.expansions);
+                          return (
+                            <button
+                              key={g.id}
+                              type="button"
+                              onClick={() => {
+                                setNightGameId(String(g.id));
+                                if (!nightTitle.trim()) {
+                                  setNightTitle(`${pick(g.titleEn, g.titleRu)} Night`);
+                                }
+                              }}
+                              className={cn(
+                                "flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors cursor-pointer",
+                                selected
+                                  ? "border-accent bg-accent-muted text-fg"
+                                  : "border-border bg-bg text-fg-muted hover:border-border-strong"
+                              )}
+                            >
+                              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-md border border-border bg-surface">
+                                {g.coverUrl ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={g.coverUrl}
+                                    alt={g.titleEn}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center font-mono text-[9px] text-fg-subtle">
+                                    BOX
+                                  </div>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-xs font-medium text-fg">
+                                  {pick(g.titleEn, g.titleRu)}
+                                </div>
+                                <div className="font-mono text-[10px] text-fg-subtle tabular-nums">
+                                  {formatPlayers(eff.minP, eff.maxP)} · {g.playTimeMin}m
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Optional Telegram Poll link */}
+              <div className="space-y-1">
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                  {lang === "ru"
+                    ? "Ссылка на опрос в Telegram (опционально — ответьте /polka <slug> в чате)"
+                    : "Telegram poll link (optional — reply /polka <slug> to poll in chat to auto-sync players)"}
+                </label>
+                <input
+                  value={nightTelegramPollUrl}
+                  onChange={(e) => setNightTelegramPollUrl(e.target.value)}
+                  placeholder="https://t.me/c/..."
+                  className="w-full rounded-md border border-border bg-bg px-3 py-2 font-mono text-xs text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -2751,6 +2804,18 @@ export function ShelfExplorer({
                 );
                 return;
               }
+              if (/android/i.test(navigator.userAgent)) {
+                const intentUrl =
+                  `intent:#Intent;action=android.intent.action.INSERT;` +
+                  `type=vnd.android.cursor.dir/event;` +
+                  `S.title=${encodeURIComponent(ev.title)};` +
+                  `l.beginTime=${startMs};` +
+                  `l.endTime=${endMs};` +
+                  `S.eventLocation=${encodeURIComponent(ev.location || "")};` +
+                  `S.description=${encodeURIComponent(details)};end`;
+                window.location.href = intentUrl;
+                return;
+              }
               window.location.href = `/api/events/calendar.ics?slug=${encodeURIComponent(ev.slug)}`;
             };
 
@@ -2760,7 +2825,7 @@ export function ShelfExplorer({
                 <div
                   key={ev.id}
                   className={cn(
-                    "group flex items-center justify-between gap-3 rounded-xl border p-4 transition-colors",
+                    "group flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border p-3.5 sm:p-4 transition-colors",
                     passed
                       ? "border-border/70 bg-surface/60 opacity-85 hover:opacity-100 hover:border-border-strong"
                       : "border-border bg-surface hover:border-border-strong"
@@ -2812,7 +2877,7 @@ export function ShelfExplorer({
                     </div>
                   </Link>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center justify-end gap-1.5 shrink-0 border-t border-border pt-2.5 sm:border-0 sm:pt-0">
                     <button
                       type="button"
                       onClick={async () => {
@@ -2955,7 +3020,7 @@ export function ShelfExplorer({
 
       {/* Mobile Bottom Navigation Bar */}
       <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border-strong bg-bg/95 backdrop-blur-md">
-        <div className="grid grid-cols-4 h-14">
+        <div className="grid grid-cols-3 h-14">
           <button
             type="button"
             onClick={() => setActiveTab("shelf")}
@@ -2989,21 +3054,6 @@ export function ShelfExplorer({
             <CalendarDays className="h-4 w-4" strokeWidth={1.8} />
             <span>{t("nights")}</span>
           </button>
-          <Link
-            href={currentUser ? "/settings" : "/login"}
-            className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-fg-subtle hover:text-accent transition-colors"
-          >
-            <Settings className="h-4 w-4" strokeWidth={1.8} />
-            <span>
-              {currentUser
-                ? lang === "ru"
-                  ? "Настройки"
-                  : "Settings"
-                : lang === "ru"
-                  ? "Войти"
-                  : "Sign in"}
-            </span>
-          </Link>
         </div>
       </nav>
 

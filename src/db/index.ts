@@ -207,6 +207,9 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   if (!userCols.includes("avatar_url")) {
     sqlite.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT;");
   }
+  if (!userCols.includes("telegram_id")) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN telegram_id TEXT;");
+  }
   if (!userCols.includes("google_id")) {
     sqlite.exec("ALTER TABLE users ADD COLUMN google_id TEXT;");
   }
@@ -252,6 +255,18 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   }
   if (!eventCols.includes("google_event_id")) {
     sqlite.exec("ALTER TABLE events ADD COLUMN google_event_id TEXT;");
+  }
+  if (!eventCols.includes("telegram_poll_url")) {
+    sqlite.exec("ALTER TABLE events ADD COLUMN telegram_poll_url TEXT;");
+  }
+  if (!eventCols.includes("telegram_poll_id")) {
+    sqlite.exec("ALTER TABLE events ADD COLUMN telegram_poll_id TEXT;");
+  }
+  if (!eventCols.includes("telegram_poll_options")) {
+    sqlite.exec("ALTER TABLE events ADD COLUMN telegram_poll_options TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!eventCols.includes("telegram_answers")) {
+    sqlite.exec("ALTER TABLE events ADD COLUMN telegram_answers TEXT NOT NULL DEFAULT '{}';");
   }
   return drizzle(sqlite, { schema });
 }

@@ -17,6 +17,7 @@ export const users = sqliteTable("users", {
   bioRu: text("bio_ru"),
   avatarColor: text("avatar_color").notNull().default("#E5A94C"),
   avatarUrl: text("avatar_url"),
+  telegramId: text("telegram_id"),
   googleId: text("google_id"),
   googleEmail: text("google_email"),
   googleAccessToken: text("google_access_token"),
@@ -225,6 +226,16 @@ export const events = sqliteTable("events", {
   notes: text("notes"),
   status: text("status").$type<"open" | "locked">().notNull().default("open"),
   googleEventId: text("google_event_id"),
+  telegramPollUrl: text("telegram_poll_url"),
+  telegramPollId: text("telegram_poll_id"),
+  telegramPollOptions: text("telegram_poll_options", { mode: "json" })
+    .$type<string[]>()
+    .notNull()
+    .default([]),
+  telegramAnswers: text("telegram_answers", { mode: "json" })
+    .$type<Record<string, { username: string; optionIds: number[] }>>()
+    .notNull()
+    .default({}),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),

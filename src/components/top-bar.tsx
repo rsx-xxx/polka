@@ -238,7 +238,7 @@ export function TopBar({
             )}
           </button>
 
-          {/* Settings / Auth (single unified entry — no redundant Account dropdown) */}
+          {/* Account -> Settings (single clean button without redundant gear icon) */}
           {currentUser ? (
             <Link
               href="/settings"
@@ -259,7 +259,6 @@ export function TopBar({
                 />
               )}
               <span className="max-w-[96px] truncate">@{currentUser.username}</span>
-              <Settings className="h-3.5 w-3.5 text-fg-subtle shrink-0" strokeWidth={1.5} />
             </Link>
           ) : (
             <Link

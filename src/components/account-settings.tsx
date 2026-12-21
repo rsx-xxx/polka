@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import type { PublicUser } from "@/lib/auth";
+import { TelegramLoginButton } from "@/components/telegram-login-button";
 
 interface PasskeyItem {
   id: string;
@@ -627,7 +628,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
               {lang === "ru" ? "Приложение и обновления" : "App & Updates"}
             </h2>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs text-fg-subtle">Polka · v0.0.6-pre</span>
+              <span className="font-mono text-xs text-fg-subtle">Polka · v0.0.7-pre</span>
               <a
                 href="https://github.com/rsx-xxx/polka"
                 target="_blank"
@@ -693,6 +694,19 @@ export function AccountSettings({ user }: { user: PublicUser }) {
             )}
           </div>
         )}
+      </section>
+
+      {/* Telegram Sync */}
+      <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-fg">Telegram</h2>
+          <p className="text-xs text-fg-subtle">
+            {lang === "ru"
+              ? "Привяжите Telegram, чтобы подтянуть аватар и @username, и отслеживать опросы игротек."
+              : "Link Telegram to sync your avatar & @username and track Game Night polls."}
+          </p>
+        </div>
+        <TelegramLoginButton mode="link" />
       </section>
 
       {/* Sign Out */}

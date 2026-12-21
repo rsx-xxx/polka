@@ -184,6 +184,16 @@ data class GameItem(
     fun displayNotes(): String? = hostNotesRu ?: hostNotesEn
 }
 
+data class EventRsvpItem(
+    val guestName: String,
+    val status: String,
+)
+
+data class EventVoteItem(
+    val gameId: Int,
+    val guestName: String,
+)
+
 data class EventItem(
     val id: Int,
     val slug: String,
@@ -191,7 +201,10 @@ data class EventItem(
     val scheduledAt: String,
     val targetPlayers: Int,
     val invitedPlayers: List<String>,
+    val gameIds: List<Int>,
     val notes: String?,
+    val rsvps: List<EventRsvpItem>,
+    val votes: List<EventVoteItem>,
     val rsvpCount: Int,
 )
 
@@ -373,7 +386,26 @@ object PolkaJsonParser {
     )
 
     private fun parseEvent(obj: JSONObject): EventItem {
-        val rsvps = obj.optJSONArray("rsvps")
+        val rsvps = parseArray(obj.optJSONArray("rsvps")) { r ->
+            EventRsvpItem(
+                guestName = r.optStringOrNull("guestName") ?: "Player",
+                status = r.optStringOrNull("status") ?: "going",
+            )
+        }
+        val votes = parseArray(obj.optJSONArray("votes")) { v ->
+            EventVoteItem(
+                gameId = v.optInt("gameId", 0),
+                guestName = v.optStringOrNull("guestName") ?: "Player",
+            )
+        }.filter { it.gameId > 0 }
+        val gameIdsArr = obj.optJSONArray("gameIds")
+        val gameIds = mutableListOf<Int>()
+        if (gameIdsArr != null) {
+            for (i in 0 until gameIdsArr.length()) {
+                val gid = gameIdsArr.optInt(i, 0)
+                if (gid > 0) gameIds.add(gid)
+            }
+        }
         return EventItem(
             id = obj.optInt("id"),
             slug = obj.optStringOrNull("slug") ?: "",
@@ -381,8 +413,11 @@ object PolkaJsonParser {
             scheduledAt = obj.optStringOrNull("scheduledAt") ?: "",
             targetPlayers = obj.optInt("targetPlayers", 4),
             invitedPlayers = parseStringArray(obj.optJSONArray("invitedPlayers")),
+            gameIds = gameIds,
             notes = obj.optStringOrNull("notes"),
-            rsvpCount = rsvps?.length() ?: 0,
+            rsvps = rsvps,
+            votes = votes,
+            rsvpCount = rsvps.size,
         )
     }
 

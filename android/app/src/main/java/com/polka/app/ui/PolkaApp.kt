@@ -4,12 +4,12 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,35 +40,46 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Comment
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -99,6 +110,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,6 +125,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.credentials.CreatePublicKeyCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialResponse
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
 import coil.compose.AsyncImage
 import com.polka.app.BuildConfig
 import com.polka.app.data.CommentItem
@@ -128,6 +147,10 @@ import com.polka.app.data.SleeveSpec
 import com.polka.app.data.aggregateSleeves
 import com.polka.app.updater.AppUpdater
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import kotlin.math.max
 
 private enum class BottomTab(val label: String) {
@@ -148,6 +171,16 @@ private fun openInCustomTab(context: Context, url: String) {
     }
 }
 
+private fun openYouTubeNative(context: Context, videoId: String) {
+    val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$videoId"))
+    val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$videoId"))
+    runCatching {
+        context.startActivity(appIntent)
+    }.onFailure {
+        context.startActivity(webIntent)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PolkaApp(
@@ -164,7 +197,9 @@ fun PolkaApp(
     var loading by remember { mutableStateOf(payload == null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var selectedGame by remember { mutableStateOf<GameItem?>(null) }
+    var selectedEvent by remember { mutableStateOf<EventItem?>(null) }
     var showAddGameDialog by remember { mutableStateOf(false) }
+    var showCreateNightDialog by remember { mutableStateOf(false) }
 
     // In-app update state
     var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
@@ -179,6 +214,9 @@ fun PolkaApp(
                     payload = fresh
                     selectedGame?.let { cur ->
                         selectedGame = (fresh.games + fresh.wishlist).firstOrNull { it.id == cur.id }
+                    }
+                    selectedEvent?.let { cur ->
+                        selectedEvent = fresh.events.firstOrNull { it.id == cur.id }
                     }
                 }
                 .onFailure { err ->
@@ -222,9 +260,21 @@ fun PolkaApp(
         return
     }
 
+    val openEvent = selectedEvent
+    if (openEvent != null) {
+        EventDetailScreen(
+            event = openEvent,
+            shelfGames = payload?.games.orEmpty(),
+            viewer = payload?.viewer,
+            api = api,
+            onBack = { selectedEvent = null },
+            onRefreshNeeded = { refreshShelf() },
+        )
+        return
+    }
+
     var shelfMenuExpanded by remember { mutableStateOf(false) }
     val viewer = payload?.viewer
-    val isViewingOwnShelf = viewer != null && payload?.owner?.id == viewer.id
 
     Scaffold(
         topBar = {
@@ -285,7 +335,6 @@ fun PolkaApp(
                     }
                 },
                 actions = {
-                    // Explicit Signed-In vs Guest status chip
                     Surface(
                         onClick = { activeTab = BottomTab.Account },
                         shape = RoundedCornerShape(12.dp),
@@ -295,17 +344,32 @@ fun PolkaApp(
                             MaterialTheme.colorScheme.surfaceVariant
                         },
                     ) {
-                        Text(
-                            text = if (viewer != null) "@${viewer.username}" else "Sign in",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = if (viewer != null) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                        Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                if (viewer != null) Icons.Default.VerifiedUser else Icons.Default.Person,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp),
+                                tint = if (viewer != null) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                            Text(
+                                text = if (viewer != null) "@${viewer.username}" else "Sign in",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = if (viewer != null) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
                     }
                     IconButton(onClick = { refreshShelf() }) {
                         if (loading) {
@@ -321,13 +385,27 @@ fun PolkaApp(
             )
         },
         floatingActionButton = {
-            if ((activeTab == BottomTab.Shelf || activeTab == BottomTab.Wishlist) && viewer != null) {
-                FloatingActionButton(
-                    onClick = { showAddGameDialog = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add game")
+            if (viewer != null) {
+                when (activeTab) {
+                    BottomTab.Shelf, BottomTab.Wishlist -> {
+                        FloatingActionButton(
+                            onClick = { showAddGameDialog = true },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Add game")
+                        }
+                    }
+                    BottomTab.Nights -> {
+                        FloatingActionButton(
+                            onClick = { showCreateNightDialog = true },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Create game night")
+                        }
+                    }
+                    BottomTab.Account -> Unit
                 }
             }
         },
@@ -412,6 +490,8 @@ fun PolkaApp(
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text(if (downloadingUpdate) "Downloading..." else "Install")
                         }
                     }
@@ -425,7 +505,11 @@ fun PolkaApp(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
-                        Button(onClick = { refreshShelf() }) { Text("Retry") }
+                        Button(onClick = { refreshShelf() }) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Retry")
+                        }
                     }
                 }
             } else if (payload == null) {
@@ -444,6 +528,7 @@ fun PolkaApp(
                     )
                     BottomTab.Nights -> NightsTab(
                         events = payload!!.events,
+                        onOpenEvent = { selectedEvent = it },
                     )
                     BottomTab.Account -> AccountTab(
                         payload = payload!!,
@@ -484,7 +569,7 @@ fun PolkaApp(
         }
     }
 
-    if (showAddGameDialog && (viewer != null || isViewingOwnShelf)) {
+    if (showAddGameDialog && viewer != null) {
         AddGameDialog(
             api = api,
             defaultWishlist = activeTab == BottomTab.Wishlist,
@@ -494,6 +579,400 @@ fun PolkaApp(
                 refreshShelf()
             },
         )
+    }
+
+    if (showCreateNightDialog && viewer != null) {
+        CreateNightDialog(
+            api = api,
+            onDismiss = { showCreateNightDialog = false },
+            onCreated = {
+                showCreateNightDialog = false
+                refreshShelf()
+            },
+        )
+    }
+}
+
+@Composable
+private fun CreateNightDialog(
+    api: PolkaApi,
+    onDismiss: () -> Unit,
+    onCreated: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf("Board Game Night") }
+    var targetPlayers by remember { mutableIntStateOf(4) }
+    var daysAhead by remember { mutableIntStateOf(1) }
+    var startHour by remember { mutableIntStateOf(19) }
+    var notes by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text("New Game Night") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Players", style = MaterialTheme.typography.bodyMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IconButton(onClick = { if (targetPlayers > 2) targetPlayers-- }) {
+                            Icon(Icons.Default.Remove, contentDescription = "Decrease")
+                        }
+                        Text("${targetPlayers}P", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                        IconButton(onClick = { if (targetPlayers < 12) targetPlayers++ }) {
+                            Icon(Icons.Default.Add, contentDescription = "Increase")
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0 to "Today", 1 to "Tomorrow", 2 to "+2d", 5 to "+5d").forEach { (d, lbl) ->
+                        FilterChip(
+                            selected = daysAhead == d,
+                            onClick = { daysAhead = d },
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(14, 17, 19, 20).forEach { h ->
+                        FilterChip(
+                            selected = startHour == h,
+                            onClick = { startHour = h },
+                            label = { Text("$h:00", style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (optional)") },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy && title.trim().length >= 2,
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        val scheduled = ZonedDateTime.now(ZoneId.systemDefault())
+                            .plusDays(daysAhead.toLong())
+                            .withHour(startHour)
+                            .withMinute(0)
+                            .withSecond(0)
+                            .withNano(0)
+                            .toInstant()
+                            .toString()
+                        api.createEvent(title, scheduled, targetPlayers, notes.ifBlank { null })
+                            .onSuccess {
+                                Toast.makeText(context, "Game Night created", Toast.LENGTH_SHORT).show()
+                                onCreated()
+                            }
+                            .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                        busy = false
+                    }
+                },
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (busy) "Creating..." else "Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun EventDetailScreen(
+    event: EventItem,
+    shelfGames: List<GameItem>,
+    viewer: PolkaUser?,
+    api: PolkaApi,
+    onBack: () -> Unit,
+    onRefreshNeeded: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var rsvpBusy by remember { mutableStateOf(false) }
+    var comments by remember(event.id) { mutableStateOf<List<CommentItem>>(emptyList()) }
+    var commentDraft by remember(event.id) { mutableStateOf("") }
+    var postingComment by remember(event.id) { mutableStateOf(false) }
+
+    LaunchedEffect(event.id) {
+        api.fetchComments(event.id, targetType = "event").onSuccess { comments = it }
+    }
+
+    val voteCountByGame = remember(event.votes) {
+        event.votes.groupingBy { it.gameId }.eachCount()
+    }
+    val candidateGames = remember(event.gameIds, shelfGames, voteCountByGame) {
+        if (event.gameIds.isNotEmpty()) {
+            shelfGames.filter { it.id in event.gameIds }
+        } else {
+            shelfGames.sortedByDescending { voteCountByGame[it.id] ?: 0 }.take(12)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                title = { Text(event.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                actions = {
+                    IconButton(
+                        onClick = {
+                            val url = "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/night/${event.slug}"
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "${event.title} — $url")
+                            }
+                            context.startActivity(Intent.createChooser(share, "Share Game Night"))
+                        }
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = "Share")
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            SectionCard(title = "Details", icon = Icons.Default.CalendarMonth) {
+                Text(
+                    text = "${event.scheduledAt.take(16).replace("T", " ")} · Target ${event.targetPlayers}P",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                event.notes?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                // Native RSVP buttons
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        enabled = !rsvpBusy && viewer != null,
+                        onClick = {
+                            scope.launch {
+                                rsvpBusy = true
+                                api.rsvpOrVoteEvent(event.slug, rsvpStatus = "going")
+                                    .onSuccess {
+                                        Toast.makeText(context, "RSVP: Going", Toast.LENGTH_SHORT).show()
+                                        onRefreshNeeded()
+                                    }
+                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                                rsvpBusy = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Going")
+                    }
+                    OutlinedButton(
+                        enabled = !rsvpBusy && viewer != null,
+                        onClick = {
+                            scope.launch {
+                                rsvpBusy = true
+                                api.rsvpOrVoteEvent(event.slug, rsvpStatus = "maybe")
+                                    .onSuccess {
+                                        Toast.makeText(context, "RSVP: Maybe", Toast.LENGTH_SHORT).show()
+                                        onRefreshNeeded()
+                                    }
+                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                                rsvpBusy = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.HelpOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Maybe")
+                    }
+                }
+                if (viewer == null) {
+                    Text(
+                        "Sign in on the Account tab to RSVP or vote for games.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Players RSVP list
+            if (event.rsvps.isNotEmpty() || event.invitedPlayers.isNotEmpty()) {
+                SectionCard(title = "Players (${event.rsvps.size}/${event.targetPlayers})", icon = Icons.Default.Groups) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        event.rsvps.forEach { r ->
+                            AssistChip(
+                                onClick = {},
+                                leadingIcon = {
+                                    Icon(
+                                        if (r.status == "going") Icons.Default.CheckCircle else Icons.Default.HelpOutline,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                },
+                                label = { Text("${r.guestName} (${r.status})", style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Native Game Voting
+            if (candidateGames.isNotEmpty()) {
+                SectionCard(title = "Vote for Games", icon = Icons.Default.ThumbUp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        candidateGames.forEach { g ->
+                            val votes = voteCountByGame[g.id] ?: 0
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(g.displayTitle(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            "${g.minPlayers}–${g.maxPlayers}P · ${g.playTimeMin}m",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        enabled = viewer != null,
+                                        onClick = {
+                                            scope.launch {
+                                                api.rsvpOrVoteEvent(event.slug, gameId = g.id)
+                                                    .onSuccess { onRefreshNeeded() }
+                                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    ) {
+                                        Icon(Icons.Default.ThumbUp, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("$votes")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Native Event Comments
+            SectionCard(title = "Comments (${comments.size})", icon = Icons.Default.Comment) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (comments.isEmpty()) {
+                        Text("No comments yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        comments.forEach { c ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "${c.authorDisplayName} (@${c.authorUsername})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(c.body, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (viewer != null && viewer.id == c.authorId) {
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    api.deleteComment(c.id).onSuccess {
+                                                        comments = comments.filterNot { it.id == c.id }
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (viewer != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                value = commentDraft,
+                                onValueChange = { commentDraft = it },
+                                placeholder = { Text("Add a comment...") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                enabled = !postingComment && commentDraft.trim().isNotEmpty(),
+                                onClick = {
+                                    scope.launch {
+                                        postingComment = true
+                                        api.postComment(event.id, commentDraft, targetType = "event")
+                                            .onSuccess {
+                                                commentDraft = ""
+                                                api.fetchComments(event.id, targetType = "event").onSuccess { comments = it }
+                                            }
+                                            .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                                        postingComment = false
+                                    }
+                                },
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -513,6 +992,7 @@ private fun AddGameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Add Game (BGG / Tesera)") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -609,6 +1089,8 @@ private fun AddGameDialog(
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(2.dp))
                                     Text(
                                         if (importingKey == key) "..." else if (defaultWishlist) "Wish" else "Add",
                                         style = MaterialTheme.typography.labelSmall,
@@ -874,8 +1356,10 @@ private fun WishlistTab(
 }
 
 @Composable
-private fun NightsTab(events: List<EventItem>) {
-    val context = LocalContext.current
+private fun NightsTab(
+    events: List<EventItem>,
+    onOpenEvent: (EventItem) -> Unit,
+) {
     if (events.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("No upcoming game nights", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -888,9 +1372,7 @@ private fun NightsTab(events: List<EventItem>) {
     ) {
         items(events, key = { it.id }) { ev ->
             Card(
-                onClick = {
-                    openInCustomTab(context, "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/night/${ev.slug}")
-                },
+                onClick = { onOpenEvent(ev) },
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -899,24 +1381,24 @@ private fun NightsTab(events: List<EventItem>) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        Icon(
+                            Icons.Default.CalendarMonth,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
                         Text(
                             text = ev.title,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        Icon(
-                            Icons.Default.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                     Text(
-                        text = "${ev.scheduledAt.take(16).replace("T", " ")} · ${ev.rsvpCount}/${ev.targetPlayers} players",
+                        text = "${ev.scheduledAt.take(16).replace("T", " ")} · ${ev.rsvpCount}/${ev.targetPlayers} players · ${ev.votes.size} votes",
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.primary,
@@ -949,9 +1431,12 @@ private fun AccountTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val credentialManager = remember { CredentialManager.create(context) }
+
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var authBusy by remember { mutableStateOf(false) }
+    var passkeyBusy by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -963,7 +1448,6 @@ private fun AccountTab(
     ) {
         val viewer = payload.viewer
 
-        // Clear Signed-In vs Guest Status Card
         Card(
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1028,25 +1512,50 @@ private fun AccountTab(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                openInCustomTab(context, "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/settings")
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Passkeys & TG")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    api.logout()
-                                    onAuthChanged()
-                                }
-                            },
-                        ) {
-                            Text("Sign out")
-                        }
+                    // Native Passkey Registration button
+                    OutlinedButton(
+                        enabled = !passkeyBusy,
+                        onClick = {
+                            scope.launch {
+                                passkeyBusy = true
+                                api.passkeyRegisterOptions()
+                                    .onSuccess { (optionsJson, challengeId) ->
+                                        runCatching {
+                                            val req = CreatePublicKeyCredentialRequest(optionsJson)
+                                            val resp = credentialManager.createCredential(context, req)
+                                            val regJson = (resp as CreatePublicKeyCredentialResponse).registrationResponseJson
+                                            api.passkeyRegisterVerify(regJson, challengeId, Build.MODEL ?: "Android")
+                                                .onSuccess {
+                                                    Toast.makeText(context, "Passkey added on this device", Toast.LENGTH_SHORT).show()
+                                                }
+                                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, err.message ?: "Passkey setup cancelled", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                                passkeyBusy = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (passkeyBusy) "Setting up Passkey..." else "Add Passkey on this device")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                api.logout()
+                                onAuthChanged()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sign out")
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1057,14 +1566,50 @@ private fun AccountTab(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            "Sign in to add games, log plays, like, and comment.",
+                            "Sign in to add games, log plays, RSVP to game nights, like, and comment.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
 
-                    // Primary: Passkey (Biometric) & Telegram Login via secure mobile callback
+                    // 100% Native Android Biometric Passkey Sign-In (Credential Manager)
                     Button(
+                        enabled = !passkeyBusy && !authBusy,
+                        onClick = {
+                            scope.launch {
+                                passkeyBusy = true
+                                authError = null
+                                api.passkeyLoginOptions(username.ifBlank { null })
+                                    .onSuccess { (optionsJson, challengeId) ->
+                                        runCatching {
+                                            val option = GetPublicKeyCredentialOption(optionsJson)
+                                            val req = GetCredentialRequest(listOf(option))
+                                            val result = credentialManager.getCredential(context, req)
+                                            val cred = result.credential as? PublicKeyCredential
+                                                ?: error("No Passkey credential returned")
+                                            api.passkeyLoginVerify(cred.authenticationResponseJson, challengeId)
+                                                .onSuccess {
+                                                    Toast.makeText(context, "Signed in as @${it.username}", Toast.LENGTH_SHORT).show()
+                                                    onAuthChanged()
+                                                }
+                                                .onFailure { authError = it.message }
+                                        }.onFailure { err ->
+                                            authError = err.message ?: "Passkey sign-in cancelled"
+                                        }
+                                    }
+                                    .onFailure { authError = it.message }
+                                passkeyBusy = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (passkeyBusy) "Waiting for biometric..." else "Sign in with Passkey")
+                    }
+
+                    // Dedicated Telegram OAuth Sign-In button
+                    OutlinedButton(
                         onClick = {
                             openInCustomTab(
                                 context,
@@ -1073,18 +1618,13 @@ private fun AccountTab(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Sign in with Passkey or Telegram")
+                        Text("Sign in with Telegram")
                     }
 
                     HorizontalDivider()
 
-                    Text(
-                        "Or sign in with password",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     OutlinedTextField(
                         value = username,
                         onValueChange = { username = it },
@@ -1120,13 +1660,14 @@ private fun AccountTab(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(if (authBusy) "Signing in..." else "Sign in with password")
                     }
                 }
             }
         }
 
-        // Notifications & Comment Privacy Card (when signed in)
         if (viewer != null) {
             SectionCard(title = "Notifications & Comment Privacy", icon = Icons.Default.Notifications) {
                 Row(
@@ -1181,7 +1722,6 @@ private fun AccountTab(
             }
         }
 
-        // Native App & Auto-Updates Card
         SectionCard(title = "Polka Android App", icon = Icons.Default.SystemUpdate) {
             Text(
                 text = "Installed version: v${BuildConfig.VERSION_NAME}",
@@ -1201,6 +1741,8 @@ private fun AccountTab(
                 }
             } else {
                 OutlinedButton(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text("Check for updates")
                 }
             }
@@ -1236,12 +1778,10 @@ private fun GameDetailScreen(
     var loadingSleeves by remember(game.id) { mutableStateOf(false) }
     var openMarkdownRule by remember { mutableStateOf<RulebookItem?>(null) }
 
-    // Comments state
     var comments by remember(game.id) { mutableStateOf<List<CommentItem>>(emptyList()) }
     var commentDraft by remember(game.id) { mutableStateOf("") }
     var postingComment by remember(game.id) { mutableStateOf(false) }
 
-    // Auto-fetch BGG card sleeves ONLY for base game + OWNED expansions
     LaunchedEffect(game.id) {
         val needsFetch = (game.bggId != null && game.sleeves.isEmpty()) ||
             ownedExpansions.any { it.bggId != null && it.sleeves.isEmpty() }
@@ -1254,9 +1794,8 @@ private fun GameDetailScreen(
         }
     }
 
-    // Load comments
     LaunchedEffect(game.id) {
-        api.fetchComments(game.id).onSuccess { comments = it }
+        api.fetchComments(game.id, targetType = "game").onSuccess { comments = it }
     }
 
     val effMaxPlayers = max(
@@ -1339,8 +1878,12 @@ private fun GameDetailScreen(
                 }
             }
 
-            // Quick Action Row: Like, +1 Play, Score Calculator
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            // Quick Action Row: Like, Play Counter Stepper (- / N / +), Score Calculator
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 OutlinedButton(
                     onClick = {
                         scope.launch {
@@ -1351,11 +1894,11 @@ private fun GameDetailScreen(
                                 .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
                         }
                     },
-                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Icon(
                         if (game.likedByMe) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = null,
+                        contentDescription = "Like",
                         modifier = Modifier.size(16.dp),
                         tint = if (game.likedByMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
@@ -1363,29 +1906,66 @@ private fun GameDetailScreen(
                     Text("${game.likesCount}")
                 }
 
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            api.updatePlayCount(game.id, game.playCount + 1)
-                                .onSuccess { next -> onGameUpdated(game.copy(playCount = next)) }
-                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
-                        }
-                    },
+                // Proper Play Count Stepper with Decrement & Increment!
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("+1 Play (${game.playCount})")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    ) {
+                        IconButton(
+                            enabled = game.playCount > 0,
+                            onClick = {
+                                val next = max(0, game.playCount - 1)
+                                scope.launch {
+                                    api.updatePlayCount(game.id, next)
+                                        .onSuccess { onGameUpdated(game.copy(playCount = it)) }
+                                        .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                                }
+                            },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(Icons.Default.Remove, contentDescription = "Decrement plays", modifier = Modifier.size(16.dp))
+                        }
+                        Text(
+                            text = "${game.playCount} plays",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        IconButton(
+                            onClick = {
+                                val next = game.playCount + 1
+                                scope.launch {
+                                    api.updatePlayCount(game.id, next)
+                                        .onSuccess { onGameUpdated(game.copy(playCount = it)) }
+                                        .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                                }
+                            },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Increment plays", modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
 
                 OutlinedButton(
                     onClick = {
                         openInCustomTab(context, "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/games/${game.slug}/score")
                     },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
+                    Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("Score")
                 }
             }
 
-            // Owner Wishlist <-> Shelf Toggle
             if (isOwner && game.isWishlisted && !game.isOwned) {
                 Button(
                     onClick = {
@@ -1401,6 +1981,8 @@ private fun GameDetailScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    Icon(Icons.Default.Inventory2, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text("Move from Wishlist to Shelf")
                 }
             }
@@ -1480,7 +2062,7 @@ private fun GameDetailScreen(
                 }
             }
 
-            // Rulebooks & YouTube Video Rules Section
+            // Rulebooks & Native YouTube Video Rules Section
             val allRulebooks = game.rulebooks + ownedExpansions.flatMap { it.rulebooks }
             val hasEnRules = allRulebooks.any { it.effectiveLanguage() == "en" }
             val hasRuRules = allRulebooks.any { it.effectiveLanguage() == "ru" }
@@ -1515,16 +2097,14 @@ private fun GameDetailScreen(
                             }
                         }
 
-                        // Inline YouTube Video Rules Snippets
                         ytRulebooks.forEach { (rb, ytId) ->
                             YouTubeSnippetCard(
                                 videoId = ytId,
                                 title = rb.title,
-                                onOpenExternal = { rb.urlOrPath?.let { openInCustomTab(context, it) } },
+                                onPlayNative = { openYouTubeNative(context, ytId) },
                             )
                         }
 
-                        // PDF & Markdown Rulebooks
                         docRulebooks.forEach { rb ->
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -1542,12 +2122,18 @@ private fun GameDetailScreen(
                                 Row(
                                     modifier = Modifier.padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    Icon(
+                                        if (rb.type == "markdown") Icons.Default.Description else Icons.Default.PictureAsPdf,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(rb.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                         Text(
-                                            "${rb.language.uppercase()} · ${rb.category} · ${rb.type.uppercase()}",
+                                            "${rb.effectiveLanguage().uppercase()} · ${rb.category} · ${rb.type.uppercase()}",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontFamily = FontFamily.Monospace,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1627,7 +2213,7 @@ private fun GameDetailScreen(
                 }
             }
 
-            // External Links (BGG, Tesera, Telegram, Custom)
+            // External Links
             val links = buildList {
                 game.bggId?.let { add("BGG" to "https://boardgamegeek.com/boardgame/$it") }
                 game.teseraAlias?.let { add("Tesera" to "https://tesera.ru/game/$it") }
@@ -1648,7 +2234,6 @@ private fun GameDetailScreen(
                 }
             }
 
-            // Mechanics
             if (game.mechanics.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     game.mechanics.forEach { m ->
@@ -1723,10 +2308,10 @@ private fun GameDetailScreen(
                                 onClick = {
                                     scope.launch {
                                         postingComment = true
-                                        api.postComment(game.id, commentDraft)
+                                        api.postComment(game.id, commentDraft, targetType = "game")
                                             .onSuccess {
                                                 commentDraft = ""
-                                                api.fetchComments(game.id).onSuccess { comments = it }
+                                                api.fetchComments(game.id, targetType = "game").onSuccess { comments = it }
                                             }
                                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
                                         postingComment = false
@@ -1774,7 +2359,7 @@ private fun extractYouTubeId(url: String?): String? {
 private fun YouTubeSnippetCard(
     videoId: String,
     title: String,
-    onOpenExternal: () -> Unit,
+    onPlayNative: () -> Unit,
 ) {
     var playingInline by remember(videoId) { mutableStateOf(false) }
     val thumbUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
@@ -1793,6 +2378,17 @@ private fun YouTubeSnippetCard(
                     .background(MaterialTheme.colorScheme.background),
             ) {
                 if (playingInline) {
+                    val iframeHtml = """
+                        <!doctype html>
+                        <html><body style="margin:0;padding:0;background:#000;overflow:hidden;">
+                        <iframe width="100%" height="100%"
+                          style="position:fixed;inset:0;width:100vw;height:100vh;border:0;"
+                          src="https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0"
+                          referrerpolicy="strict-origin-when-cross-origin"
+                          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                          allowfullscreen></iframe>
+                        </body></html>
+                    """.trimIndent()
                     AndroidView(
                         factory = { ctx ->
                             WebView(ctx).apply {
@@ -1801,7 +2397,14 @@ private fun YouTubeSnippetCard(
                                 settings.mediaPlaybackRequiresUserGesture = false
                                 webChromeClient = WebChromeClient()
                                 webViewClient = WebViewClient()
-                                loadUrl("https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&rel=0")
+                                // Supplying baseUrl sends a valid Referer header, preventing YouTube Error 153
+                                loadDataWithBaseURL(
+                                    BuildConfig.POLKA_APP_URL,
+                                    iframeHtml,
+                                    "text/html",
+                                    "utf-8",
+                                    null
+                                )
                             }
                         },
                         modifier = Modifier.fillMaxSize(),
@@ -1813,22 +2416,22 @@ private fun YouTubeSnippetCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clickable { playingInline = true },
+                            .clickable { onPlayNative() },
                     )
                     Surface(
-                        onClick = { playingInline = true },
+                        onClick = onPlayNative,
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(54.dp)
                             .align(Alignment.Center),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Default.PlayArrow,
-                                contentDescription = "Play video",
+                                contentDescription = "Play in YouTube",
                                 tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(32.dp),
+                                modifier = Modifier.size(34.dp),
                             )
                         }
                     }
@@ -1837,10 +2440,16 @@ private fun YouTubeSnippetCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Icon(
+                    Icons.Default.PlayCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodySmall,
@@ -1849,8 +2458,14 @@ private fun YouTubeSnippetCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onOpenExternal, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.OpenInNew, contentDescription = "Open in YouTube", modifier = Modifier.size(16.dp))
+                TextButton(
+                    onClick = { playingInline = !playingInline },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(if (playingInline) "Close" else "Inline", style = MaterialTheme.typography.labelSmall)
+                }
+                IconButton(onClick = onPlayNative, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.OpenInNew, contentDescription = "Open in YouTube app", modifier = Modifier.size(16.dp))
                 }
             }
         }

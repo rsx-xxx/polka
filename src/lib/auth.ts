@@ -163,6 +163,13 @@ export async function getCurrentUser(): Promise<PublicUser | null> {
   return toPublicUser(row.user);
 }
 
+const ANDROID_APK_SHA256_HEX =
+  "07:31:47:DC:38:63:BC:82:15:C6:1C:52:5E:7B:89:B7:AC:4B:E7:5F:CA:F4:1B:58:AE:09:EA:82:4E:B6:A6:7B";
+const ANDROID_APK_KEY_HASH_ORIGIN = `android:apk-key-hash:${Buffer.from(
+  ANDROID_APK_SHA256_HEX.replace(/:/g, ""),
+  "hex"
+).toString("base64url")}`;
+
 export async function getRelyingParty() {
   const hdrs = await headers();
   const rawHost =
@@ -173,13 +180,13 @@ export async function getRelyingParty() {
     (hostNoPort === "localhost" || hostNoPort === "127.0.0.1" ? "http" : "https");
 
   const rpID = process.env.RP_ID || hostNoPort;
-  const expectedOrigin =
+  const webOrigin =
     process.env.NEXT_PUBLIC_APP_URL || `${proto}://${rawHost.split(",")[0].trim()}`;
 
   return {
     rpName: "Polka Tabletop",
     rpID,
-    expectedOrigin,
+    expectedOrigin: [webOrigin, ANDROID_APK_KEY_HASH_ORIGIN],
   };
 }
 

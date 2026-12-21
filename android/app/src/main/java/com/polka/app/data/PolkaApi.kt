@@ -227,36 +227,172 @@ class PolkaApi(context: Context) {
             }
         }
 
-    suspend fun fetchComments(gameId: Int): Result<List<CommentItem>> = withContext(Dispatchers.IO) {
+    suspend fun passkeyLoginOptions(username: String? = null): Result<Pair<String, String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = JSONObject()
+                if (!username.isNullOrBlank()) payload.put("username", username.trim())
+                val req = Request.Builder()
+                    .url("$baseUrl/api/auth/passkey/login-options")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    val text = res.body?.string().orEmpty()
+                    if (!res.isSuccessful) error("Could not start Passkey sign-in (${res.code})")
+                    val obj = JSONObject(text)
+                    val optionsJson = obj.getJSONObject("options").toString()
+                    val challengeId = obj.getString("challengeId")
+                    Pair(optionsJson, challengeId)
+                }
+            }
+        }
+
+    suspend fun passkeyLoginVerify(assertionJson: String, challengeId: String): Result<PolkaUser> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = JSONObject()
+                    .put("response", JSONObject(assertionJson))
+                    .put("challengeId", challengeId)
+                    .toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/api/auth/passkey/login-verify")
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    val text = res.body?.string().orEmpty()
+                    if (!res.isSuccessful) {
+                        val msg = runCatching { JSONObject(text).optStringOrNull("error") }.getOrNull()
+                        error(msg ?: "Passkey verification failed (${res.code})")
+                    }
+                    PolkaJsonParser.parseUser(JSONObject(text).getJSONObject("user"))
+                }
+            }
+        }
+
+    suspend fun passkeyRegisterOptions(): Result<Pair<String, String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder()
+                    .url("$baseUrl/api/auth/passkey/register-options")
+                    .post("{}".toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    val text = res.body?.string().orEmpty()
+                    if (!res.isSuccessful) error("Could not start Passkey setup (${res.code})")
+                    val obj = JSONObject(text)
+                    Pair(obj.getJSONObject("options").toString(), obj.getString("challengeId"))
+                }
+            }
+        }
+
+    suspend fun passkeyRegisterVerify(
+        registrationJson: String,
+        challengeId: String,
+        deviceName: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val payload = JSONObject()
+                .put("response", JSONObject(registrationJson))
+                .put("challengeId", challengeId)
+                .put("deviceName", deviceName)
+                .toString()
             val req = Request.Builder()
-                .url("$baseUrl/api/comments?targetType=game&targetId=$gameId")
-                .header("Accept", "application/json")
+                .url("$baseUrl/api/auth/passkey/register-verify")
+                .post(payload.toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) error("HTTP ${res.code}")
-                val obj = JSONObject(res.body?.string().orEmpty())
-                PolkaJsonParser.parseComments(obj.optJSONArray("comments"))
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    val msg = runCatching { JSONObject(text).optStringOrNull("error") }.getOrNull()
+                    error(msg ?: "Passkey registration failed (${res.code})")
+                }
             }
         }
     }
 
-    suspend fun postComment(gameId: Int, body: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun createEvent(
+        title: String,
+        scheduledAtIso: String,
+        targetPlayers: Int,
+        notes: String?,
+        gameIds: List<Int> = emptyList(),
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = JSONObject()
-                .put("targetType", "game")
-                .put("targetId", gameId)
-                .put("body", body.trim())
-                .toString()
+                .put("title", title.trim())
+                .put("scheduledAt", scheduledAtIso)
+                .put("targetPlayers", targetPlayers)
+                .put("gameIds", org.json.JSONArray(gameIds))
+            if (!notes.isNullOrBlank()) payload.put("notes", notes.trim())
             val req = Request.Builder()
-                .url("$baseUrl/api/comments")
-                .post(payload.toRequestBody(jsonMediaType))
+                .url("$baseUrl/api/events")
+                .post(payload.toString().toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) error("Sign in to post comments")
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    val msg = runCatching { JSONObject(text).optStringOrNull("error") }.getOrNull()
+                    error(msg ?: "Could not create game night (${res.code})")
+                }
             }
         }
     }
+
+    suspend fun rsvpOrVoteEvent(
+        slug: String,
+        rsvpStatus: String? = null,
+        gameId: Int? = null,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject()
+            if (rsvpStatus != null) payload.put("rsvpStatus", rsvpStatus)
+            if (gameId != null) payload.put("gameId", gameId)
+            val req = Request.Builder()
+                .url("$baseUrl/api/events/$slug/vote")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { res ->
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    val msg = runCatching { JSONObject(text).optStringOrNull("error") }.getOrNull()
+                    error(msg ?: "Sign in to RSVP or vote")
+                }
+            }
+        }
+    }
+
+    suspend fun fetchComments(targetId: Int, targetType: String = "game"): Result<List<CommentItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder()
+                    .url("$baseUrl/api/comments?targetType=$targetType&targetId=$targetId")
+                    .header("Accept", "application/json")
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) error("HTTP ${res.code}")
+                    val obj = JSONObject(res.body?.string().orEmpty())
+                    PolkaJsonParser.parseComments(obj.optJSONArray("comments"))
+                }
+            }
+        }
+
+    suspend fun postComment(targetId: Int, body: String, targetType: String = "game"): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = JSONObject()
+                    .put("targetType", targetType)
+                    .put("targetId", targetId)
+                    .put("body", body.trim())
+                    .toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/api/comments")
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+                client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) error("Sign in to post comments")
+                }
+            }
+        }
 
     suspend fun deleteComment(commentId: Int): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {

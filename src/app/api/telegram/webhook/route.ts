@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gte, like } from "drizzle-orm";
 import { db } from "@/db";
 import { eventRsvps, events, eventVotes, games, rulebooks, users, type Game } from "@/db/schema";
 import { slugify } from "@/lib/utils";
+import { searchGamesCombined } from "@/lib/importers";
 import {
   buildGameNightCard,
   buildMainMenuCard,
@@ -239,18 +240,41 @@ function buildPickForPlayersResult(count: number, isPrivate: boolean): {
   };
 }
 
-function searchShelfGames(query: string): Array<{
+function searchShelfGames(
+  query: string,
+  callerTgUserId?: number
+): Array<{
   game: Game;
   ownerUsername: string;
+  isCallerShelf: boolean;
   rulebookUrl: string | null;
 }> {
   const q = query.trim().toLowerCase();
+  const callerUser = callerTgUserId
+    ? db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.telegramId, String(callerTgUserId)))
+        .get()
+    : null;
+  const callerId = callerUser?.id ?? null;
+
   const baseGames = db
     .select()
     .from(games)
     .where(and(eq(games.isExpansion, false), eq(games.isOwned, true)))
     .orderBy(desc(games.bggRating))
     .all();
+
+  // Prioritize the pinging user's own shelf first
+  if (callerId !== null) {
+    baseGames.sort((a, b) => {
+      const aMine = a.ownerId === callerId ? 0 : 1;
+      const bMine = b.ownerId === callerId ? 0 : 1;
+      if (aMine !== bMine) return aMine - bMine;
+      return (b.bggRating || 0) - (a.bggRating || 0);
+    });
+  }
 
   const filtered = q
     ? baseGames.filter(
@@ -260,6 +284,22 @@ function searchShelfGames(query: string): Array<{
           g.slug.toLowerCase().includes(q)
       )
     : baseGames;
+
+  // Deduplicate across shelves (keep first match -> caller's own shelf wins!)
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, " ").trim();
+  const seen = new Set<string>();
+  const deduped: Game[] = [];
+  for (const g of filtered) {
+    const keys = [
+      g.bggId ? `bgg:${g.bggId}` : null,
+      g.teseraAlias ? `tes:${g.teseraAlias.toLowerCase()}` : null,
+      `t:${norm(g.titleEn)}`,
+    ].filter((k): k is string => Boolean(k));
+    if (keys.some((k) => seen.has(k))) continue;
+    for (const k of keys) seen.add(k);
+    deduped.push(g);
+    if (deduped.length >= 12) break;
+  }
 
   const ownerMap = new Map(
     db
@@ -277,9 +317,10 @@ function searchShelfGames(query: string): Array<{
     }
   }
 
-  return filtered.slice(0, 12).map((g) => ({
+  return deduped.map((g) => ({
     game: g,
     ownerUsername: ownerMap.get(g.ownerId) || "rsx",
+    isCallerShelf: callerId !== null && g.ownerId === callerId,
     rulebookUrl: rbByGame.get(g.id) || null,
   }));
 }
@@ -302,13 +343,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  // 1. Inline mode: `@rsx_tg_bot <game>` in any chat — with box cover thumbnails, readable rules & YouTube!
+  // 1. Inline mode: `@rsx_tg_bot <game>` in any chat — deduplicated, caller's shelf first + BGG/Tesera catalog!
   if (update.inline_query) {
     const iq = update.inline_query;
     const appUrl = getAppBaseUrl();
-    const matches = searchShelfGames(iq.query);
+    const matches = searchShelfGames(iq.query, iq.from.id);
 
-    const results = matches.map(({ game, ownerUsername, rulebookUrl }) => {
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, " ").trim();
+    const seenInline = new Set<string>();
+    const results: Array<Record<string, unknown>> = [];
+
+    for (const { game, ownerUsername, isCallerShelf, rulebookUrl } of matches) {
+      if (game.bggId) seenInline.add(`bgg:${game.bggId}`);
+      if (game.teseraAlias) seenInline.add(`tes:${game.teseraAlias.toLowerCase()}`);
+      seenInline.add(`t:${norm(game.titleEn)}`);
+
       const title = game.titleRu || game.titleEn;
       const absRuleUrl = rulebookUrl
         ? rulebookUrl.startsWith("http")
@@ -332,10 +381,6 @@ export async function POST(req: Request) {
       if (game.taglineRu || game.taglineEn) {
         msgLines.push(``, escapeHtml((game.taglineRu || game.taglineEn || "").slice(0, 180)));
       }
-      msgLines.push(
-        ``,
-        `📖 <a href="${escapeHtml(absRuleUrl)}">Читать правила</a> · ▶️ <a href="${escapeHtml(ytUrl)}">Видео-правила на YouTube</a>`
-      );
 
       const row1: Array<Record<string, unknown>> = [
         { text: "📖 Правила", url: absRuleUrl },
@@ -343,28 +388,85 @@ export async function POST(req: Request) {
       ];
       const row2: Array<Record<string, unknown>> = [
         { text: "🧮 Счёт", url: scoreUrl },
-        { text: "🎲 Polka", url: `${appUrl}/u/${ownerUsername}` },
+        { text: "🎲 Polka", url: `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}` },
       ];
 
-      return {
+      results.push({
         type: "article",
-        id: `game-${game.id}`,
+        id: `shelf-${game.id}`,
         title,
-        description: `${game.minPlayers}–${game.maxPlayers}P · ${game.playTimeMin}m · W ${game.weight.toFixed(1)}`,
+        description: `${isCallerShelf ? "★ Моя полка · " : `@${ownerUsername} · `}${game.minPlayers}–${game.maxPlayers}P · ${game.playTimeMin}м`,
         ...(coverUrl ? { thumbnail_url: coverUrl } : {}),
         input_message_content: {
           message_text: msgLines.join("\n"),
           parse_mode: "HTML",
-          disable_web_page_preview: false,
+          disable_web_page_preview: true,
         },
         reply_markup: { inline_keyboard: [row1, row2] },
-      };
-    });
+      });
+    }
+
+    // Also search global BGG/Tesera catalog when user typed a query so any game can be picked
+    if (iq.query.trim().length >= 2 && results.length < 10) {
+      try {
+        const external = await searchGamesCombined(iq.query.trim());
+        for (const ext of external) {
+          if (results.length >= 12) break;
+          const kBgg = ext.bggId ? `bgg:${ext.bggId}` : null;
+          const kTes = ext.teseraAlias ? `tes:${ext.teseraAlias.toLowerCase()}` : null;
+          const kTitle = `t:${norm(ext.titleEn)}`;
+          if ((kBgg && seenInline.has(kBgg)) || (kTes && seenInline.has(kTes)) || seenInline.has(kTitle)) {
+            continue;
+          }
+          if (kBgg) seenInline.add(kBgg);
+          if (kTes) seenInline.add(kTes);
+          seenInline.add(kTitle);
+
+          const title = ext.titleRu || ext.titleEn;
+          const ytUrl = buildYouTubeRulesUrl(title);
+          const extPage = ext.bggId
+            ? `https://boardgamegeek.com/boardgame/${ext.bggId}`
+            : ext.teseraAlias
+              ? `https://tesera.ru/game/${ext.teseraAlias}/`
+              : appUrl;
+          const coverUrl = resolvePublicCoverUrl(ext.coverUrl);
+
+          const msgLines = [
+            `🎲 <b>${escapeHtml(title)}</b>${ext.yearPublished ? ` (${ext.yearPublished})` : ""}`,
+            `🌐 ${ext.source.toUpperCase()}`,
+          ];
+
+          results.push({
+            type: "article",
+            id: `ext-${ext.key.replace(/[^a-z0-9_-]/gi, "").slice(0, 48)}`,
+            title,
+            description: `${ext.yearPublished ? `${ext.yearPublished} · ` : ""}${ext.source.toUpperCase()}`,
+            ...(coverUrl ? { thumbnail_url: coverUrl } : {}),
+            input_message_content: {
+              message_text: msgLines.join("\n"),
+              parse_mode: "HTML",
+              disable_web_page_preview: true,
+            },
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  { text: "📖 Страница игры", url: extPage },
+                  { text: "▶️ YouTube", url: ytUrl },
+                ],
+              ],
+            },
+          });
+        }
+      } catch {
+        // Non-fatal: still return shelf matches
+      }
+    }
 
     await tgApi("answerInlineQuery", {
       inline_query_id: iq.id,
       results,
-      cache_time: 15,
+      cache_time: 10,
+      is_personal: true,
     });
     return NextResponse.json({ ok: true });
   }
@@ -827,7 +929,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true });
       }
 
-      const lines = ["📖 <b>Правила и видео-разборы:</b>", ""];
+      const lines = ["📖 <b>Правила и видео-разборы:</b>"];
       const rows = matches.map(({ game, ownerUsername, rulebookUrl }) => {
         const title = game.titleRu || game.titleEn;
         const absRule = rulebookUrl
@@ -836,9 +938,6 @@ export async function POST(req: Request) {
             : `${appUrl}${rulebookUrl}`
           : game.telegramUrl || `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
         const ytUrl = buildYouTubeRulesUrl(title);
-        lines.push(
-          `• <b>${escapeHtml(title)}</b> — <a href="${escapeHtml(absRule)}">Читать правила</a> · <a href="${escapeHtml(ytUrl)}">YouTube</a>`
-        );
         return [
           { text: `📖 ${title.slice(0, 22)}`, url: absRule },
           { text: "▶️ YouTube", url: ytUrl },
@@ -849,7 +948,7 @@ export async function POST(req: Request) {
         chat_id: msg.chat.id,
         text: lines.join("\n"),
         parse_mode: "HTML",
-        disable_web_page_preview: false,
+        disable_web_page_preview: true,
         reply_markup: { inline_keyboard: rows },
       });
       return NextResponse.json({ ok: true });

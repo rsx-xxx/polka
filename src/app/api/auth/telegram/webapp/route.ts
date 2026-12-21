@@ -114,7 +114,7 @@ export async function POST(req: Request) {
         .run();
     }
     user = created;
-  } else if (photoUrl && user.avatarUrl !== photoUrl) {
+  } else if (!user.avatarUrl && photoUrl) {
     const [refreshed] = db
       .update(users)
       .set({ avatarUrl: photoUrl })

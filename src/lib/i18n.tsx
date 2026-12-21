@@ -186,14 +186,34 @@ export function UIPreferencesProvider({
     if (savedLang === "en" || savedLang === "ru") {
       setLangState(savedLang);
     }
-    const savedTheme = window.localStorage.getItem("polka_theme") as ThemeMode | null;
-    if (savedTheme === "light" || savedTheme === "dark") {
-      setTheme(savedTheme);
-      document.documentElement.setAttribute("data-theme", savedTheme);
-      document.cookie = `polka_theme=${savedTheme}; path=/; max-age=31536000; samesite=lax`;
-    } else {
-      document.documentElement.setAttribute("data-theme", initialTheme);
-    }
+
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const resolveDeviceTheme = (): ThemeMode => {
+      const tgScheme = (
+        window as unknown as { Telegram?: { WebApp?: { colorScheme?: string } } }
+      ).Telegram?.WebApp?.colorScheme;
+      if (tgScheme === "light" || tgScheme === "dark") return tgScheme;
+      return mq.matches ? "light" : "dark";
+    };
+
+    const manualOverride = window.localStorage.getItem("polka_theme_manual") as ThemeMode | null;
+    const initialResolved: ThemeMode =
+      manualOverride === "light" || manualOverride === "dark"
+        ? manualOverride
+        : resolveDeviceTheme();
+    setTheme(initialResolved);
+    document.documentElement.setAttribute("data-theme", initialResolved);
+    document.cookie = `polka_theme=${initialResolved}; path=/; max-age=31536000; samesite=lax`;
+
+    const onSystemChange = (e: MediaQueryListEvent) => {
+      if (window.localStorage.getItem("polka_theme_manual")) return;
+      const next: ThemeMode = e.matches ? "light" : "dark";
+      setTheme(next);
+      document.documentElement.setAttribute("data-theme", next);
+      document.cookie = `polka_theme=${next}; path=/; max-age=31536000; samesite=lax`;
+    };
+    mq.addEventListener("change", onSystemChange);
+    return () => mq.removeEventListener("change", onSystemChange);
   }, [initialTheme]);
 
   useEffect(() => {
@@ -220,6 +240,7 @@ export function UIPreferencesProvider({
   const toggleTheme = () => {
     const next: ThemeMode = theme === "dark" ? "light" : "dark";
     setTheme(next);
+    window.localStorage.setItem("polka_theme_manual", next);
     window.localStorage.setItem("polka_theme", next);
     document.cookie = `polka_theme=${next}; path=/; max-age=31536000; samesite=lax`;
     document.documentElement.setAttribute("data-theme", next);

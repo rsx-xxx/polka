@@ -60,6 +60,17 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       return;
     }
 
+    // If user pasted a Telegram channel/post link directly in the main search bar,
+    // switch smoothly into Custom Game mode and auto-fetch it!
+    if (/^(https?:\/\/)?(t\.me|telegram\.me)\/[a-z0-9_]+(\/\d+)?\/?$/i.test(trimmed) || /^@[a-z0-9_]{3,64}$/i.test(trimmed)) {
+      setCustomMode(true);
+      setCTelegramUrl(trimmed);
+      setCmdQuery("");
+      setResults([]);
+      void fetchTelegramLinkValue(trimmed);
+      return;
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoading(true);
@@ -174,25 +185,26 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
     }
   };
 
-  const handleFetchTelegramLink = async () => {
-    if (!cTelegramUrl.trim()) return;
+  const fetchTelegramLinkValue = async (inputVal: string) => {
+    const clean = inputVal.trim();
+    if (!clean) return;
     setCFetchingTg(true);
     setFeedback(null);
     try {
       const res = await fetch("/api/import/telegram-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ input: cTelegramUrl.trim() }),
+        body: JSON.stringify({ input: clean }),
       });
       const data = await res.json();
       if (!res.ok) {
         setFeedback(data.error || "Could not fetch from Telegram");
         return;
       }
-      setCTelegramUrl(data.telegramUrl || cTelegramUrl);
-      if (data.titleEn && !cTitleEn) setCTitleEn(data.titleEn);
-      if (data.titleRu && !cTitleRu) setCTitleRu(data.titleRu);
-      if (data.description && !cDesc) setCDesc(data.description);
+      setCTelegramUrl(data.telegramUrl || clean);
+      if (data.titleEn) setCTitleEn((prev) => prev || data.titleEn);
+      if (data.titleRu) setCTitleRu((prev) => prev || data.titleRu);
+      if (data.description) setCDesc((prev) => prev || data.description);
       if (data.coverUrl) setCRemoteCover(data.coverUrl);
       setFeedback(
         lang === "ru"
@@ -205,6 +217,8 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       setCFetchingTg(false);
     }
   };
+
+  const handleFetchTelegramLink = () => fetchTelegramLinkValue(cTelegramUrl);
 
   const handleCreateCustom = async (e: React.FormEvent, wishlist = false) => {
     e.preventDefault();

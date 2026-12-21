@@ -59,7 +59,7 @@ export async function POST(req: Request) {
         telegramId: tgId,
         username: nextUsername,
         displayName: nextUsername,
-        ...(photoUrl ? { avatarUrl: photoUrl } : {}),
+        ...(!current.avatarUrl && photoUrl ? { avatarUrl: photoUrl } : {}),
       })
       .where(eq(users.id, current.id))
       .returning()
@@ -127,7 +127,7 @@ export async function POST(req: Request) {
         .run();
     }
     user = created;
-  } else if (photoUrl && user.avatarUrl !== photoUrl) {
+  } else if (!user.avatarUrl && photoUrl) {
     const [refreshed] = db
       .update(users)
       .set({ avatarUrl: photoUrl })

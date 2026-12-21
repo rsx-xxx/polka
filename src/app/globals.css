@@ -22,22 +22,22 @@
 }
 
 :root[data-theme="light"] {
-  --bg: #f6f5f1;
-  --bg-subtle: #eeece6;
+  --bg: #f8f9fb;
+  --bg-subtle: #eef1f6;
   --surface: #ffffff;
-  --surface-hover: #f4f2ec;
-  --surface-active: #e7e4dc;
-  --border: #dfddd5;
-  --border-strong: #c5c1b6;
-  --fg: #141416;
-  --fg-muted: #4b4a47;
-  --fg-subtle: #787670;
-  --accent: #a66a14;
+  --surface-hover: #f2f4f8;
+  --surface-active: #e4e8f0;
+  --border: #dce1ea;
+  --border-strong: #bac3d3;
+  --fg: #0f172a;
+  --fg-muted: #475569;
+  --fg-subtle: #64748b;
+  --accent: #c26d0a;
   --accent-fg: #ffffff;
-  --accent-muted: rgba(166, 106, 20, 0.1);
+  --accent-muted: rgba(194, 109, 10, 0.12);
   --success: #15803d;
   --danger: #dc2626;
-  --shadow-card: 0 1px 2px rgba(20, 18, 14, 0.04);
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
   color-scheme: light;
 }
 

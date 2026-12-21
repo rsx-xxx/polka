@@ -92,6 +92,9 @@ export function GameDetailDrawer({
 
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState("");
+  const [editingTgUrl, setEditingTgUrl] = useState(false);
+  const [tgUrlDraft, setTgUrlDraft] = useState("");
+  const [savingTgUrl, setSavingTgUrl] = useState(false);
   const [bggSyncInput, setBggSyncInput] = useState("");
   const [bggSyncStatus, setBggSyncStatus] = useState<string | null>(null);
   const [nestingParentId, setNestingParentId] = useState<string>("");
@@ -911,6 +914,83 @@ export function GameDetailDrawer({
                           <span>Tesera</span>
                           <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
                         </a>
+                      )}
+                      {game.telegramUrl && (
+                        <a
+                          href={game.telegramUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:border-accent hover:text-accent transition-colors"
+                        >
+                          <span>✈</span>
+                          <span>
+                            {game.telegramUrl.replace(/^https?:\/\/(t\.me|telegram\.me)\//i, "@")}
+                          </span>
+                          <ExternalLink className="h-2.5 w-2.5 text-fg-subtle" strokeWidth={1.75} />
+                        </a>
+                      )}
+                      {isOwner && !editingTgUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTgUrlDraft(game.telegramUrl || "");
+                            setEditingTgUrl(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-[11px] text-fg-subtle hover:border-accent hover:text-accent cursor-pointer transition-colors"
+                        >
+                          <span>{game.telegramUrl ? "✎ TG" : "+ TG"}</span>
+                        </button>
+                      )}
+                      {isOwner && editingTgUrl && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            setSavingTgUrl(true);
+                            try {
+                              const raw = tgUrlDraft.trim();
+                              const normalized = !raw
+                                ? null
+                                : raw.startsWith("@")
+                                  ? `https://t.me/${raw.slice(1)}`
+                                  : /^https?:\/\//i.test(raw)
+                                    ? raw
+                                    : `https://${raw}`;
+                              const res = await fetch(`/api/games/${game.id}`, {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ telegramUrl: normalized }),
+                              });
+                              if (res.ok) {
+                                setEditingTgUrl(false);
+                                router.refresh();
+                              }
+                            } finally {
+                              setSavingTgUrl(false);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1"
+                        >
+                          <input
+                            value={tgUrlDraft}
+                            onChange={(e) => setTgUrlDraft(e.target.value)}
+                            placeholder="@channel или https://t.me/..."
+                            className="w-44 rounded-md border border-border-strong bg-bg px-2 py-1 font-mono text-[11px] text-fg outline-none focus:border-accent"
+                          />
+                          <button
+                            type="submit"
+                            disabled={savingTgUrl}
+                            className="rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-accent-fg cursor-pointer disabled:opacity-50"
+                          >
+                            OK
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingTgUrl(false)}
+                            className="rounded-md px-1.5 py-1 text-[11px] text-fg-subtle hover:text-fg cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </form>
                       )}
 
                       {allBaseGames.length > 1 && (

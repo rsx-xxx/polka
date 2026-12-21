@@ -12,8 +12,10 @@ declare global {
 
 export function TelegramLoginButton({
   mode = "login",
+  inviteCode,
 }: {
   mode?: "login" | "link";
+  inviteCode?: string;
 }) {
   const { lang } = useUI();
   const router = useRouter();
@@ -30,7 +32,7 @@ export function TelegramLoginButton({
         const res = await fetch("/api/auth/telegram", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(tgUser),
+          body: JSON.stringify(inviteCode ? { ...tgUser, inviteCode } : tgUser),
         });
         const data = await res.json();
         if (!res.ok) {

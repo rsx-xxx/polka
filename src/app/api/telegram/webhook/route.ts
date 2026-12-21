@@ -465,12 +465,16 @@ export async function POST(req: Request) {
     }
 
     if (data === "menu:tonight" && chatId && msgId) {
-      const latest = db
+      const chatBound = db
         .select()
         .from(events)
+        .where(eq(events.telegramChatId, String(chatId)))
         .orderBy(desc(events.createdAt))
         .limit(1)
         .get();
+      const latest =
+        chatBound ||
+        db.select().from(events).orderBy(desc(events.createdAt)).limit(1).get();
       if (!latest) {
         await tgApi("answerCallbackQuery", {
           callback_query_id: cq.id,
@@ -479,6 +483,11 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true });
       }
       const card = buildGameNightCard(latest, isPrivate);
+      if (!isPrivate && latest.telegramChatId !== String(chatId)) {
+        card.reply_markup.inline_keyboard.push([
+          { text: "📌 Привязать к этому чату", callback_data: `bindchat:${latest.id}` },
+        ]);
+      }
       card.reply_markup.inline_keyboard.push([{ text: "← Меню", callback_data: "menu:home" }]);
       await tgApi("editMessageText", {
         chat_id: chatId,
@@ -489,6 +498,35 @@ export async function POST(req: Request) {
         reply_markup: card.reply_markup,
       });
       await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (data.startsWith("bindchat:") && chatId && msgId) {
+      const evId = Number(data.split(":")[1]);
+      const ev = db.select().from(events).where(eq(events.id, evId)).get();
+      if (!ev) {
+        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Игротека не найдена" });
+        return NextResponse.json({ ok: true });
+      }
+      const [updated] = db
+        .update(events)
+        .set({ telegramChatId: String(chatId), telegramMessageId: msgId })
+        .where(eq(events.id, ev.id))
+        .returning()
+        .all();
+      const card = buildGameNightCard(updated, isPrivate);
+      await tgApi("editMessageText", {
+        chat_id: chatId,
+        message_id: msgId,
+        text: card.text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        reply_markup: card.reply_markup,
+      });
+      await tgApi("answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: "📌 Игротека привязана к этому чату!",
+      });
       return NextResponse.json({ ok: true });
     }
 
@@ -634,7 +672,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    if (cmd === "/start" || cmd === "/menu" || cmd === "/polka") {
+    const botUsername = getTelegramBotUsername().toLowerCase();
+    const mentionsBot =
+      Boolean(botUsername) &&
+      !raw.startsWith("/") &&
+      raw.toLowerCase().includes(`@${botUsername}`);
+
+    if (mentionsBot || cmd === "/start" || cmd === "/menu" || cmd === "/polka") {
       const menu = buildMainMenuCard(isPrivate);
       await tgApi("sendMessage", {
         chat_id: msg.chat.id,
@@ -646,12 +690,16 @@ export async function POST(req: Request) {
     }
 
     if (cmd === "/tonight") {
-      const latest = db
+      const chatBound = db
         .select()
         .from(events)
+        .where(eq(events.telegramChatId, String(msg.chat.id)))
         .orderBy(desc(events.createdAt))
         .limit(1)
         .get();
+      const latest =
+        chatBound ||
+        db.select().from(events).orderBy(desc(events.createdAt)).limit(1).get();
       if (!latest) {
         await tgApi("sendMessage", {
           chat_id: msg.chat.id,
@@ -659,6 +707,11 @@ export async function POST(req: Request) {
         });
       } else {
         const card = buildGameNightCard(latest, isPrivate);
+        if (!isPrivate && latest.telegramChatId !== String(msg.chat.id)) {
+          card.reply_markup.inline_keyboard.push([
+            { text: "📌 Привязать к этому чату", callback_data: `bindchat:${latest.id}` },
+          ]);
+        }
         await tgApi("sendMessage", {
           chat_id: msg.chat.id,
           text: card.text,

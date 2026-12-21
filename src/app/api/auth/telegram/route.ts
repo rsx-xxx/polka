@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { users } from "@/db/schema";
+import { invites, users } from "@/db/schema";
 import { createSession, getCurrentUser, setSessionCookie, toPublicUser } from "@/lib/auth";
 import {
   getTelegramBotToken,
@@ -22,14 +22,15 @@ export async function POST(req: Request) {
     );
   }
 
-  let payload: TelegramAuthPayload;
+  let payload: TelegramAuthPayload & { inviteCode?: string };
   try {
-    payload = (await req.json()) as TelegramAuthPayload;
+    payload = (await req.json()) as TelegramAuthPayload & { inviteCode?: string };
   } catch {
     return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
   }
 
-  if (!verifyTelegramLoginHash(payload, botToken)) {
+  const { inviteCode, ...tgPayload } = payload;
+  if (!verifyTelegramLoginHash(tgPayload, botToken)) {
     return NextResponse.json({ error: "Invalid Telegram signature" }, { status: 401 });
   }
 
@@ -71,6 +72,36 @@ export async function POST(req: Request) {
   let user = db.select().from(users).where(eq(users.telegramId, tgId)).get();
 
   if (!user) {
+    const existingCount = db.select({ id: users.id }).from(users).limit(1).all().length;
+    let matchedInviteId: number | null = null;
+    if (existingCount > 0) {
+      const code = typeof inviteCode === "string" ? inviteCode.trim() : "";
+      if (!code) {
+        return NextResponse.json(
+          { error: "Registration is invite-only. Ask a friend for an invite link." },
+          { status: 403 }
+        );
+      }
+      const invite = db
+        .select()
+        .from(invites)
+        .where(
+          and(
+            eq(invites.code, code),
+            eq(invites.revoked, false),
+            gt(invites.expiresAt, new Date())
+          )
+        )
+        .get();
+      if (!invite || invite.usesCount >= invite.maxUses) {
+        return NextResponse.json(
+          { error: "Invite link is invalid or has expired" },
+          { status: 403 }
+        );
+      }
+      matchedInviteId = invite.id;
+    }
+
     let candidate = desiredUsername;
     let suffix = 2;
     while (db.select({ id: users.id }).from(users).where(eq(users.username, candidate)).get()) {
@@ -84,9 +115,17 @@ export async function POST(req: Request) {
         telegramId: tgId,
         avatarUrl: photoUrl,
         avatarColor: AVATAR_COLORS[Number(tgId.slice(-2)) % AVATAR_COLORS.length] || "#E5A94C",
+        isAdmin: existingCount === 0,
       })
       .returning()
       .all();
+
+    if (matchedInviteId !== null) {
+      db.update(invites)
+        .set({ usesCount: sql`${invites.usesCount} + 1` })
+        .where(eq(invites.id, matchedInviteId))
+        .run();
+    }
     user = created;
   } else if (photoUrl && user.avatarUrl !== photoUrl) {
     const [refreshed] = db

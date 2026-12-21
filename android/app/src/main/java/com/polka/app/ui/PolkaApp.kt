@@ -2542,10 +2542,28 @@ private fun GameDetailScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    AsyncImage(
+                                        model = exp.coverUrl,
+                                        contentDescription = exp.displayTitle(),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.surface),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(exp.displayTitle(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            "${exp.minPlayers}–${exp.maxPlayers}P · ${exp.playTimeMin}m",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                     Box(
                                         modifier = Modifier
-                                            .size(20.dp)
-                                            .clip(RoundedCornerShape(5.dp))
+                                            .size(22.dp)
+                                            .clip(RoundedCornerShape(6.dp))
                                             .background(if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -2557,15 +2575,6 @@ private fun GameDetailScreen(
                                                 modifier = Modifier.size(14.dp),
                                             )
                                         }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(exp.displayTitle(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text(
-                                            "${exp.minPlayers}–${exp.maxPlayers}P · ${exp.playTimeMin}m",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
                                     }
                                 }
                             }
@@ -2627,40 +2636,135 @@ private fun GameDetailScreen(
                             )
                         }
 
-                        docRulebooks.forEach { rb ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { openRulebook = rb },
-                            ) {
+                        val baseDocRules = game.rulebooks
+                            .filter { (!hasEnRules || !hasRuRules || it.effectiveLanguage() == selectedRuleLang) && extractYouTubeId(it.urlOrPath) == null }
+                        val expDocRuleGroups = ownedExpansions.mapNotNull { exp ->
+                            val list = exp.rulebooks.filter {
+                                (!hasEnRules || !hasRuRules || it.effectiveLanguage() == selectedRuleLang) && extractYouTubeId(it.urlOrPath) == null
+                            }
+                            if (list.isNotEmpty()) exp to list else null
+                        }
+
+                        if (baseDocRules.isNotEmpty()) {
+                            if (expDocRuleGroups.isNotEmpty()) {
                                 Row(
-                                    modifier = Modifier.padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Icon(
-                                        if (rb.type == "markdown") Icons.Default.Description else Icons.Default.PictureAsPdf,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
+                                    AsyncImage(
+                                        model = game.coverUrl,
+                                        contentDescription = game.displayTitle(),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(rb.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text(
-                                            "${rb.effectiveLanguage().uppercase()} · ${rb.category} · ${rb.type.uppercase()}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    Text(
+                                        tr("Base game", "Базовая игра"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            baseDocRules.forEach { rb ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { openRulebook = rb },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Icon(
+                                            if (rb.type == "markdown") Icons.Default.Description else Icons.Default.PictureAsPdf,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(rb.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                            Text(
+                                                "${rb.effectiveLanguage().uppercase()} · ${rb.category} · ${rb.type.uppercase()}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.MenuBook,
+                                            contentDescription = "Read rules",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.MenuBook,
-                                        contentDescription = "Read rules",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
+                                }
+                            }
+                        }
+
+                        expDocRuleGroups.forEach { (exp, list) ->
+                            HorizontalDivider()
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AsyncImage(
+                                    model = exp.coverUrl,
+                                    contentDescription = exp.displayTitle(),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                )
+                                Text(
+                                    exp.displayTitle(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            list.forEach { rb ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { openRulebook = rb },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Icon(
+                                            if (rb.type == "markdown") Icons.Default.Description else Icons.Default.PictureAsPdf,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(rb.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                            Text(
+                                                "${rb.effectiveLanguage().uppercase()} · ${rb.category} · ${rb.type.uppercase()}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.MenuBook,
+                                            contentDescription = "Read rules",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2676,9 +2780,30 @@ private fun GameDetailScreen(
             }
 
             // Description
-            game.displayDesc()?.let { desc ->
+            val fullDesc = remember(game.descRu, game.descEn, appLang) {
+                val raw = if (appLang == "ru") game.descRu ?: game.descEn else game.descEn ?: game.descRu
+                raw?.replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+                    ?.replace(Regex("</p\\s*>", RegexOption.IGNORE_CASE), "\n\n")
+                    ?.replace(Regex("<[^>]+>"), "")
+                    ?.replace("&amp;", "&")
+                    ?.replace("&quot;", "\"")
+                    ?.replace("&#39;", "'")
+                    ?.replace("&nbsp;", " ")
+                    ?.replace("&#10;", "\n")
+                    ?.replace(Regex("\\n{3,}"), "\n\n")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+            }
+            fullDesc?.let { desc ->
                 SectionCard(title = tr("About", "Об игре"), icon = D20Icon) {
-                    Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = desc,
+                        style = MaterialTheme.typography.bodyMedium,
+                        lineHeight = 20.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        softWrap = true,
+                        maxLines = Int.MAX_VALUE,
+                    )
                 }
             }
 
@@ -2716,15 +2841,53 @@ private fun GameDetailScreen(
                             }
                             if (baseSleeves.isNotEmpty()) {
                                 if (ownedExpSleeves.isNotEmpty()) {
-                                    Text("Base game", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        AsyncImage(
+                                            model = game.coverUrl,
+                                            contentDescription = game.displayTitle(),
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        )
+                                        Text(
+                                            tr("Base game", "Базовая игра"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                                 SleevePillsRow(baseSleeves)
                             }
                             if (ownedExpSleeves.isNotEmpty()) {
                                 HorizontalDivider()
                                 ownedExpSleeves.forEach { (exp, list) ->
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(exp.displayTitle(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            AsyncImage(
+                                                model = exp.coverUrl,
+                                                contentDescription = exp.displayTitle(),
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                            )
+                                            Text(
+                                                exp.displayTitle(),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
                                         SleevePillsRow(list)
                                     }
                                 }

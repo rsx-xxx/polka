@@ -664,19 +664,19 @@ export function AccountSettings({ user }: { user: PublicUser }) {
         </form>
       </section>
 
-      {/* App Version, GitHub & Update Check */}
-      <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1.5">
+      {/* Polka & Android App Promo (QR + Latest Release) */}
+      <section className="rounded-xl border border-border bg-surface p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="space-y-2">
             <div className="flex items-center gap-2">
               <Smartphone className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
               <h2 className="text-sm font-semibold text-fg">
-                {lang === "ru" ? "Приложение и автообновления" : "App & Auto-Updates"}
+                {lang === "ru" ? "Polka для Android" : "Polka for Android"}
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-xs text-fg-subtle">
-                Polka · {process.env.NEXT_PUBLIC_APP_VERSION || "v1.2.0"}
+                Polka · {process.env.NEXT_PUBLIC_APP_VERSION || "v1.5.3"}
               </span>
               <a
                 href="https://github.com/rsx-xxx/polka"
@@ -694,64 +694,42 @@ export function AccountSettings({ user }: { user: PublicUser }) {
                 <span>rsx-xxx/polka</span>
               </a>
             </div>
-            <p className="text-[11px] text-fg-subtle">
+            <p className="text-xs text-fg-subtle max-w-md">
               {lang === "ru"
-                ? "Android-приложение автоматически проверяет последнюю версию в фоне и предлагает установить APK."
-                : "The Android app automatically checks for the latest release in the background and installs the signed APK."}
+                ? "Отсканируйте QR-код на телефоне или скачайте последний подписанный APK напрямую с GitHub Releases."
+                : "Scan the QR code on your phone or download the latest signed APK directly from GitHub Releases."}
             </p>
-          </div>
-          <button
-            type="button"
-            disabled={checkingUpdate}
-            onClick={handleCheckUpdates}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-3.5 py-2 text-xs font-medium text-fg hover:border-accent hover:text-accent cursor-pointer disabled:opacity-50 transition-colors"
-          >
-            {checkingUpdate ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Download className="h-3.5 w-3.5 text-accent" />
-            )}
-            <span>
-              {lang === "ru" ? "Проверить обновления" : "Check for updates"}
-            </span>
-          </button>
-        </div>
-
-        {updateInfo && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-bg px-3.5 py-2.5 text-xs">
-            {updateInfo.error ? (
-              <span className="text-danger">{updateInfo.error}</span>
-            ) : (
-              <>
-                <span className="text-fg-muted">
-                  {lang === "ru"
-                    ? `Последний релиз: ${updateInfo.tag}`
-                    : `Latest release: ${updateInfo.tag}`}
+            <div className="pt-1">
+              <a
+                href="https://github.com/rsx-xxx/polka/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg hover:opacity-90 transition-opacity"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>
+                  {lang === "ru" ? "Скачать последний релиз (APK)" : "Download latest release (APK)"}
                 </span>
-                <div className="flex items-center gap-2">
-                  {updateInfo.apkUrl && (
-                    <a
-                      href={updateInfo.apkUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-accent-fg hover:opacity-90"
-                    >
-                      <span>{lang === "ru" ? "Скачать APK" : "Download APK"}</span>
-                    </a>
-                  )}
-                  <a
-                    href={updateInfo.htmlUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-fg-subtle hover:text-accent"
-                  >
-                    GitHub →
-                  </a>
-                </div>
-              </>
-            )}
+              </a>
+            </div>
           </div>
-        )}
+
+          <div className="flex flex-col items-center gap-1.5 shrink-0">
+            <div className="rounded-lg border border-border-strong bg-white p-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=6&data=https%3A%2F%2Fgithub.com%2Frsx-xxx%2Fpolka%2Freleases%2Flatest"
+                alt="QR code for latest Polka Android release"
+                width={112}
+                height={112}
+                className="h-28 w-28"
+              />
+            </div>
+            <span className="font-mono text-[10px] text-fg-subtle">
+              {lang === "ru" ? "QR для Android" : "Scan for Android"}
+            </span>
+          </div>
+        </div>
       </section>
 
       {/* BoardGameGeek Account Sync */}

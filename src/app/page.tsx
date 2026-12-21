@@ -1,19 +1,39 @@
-import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getAllPublicShelves, getShelfDataByUsername } from "@/lib/queries";
 import { TopBar } from "@/components/top-bar";
 import { ShelfExplorer } from "@/components/shelf-explorer";
+import { LandingPage } from "@/components/landing-page";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const currentUser = await getCurrentUser();
-  const [shelves, shelfData] = await Promise.all([
+  const [currentUser, shelves] = await Promise.all([
+    getCurrentUser(),
     getAllPublicShelves(),
-    getShelfDataByUsername(undefined, currentUser?.id ?? null),
   ]);
 
-  if (!shelfData) notFound();
+  if (!currentUser) {
+    return (
+      <main className="min-h-screen">
+        <TopBar currentUser={null} activeOwner={null} shelves={shelves} />
+        <LandingPage shelves={shelves} />
+      </main>
+    );
+  }
+
+  const shelfData = await getShelfDataByUsername(
+    currentUser.username,
+    currentUser.id
+  );
+
+  if (!shelfData) {
+    return (
+      <main className="min-h-screen">
+        <TopBar currentUser={currentUser} activeOwner={null} shelves={shelves} />
+        <LandingPage shelves={shelves} />
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen">

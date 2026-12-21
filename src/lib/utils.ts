@@ -5,6 +5,18 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/**
+ * Always prefers the English game title whenever present; falls back to Russian only for RU-only games.
+ */
+export function displayGameTitle(
+  titleEn?: string | null,
+  titleRu?: string | null
+): string {
+  const en = (titleEn || "").trim();
+  if (en) return en;
+  return (titleRu || "").trim() || "Untitled";
+}
+
 export function slugify(input: string): string {
   const translitMap: Record<string, string> = {
     а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "yo", ж: "zh",

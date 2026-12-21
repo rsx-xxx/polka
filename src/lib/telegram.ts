@@ -364,7 +364,7 @@ export function buildGameNightCard(
     lines.push(``);
     lines.push(`<b>Подходят на ${event.targetPlayers}P (${candidates.length}):</b>`);
     top.forEach((c, idx) => {
-      const title = escapeHtml(c.game.titleRu || c.game.titleEn);
+      const title = escapeHtml(c.game.titleEn || c.game.titleRu || "Untitled");
       const picked = chosenSet.has(c.game.id) ? "✅ " : "";
       const best = c.isBest ? " 🏆" : "";
       const timeEmoji = c.game.playTimeMin <= 30 ? "⚡" : c.game.playTimeMin <= 90 ? "⏱" : "🕰";
@@ -390,7 +390,7 @@ export function buildGameNightCard(
   const quickVoteGames = top.slice(0, 3);
   if (quickVoteGames.length > 0) {
     const row: Array<Record<string, unknown>> = quickVoteGames.map((c) => {
-      const rawName = c.game.titleRu || c.game.titleEn;
+      const rawName = c.game.titleEn || c.game.titleRu || "Untitled";
       const shortName = rawName.length > 16 ? `${rawName.slice(0, 15)}…` : rawName;
       return {
         text: `👍 ${shortName}${c.votes > 0 ? ` (${c.votes})` : ""}`,

@@ -43,7 +43,7 @@ import type { PublicUser } from "@/lib/auth";
 import type { ShelfGameDTO, WishlistRecommendationDTO } from "@/lib/queries";
 import type { PlayResult } from "@/db/schema";
 import type { PublicEvent } from "@/lib/auth";
-import { cn, computeEffectivePlayers, formatPlayers, formatWeight } from "@/lib/utils";
+import { displayGameTitle, cn, computeEffectivePlayers, formatPlayers, formatWeight } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
 import { CmdImportModal, type CandidateWithStatus } from "./cmd-import-modal";
 
@@ -538,7 +538,7 @@ export function ShelfExplorer({
           break;
         case "title":
         default:
-          cmp = pick(a.titleEn, a.titleRu).localeCompare(pick(b.titleEn, b.titleRu));
+          cmp = displayGameTitle(a.titleEn, a.titleRu).localeCompare(displayGameTitle(b.titleEn, b.titleRu));
           break;
       }
       return cmp !== 0 ? cmp * dir : a.titleEn.localeCompare(b.titleEn);
@@ -618,7 +618,7 @@ export function ShelfExplorer({
       );
       setInlineFeedback(
         lang === "ru"
-          ? `Добавлено на полку: ${item.titleRu || item.titleEn}`
+          ? `Добавлено на полку: ${item.titleEn || item.titleRu}`
           : `Added to shelf: ${item.titleEn}`
       );
       router.refresh();
@@ -1457,7 +1457,7 @@ export function ShelfExplorer({
                       <div className="flex flex-1 flex-col justify-between p-3.5 space-y-3">
                         <div className="space-y-1">
                           <h3 className="text-[15px] font-semibold tracking-tight text-fg leading-snug line-clamp-1 group-hover:text-accent transition-colors">
-                            {pick(game.titleEn, game.titleRu)}
+                            {displayGameTitle(game.titleEn, game.titleRu)}
                           </h3>
                           {(() => {
                             const raw = pick(game.taglineEn, game.taglineRu);
@@ -1815,7 +1815,7 @@ export function ShelfExplorer({
                     )}
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <p className="truncate text-xs font-semibold text-fg">
-                        {pick(rec.titleEn, rec.titleRu)}
+                        {displayGameTitle(rec.titleEn, rec.titleRu)}
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-fg-subtle">
                         {rec.fromUsername && (
@@ -1912,7 +1912,7 @@ export function ShelfExplorer({
                         onClick={() => setSelectedGameSlug(game.slug)}
                         className="text-left text-[15px] font-semibold tracking-tight text-fg leading-snug line-clamp-1 hover:text-accent cursor-pointer"
                       >
-                        {pick(game.titleEn, game.titleRu)}
+                        {displayGameTitle(game.titleEn, game.titleRu)}
                       </button>
                       <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-fg-subtle tabular-nums">
                         <span>
@@ -2155,7 +2155,7 @@ export function ShelfExplorer({
                         }}
                         className="truncate text-fg hover:text-accent text-left cursor-pointer"
                       >
-                        {pick(g.titleEn, g.titleRu)}
+                        {displayGameTitle(g.titleEn, g.titleRu)}
                       </button>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="font-mono text-xs text-fg-muted tabular-nums">
@@ -2215,7 +2215,7 @@ export function ShelfExplorer({
                           )}
                         </div>
                         <span className="truncate text-xs font-medium text-fg">
-                          {pick(g.titleEn, g.titleRu)}
+                          {displayGameTitle(g.titleEn, g.titleRu)}
                         </span>
                       </Link>
                     ))}
@@ -2507,7 +2507,7 @@ export function ShelfExplorer({
                               onClick={() => {
                                 setNightGameId(String(g.id));
                                 if (!nightTitle.trim()) {
-                                  setNightTitle(`${pick(g.titleEn, g.titleRu)} Night`);
+                                  setNightTitle(`${displayGameTitle(g.titleEn, g.titleRu)} Night`);
                                 }
                               }}
                               className={cn(
@@ -2533,7 +2533,7 @@ export function ShelfExplorer({
                               </div>
                               <div className="min-w-0 flex-1">
                                 <div className="truncate text-xs font-medium text-fg">
-                                  {pick(g.titleEn, g.titleRu)}
+                                  {displayGameTitle(g.titleEn, g.titleRu)}
                                 </div>
                                 <div className="font-mono text-[10px] text-fg-subtle tabular-nums">
                                   {formatPlayers(eff.minP, eff.maxP)} · {g.playTimeMin}m
@@ -2902,7 +2902,7 @@ export function ShelfExplorer({
                         onClick={() =>
                           handleAddEventToCalendar(
                             ev,
-                            linkedGame ? pick(linkedGame.titleEn, linkedGame.titleRu) : undefined
+                            linkedGame ? displayGameTitle(linkedGame.titleEn, linkedGame.titleRu) : undefined
                           )
                         }
                         title={lang === "ru" ? "Добавить в календарь" : "Add to Calendar"}

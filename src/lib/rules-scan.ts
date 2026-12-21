@@ -41,7 +41,7 @@ export async function scanGameRules(gameId: number): Promise<number> {
           language: rb.language,
           category: target.isExpansion ? "expansion" : rb.category,
           title: target.isExpansion
-            ? `[${target.titleRu || target.titleEn}] ${rb.title}`
+            ? `[${target.titleEn || target.titleRu}] ${rb.title}`
             : rb.title,
           urlOrPath: rb.urlOrPath,
           type: rb.type,

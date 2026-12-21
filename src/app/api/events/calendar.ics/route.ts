@@ -74,7 +74,7 @@ export async function GET(req: Request) {
       : new Date(start.getTime() + (ev.maxDurationMin || 180) * 60 * 1000);
     const g = ev.gameId ? gameMap.get(ev.gameId) : null;
     const descParts = [
-      g ? `Game: ${g.titleRu || g.titleEn}` : null,
+      g ? `Game: ${g.titleEn || g.titleRu}` : null,
       ev.notes || null,
       `RSVP & Vote: ${appOrigin}/night/${ev.slug}`,
     ].filter(Boolean);

@@ -1068,7 +1068,7 @@ private fun AccountTab(
                         onClick = {
                             openInCustomTab(
                                 context,
-                                "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/api/auth/mobile-callback"
+                                "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/login?mobile=1"
                             )
                         },
                         modifier = Modifier.fillMaxWidth(),

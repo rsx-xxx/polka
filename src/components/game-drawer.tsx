@@ -34,7 +34,7 @@ import {
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
 import { aggregateSleeves, formatMm, labelSleeveSize, type SleeveSpec } from "@/lib/sleeves";
-import { cn, computeEffectivePlayers, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
+import { displayGameTitle, cn, computeEffectivePlayers, formatPlayers, formatWeight, weightLabel } from "@/lib/utils";
 import { MarkdownView } from "./markdown-view";
 import { BggLogo, PdfLogo, SourceLogo, TelegramLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
 import { CommentsSection } from "./comments-section";
@@ -466,7 +466,7 @@ export function GameDetailDrawer({
         ...r,
         category: "expansion" as const,
         expId: e.id,
-        expTitle: pick(e.titleEn, e.titleRu),
+        expTitle: displayGameTitle(e.titleEn, e.titleRu),
         expYear: e.yearPublished ?? null,
         expCoverUrl: e.coverUrl ?? null,
       }))
@@ -679,7 +679,7 @@ export function GameDetailDrawer({
             <div className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-border bg-bg/92 px-5 py-3.5 backdrop-blur-md">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="truncate text-sm font-semibold text-fg">
-                  {pick(game.titleEn, game.titleRu)}
+                  {displayGameTitle(game.titleEn, game.titleRu)}
                 </span>
                 {game.yearPublished && (
                   <span className="font-mono text-xs text-fg-subtle tabular-nums">
@@ -771,7 +771,7 @@ export function GameDetailDrawer({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h2 className="text-xl font-semibold tracking-tight text-fg">
-                        {pick(game.titleEn, game.titleRu)}
+                        {displayGameTitle(game.titleEn, game.titleRu)}
                       </h2>
                       {game.titleRu && game.titleEn !== game.titleRu && (
                         <p className="text-xs text-fg-subtle mt-0.5">
@@ -1522,7 +1522,7 @@ export function GameDetailDrawer({
                               .filter((b) => b.id !== game.id)
                               .map((b) => (
                                 <option key={b.id} value={b.id}>
-                                  {pick(b.titleEn, b.titleRu)}
+                                  {displayGameTitle(b.titleEn, b.titleRu)}
                                 </option>
                               ))}
                           </select>
@@ -1613,7 +1613,7 @@ export function GameDetailDrawer({
                             )}
                             <div className="min-w-0 flex-1">
                               <p className="truncate text-xs font-medium text-fg">
-                                {pick(sim.titleEn, sim.titleRu)}
+                                {displayGameTitle(sim.titleEn, sim.titleRu)}
                               </p>
                               <p className="truncate font-mono text-[10px] text-fg-subtle">
                                 {sharedMechs.length > 0
@@ -1993,7 +1993,7 @@ export function GameDetailDrawer({
                                 </div>
                                 <div className="min-w-0 flex-1 space-y-0.5">
                                   <div className="truncate font-medium text-fg group-hover:text-accent transition-colors">
-                                    {pick(exp.titleEn, exp.titleRu)}
+                                    {displayGameTitle(exp.titleEn, exp.titleRu)}
                                   </div>
                                   <div className="flex items-center gap-2 font-mono text-[10px] text-fg-subtle tabular-nums">
                                     <span>{formatPlayers(exp.minPlayers, exp.maxPlayers)}P</span>
@@ -2044,7 +2044,7 @@ export function GameDetailDrawer({
                                 <div className="space-y-1.5 min-w-0">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <h4 className="text-sm font-semibold text-fg">
-                                      {pick(inspected.titleEn, inspected.titleRu)}
+                                      {displayGameTitle(inspected.titleEn, inspected.titleRu)}
                                     </h4>
                                     {inspected.yearPublished && (
                                       <span className="font-mono text-[11px] text-fg-subtle">
@@ -2194,7 +2194,7 @@ export function GameDetailDrawer({
                               ) : (
                                 <Plus className="h-3 w-3 text-accent shrink-0" />
                               )}
-                              <span>{pick(exp.titleEn, exp.titleRu)}</span>
+                              <span>{displayGameTitle(exp.titleEn, exp.titleRu)}</span>
                             </button>
                             <button
                               type="button"
@@ -2331,7 +2331,7 @@ export function GameDetailDrawer({
                           }}
                           className="inline-flex items-center gap-1 rounded-md border border-accent/30 bg-bg px-2 py-0.5 text-[11px] text-fg hover:border-accent hover:text-accent cursor-pointer transition-colors"
                         >
-                          <span className="truncate max-w-[160px]">{pick(exp.titleEn, exp.titleRu)}</span>
+                          <span className="truncate max-w-[160px]">{displayGameTitle(exp.titleEn, exp.titleRu)}</span>
                           {expRule && <BookOpen className="h-2.5 w-2.5 text-accent shrink-0" />}
                         </button>
                       );
@@ -3179,7 +3179,7 @@ export function GameDetailDrawer({
                               >
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <span className="truncate font-medium text-fg">
-                                    {pick(exp.titleEn, exp.titleRu)}
+                                    {displayGameTitle(exp.titleEn, exp.titleRu)}
                                   </span>
                                   {!exp.isOwned && (
                                     <span className="font-mono text-[9px] uppercase text-fg-subtle">

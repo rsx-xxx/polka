@@ -127,13 +127,13 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       if (wishlist) {
         setFeedback(
           lang === "ru"
-            ? `Добавлено в вишлист: ${item.titleRu || item.titleEn}`
+            ? `Добавлено в вишлист: ${item.titleEn || item.titleRu}`
             : `Added to Wishlist: ${item.titleEn}`
         );
       } else if (data.markedOwned) {
         setFeedback(
           lang === "ru"
-            ? `Отмечено как «Есть на полке»: ${item.titleRu || item.titleEn}`
+            ? `Отмечено как «Есть на полке»: ${item.titleEn || item.titleRu}`
             : `Marked as owned: ${item.titleEn}`
         );
       } else {
@@ -273,7 +273,7 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
       setCreatedCustom(data.game);
       setFeedback(
         lang === "ru"
-          ? `Своя игра добавлена на полку: ${data.game.titleRu || data.game.titleEn}`
+          ? `Своя игра добавлена на полку: ${data.game.titleEn || data.game.titleRu}`
           : `Custom game added to shelf: ${data.game.titleEn}`
       );
       setCTitleEn("");

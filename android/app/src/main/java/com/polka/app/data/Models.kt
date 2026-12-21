@@ -103,7 +103,7 @@ data class ExpansionItem(
     val sleeves: List<SleeveSpec>,
     val rulebooks: List<RulebookItem>,
 ) {
-    fun displayTitle(): String = titleRu ?: titleEn
+    fun displayTitle(): String = titleEn.takeIf { it.isNotBlank() && it != "Untitled" } ?: titleRu ?: "Untitled"
 }
 
 data class GameItem(
@@ -140,7 +140,7 @@ data class GameItem(
     val expansions: List<ExpansionItem>,
     val rulebooks: List<RulebookItem>,
 ) {
-    fun displayTitle(): String = titleRu ?: titleEn
+    fun displayTitle(): String = titleEn.takeIf { it.isNotBlank() && it != "Untitled" } ?: titleRu ?: "Untitled"
     fun displayTagline(): String? = taglineRu ?: taglineEn
     fun displayDesc(): String? = descRu ?: descEn
     fun displayNotes(): String? = hostNotesRu ?: hostNotesEn
@@ -176,7 +176,7 @@ data class SearchCandidate(
     val yearPublished: Int?,
     val coverUrl: String?,
 ) {
-    fun displayTitle(): String = titleRu ?: titleEn
+    fun displayTitle(): String = titleEn.takeIf { it.isNotBlank() && it != "Untitled" } ?: titleRu ?: "Untitled"
 }
 
 data class ShelfPayload(

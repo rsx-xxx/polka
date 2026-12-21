@@ -16,7 +16,7 @@ import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
 import type { Player } from "@/db/schema";
 import { SCORE_TEMPLATES, computePlayerTotal } from "@/lib/score-templates";
-import { cn } from "@/lib/utils";
+import { displayGameTitle, cn } from "@/lib/utils";
 
 interface PlayerColumnState {
   id: string;
@@ -264,7 +264,7 @@ export function ScoreCalculator({
           </Link>
           <div>
             <h1 className="text-lg font-semibold text-fg">
-              {pick(game.titleEn, game.titleRu)} · {t("scoreCalculator")}
+              {displayGameTitle(game.titleEn, game.titleRu)} · {t("scoreCalculator")}
             </h1>
             <p className="font-mono text-xs text-fg-subtle">
               {template
@@ -295,7 +295,7 @@ export function ScoreCalculator({
             {lang === "ru" ? "Дополнения в партии:" : "Expansions in play:"}
           </span>
           {ownedExpansions.map((exp) => {
-            const label = pick(exp.titleEn, exp.titleRu);
+            const label = displayGameTitle(exp.titleEn, exp.titleRu);
             const on = selectedExpansions.includes(exp.titleEn);
             return (
               <button

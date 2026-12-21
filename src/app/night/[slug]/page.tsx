@@ -46,7 +46,7 @@ export async function generateMetadata({
     ? `${start.toISOString().slice(11, 16)}–${end.toISOString().slice(11, 16)}`
     : start.toISOString().slice(11, 16);
   const linked = ev.gameId ? nightData.games.find((g) => g.id === ev.gameId) : null;
-  const gameTitle = linked ? linked.titleRu || linked.titleEn : null;
+  const gameTitle = linked ? linked.titleEn || linked.titleRu : null;
   const players =
     Array.isArray(ev.invitedPlayers) && ev.invitedPlayers.length > 0
       ? ev.invitedPlayers.join(", ")

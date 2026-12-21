@@ -16,7 +16,7 @@ import {
 import { useUI } from "@/lib/i18n";
 import type { PublicUser, PublicEvent } from "@/lib/auth";
 import type { ShelfGameDTO } from "@/lib/queries";
-import { cn, formatPlayers, formatWeight } from "@/lib/utils";
+import { displayGameTitle, cn, formatPlayers, formatWeight } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
 import { CommentsSection } from "./comments-section";
 import { triggerTelegramHaptic } from "./telegram-webapp-bridge";
@@ -345,7 +345,7 @@ export function GameNightPoll({
                       onClick={() => setDrawerGame(game)}
                       className="truncate text-sm font-semibold text-fg hover:text-accent text-left cursor-pointer"
                     >
-                      {pick(game.titleEn, game.titleRu)}
+                      {displayGameTitle(game.titleEn, game.titleRu)}
                     </button>
                     {isBest && (
                       <span className="inline-flex items-center gap-0.5 rounded bg-accent-muted px-1.5 py-0.5 font-mono text-[10px] text-accent shrink-0">

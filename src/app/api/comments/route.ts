@@ -40,7 +40,7 @@ function resolveTargetOwner(targetType: "game" | "event", targetId: number): {
       ownerId: row.ownerId,
       ownerUsername: row.ownerUsername,
       hideOtherComments: Boolean(row.hideOtherComments),
-      title: row.titleRu || row.titleEn,
+      title: row.titleEn || row.titleRu || "Untitled",
       url: `${appUrl}/u/${row.ownerUsername}?game=${encodeURIComponent(row.slug)}`,
     };
   }

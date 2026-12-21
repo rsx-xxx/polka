@@ -103,6 +103,41 @@ class PolkaApi(context: Context) {
 
     companion object {
         /**
+         * Parses a personal one-tap connect link in either format:
+         * - https://polka.deltaclans.win/app/connect/<token>
+         * - polka://connect?server=https://polka.deltaclans.win&token=<token>
+         * Returns Pair(serverOrigin, token) or null.
+         */
+        fun parseConnectLink(raw: String): Pair<String, String>? {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return null
+            return runCatching {
+                val uri = android.net.Uri.parse(trimmed)
+                if (uri.scheme.equals("polka", ignoreCase = true) && uri.host.equals("connect", ignoreCase = true)) {
+                    val server = uri.getQueryParameter("server")?.trim()?.trimEnd('/') ?: return null
+                    val token = uri.getQueryParameter("token")?.trim() ?: return null
+                    if (token.length < 8) return null
+                    val parsedServer = android.net.Uri.parse(server)
+                    if (parsedServer.scheme !in listOf("https", "http") || parsedServer.host.isNullOrBlank()) return null
+                    val origin = "${parsedServer.scheme}://${parsedServer.host}" +
+                        if (parsedServer.port > 0) ":${parsedServer.port}" else ""
+                    origin to token
+                } else if (uri.scheme in listOf("https", "http") && !uri.host.isNullOrBlank()) {
+                    val segs = uri.pathSegments ?: emptyList()
+                    if (segs.size >= 3 && segs[0] == "app" && segs[1] == "connect" && segs[2].trim().length >= 8) {
+                        val origin = "${uri.scheme}://${uri.host}" +
+                            if (uri.port > 0) ":${uri.port}" else ""
+                        origin to segs[2].trim()
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }.getOrNull()
+        }
+
+        /**
          * Parses an invite link in either format:
          * - https://polka.deltaclans.win/join/<code>
          * - polka://join?server=https://polka.deltaclans.win&code=<code>

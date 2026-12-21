@@ -23,7 +23,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -58,6 +60,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.polka.app.data.InviteInfo
 import com.polka.app.data.LocalGame
 import com.polka.app.data.LocalShelfStore
@@ -74,6 +79,7 @@ fun LocalModeScreen(
     onCloudConnected: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val store = remember { LocalShelfStore(context.applicationContext) }
     var games by remember { mutableStateOf(store.load()) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -81,8 +87,61 @@ fun LocalModeScreen(
     var showShareDialog by remember { mutableStateOf(false) }
     var showInviteDialog by remember { mutableStateOf(false) }
     var initialInviteInput by remember { mutableStateOf("") }
+    var connectingQr by remember { mutableStateOf(false) }
 
     val ru = appLang == "ru"
+
+    fun handleScannedOrPastedLink(raw: String) {
+        val connectParsed = PolkaApi.parseConnectLink(raw)
+        if (connectParsed != null) {
+            connectingQr = true
+            scope.launch {
+                api.exchangeConnectToken(connectParsed.first, connectParsed.second)
+                    .onSuccess { username ->
+                        connectingQr = false
+                        Toast.makeText(
+                            context,
+                            if (username.isNotBlank()) "Connected as @$username" else "Connected to Polka cloud",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        onCloudConnected()
+                    }
+                    .onFailure { err ->
+                        connectingQr = false
+                        Toast.makeText(
+                            context,
+                            err.message ?: if (ru) "Ссылка устарела" else "Connect link expired",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+            }
+            return
+        }
+        initialInviteInput = raw
+        showInviteDialog = true
+    }
+
+    fun launchQrScanner() {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        val scanner = GmsBarcodeScanning.getClient(context, options)
+        scanner.startScan()
+            .addOnSuccessListener { barcode ->
+                val raw = barcode.rawValue?.trim()
+                if (!raw.isNullOrBlank()) {
+                    handleScannedOrPastedLink(raw)
+                }
+            }
+            .addOnFailureListener { err ->
+                Toast.makeText(
+                    context,
+                    err.message ?: if (ru) "Не удалось открыть сканер QR" else "Could not open QR scanner",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+    }
 
     LaunchedEffect(pendingInviteLink) {
         if (!pendingInviteLink.isNullOrBlank()) {
@@ -122,13 +181,10 @@ fun LocalModeScreen(
                             contentDescription = if (ru) "Поделиться" else "Share",
                         )
                     }
-                    IconButton(onClick = {
-                        initialInviteInput = ""
-                        showInviteDialog = true
-                    }) {
+                    IconButton(onClick = { launchQrScanner() }) {
                         Icon(
-                            Icons.Default.Cloud,
-                            contentDescription = if (ru) "Подключиться к облаку" else "Connect to cloud",
+                            Icons.Default.QrCodeScanner,
+                            contentDescription = if (ru) "Сканировать QR" else "Scan QR",
                         )
                     }
                 },
@@ -172,28 +228,46 @@ fun LocalModeScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = if (ru) "Облако по приглашению" else "Invite-only cloud",
+                                text = if (ru) "Войти в облако" else "Sign in to Cloud",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                         Text(
                             text = if (ru) {
-                                "По умолчанию игры хранятся локально на телефоне. Чтобы подключиться к общему облаку с друзьями, используйте ссылку-приглашение."
+                                "Отсканируйте QR из Настроек на сайте или из Telegram-бота (/app), либо вставьте ссылку-приглашение от друга."
                             } else {
-                                "By default your shelf is stored locally on this device. To join a shared cloud with friends, connect using an invite link."
+                                "Scan the QR code from Web Settings or the Telegram bot (/app) to sign in instantly, or paste a friend's invite link."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Button(
+                            enabled = !connectingQr,
+                            onClick = { launchQrScanner() },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            if (connectingQr) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (ru) "Подключение..." else "Connecting...")
+                            } else {
+                                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (ru) "Сканировать QR-код" else "Scan QR code")
+                            }
+                        }
                         OutlinedButton(
+                            enabled = !connectingQr,
                             onClick = {
                                 initialInviteInput = ""
                                 showInviteDialog = true
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(if (ru) "Подключиться по ссылке-приглашению" else "Connect with invite link")
+                            Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (ru) "Вставить ссылку входа / приглашения" else "Paste connect or invite link")
                         }
                     }
                 }
@@ -525,12 +599,30 @@ fun InviteConnectDialog(
     var error by remember { mutableStateOf<String?>(null) }
 
     fun verifyLink() {
+        val connectParsed = PolkaApi.parseConnectLink(inviteLink)
+        if (connectParsed != null) {
+            busy = true
+            error = null
+            scope.launch {
+                api.exchangeConnectToken(connectParsed.first, connectParsed.second)
+                    .onSuccess {
+                        busy = false
+                        onConnected()
+                    }
+                    .onFailure { err ->
+                        error = err.message ?: if (ru) "Ссылка входа устарела" else "Connect link expired"
+                        busy = false
+                    }
+            }
+            return
+        }
+
         val parsed = PolkaApi.parseInviteLink(inviteLink)
         if (parsed == null) {
             error = if (ru) {
-                "Нужна ссылка-приглашение вида https://.../join/код"
+                "Нужна ссылка входа (/app/connect/...) или приглашения (/join/...)"
             } else {
-                "A valid invite link (https://.../join/code) is required"
+                "Enter a valid connect link (/app/connect/...) or invite link (/join/...)"
             }
             return
         }

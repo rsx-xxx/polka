@@ -131,8 +131,8 @@ class PolkaApi(context: Context) {
     companion object {
         /**
          * Parses a personal one-tap connect link in either format:
-         * - https://polka.deltaclans.win/app/connect/<token>
-         * - polka://connect?server=https://polka.deltaclans.win&token=<token>
+         * - https://polka.example.com/app/connect/<token>
+         * - polka://connect?server=https://polka.example.com&token=<token>
          * Returns Pair(serverOrigin, token) or null.
          */
         fun parseConnectLink(raw: String): Pair<String, String>? {
@@ -166,8 +166,8 @@ class PolkaApi(context: Context) {
 
         /**
          * Parses an invite link in either format:
-         * - https://polka.deltaclans.win/join/<code>
-         * - polka://join?server=https://polka.deltaclans.win&code=<code>
+         * - https://polka.example.com/join/<code>
+         * - polka://join?server=https://polka.example.com&code=<code>
          * Returns Pair(serverOrigin, inviteCode) or null if invalid / missing code.
          */
         fun parseInviteLink(raw: String): Pair<String, String>? {

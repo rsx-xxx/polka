@@ -272,9 +272,6 @@ data class ReleaseInfo(
 
 /** Address of the server the app is connected to; the build-time URL is only a fallback. */
 object PolkaServer {
-    // Hosts the service has moved away from, mapped to their replacement.
-    private val movedHosts = mapOf("wiki.deltaclans.win" to "polka.deltaclans.win")
-
     @Volatile
     private var connectedUrl: String = ""
 
@@ -285,12 +282,7 @@ object PolkaServer {
         connectedUrl = currentAddress(url)
     }
 
-    fun currentAddress(url: String): String {
-        val clean = url.trim().trimEnd('/')
-        val host = clean.substringAfter("://").substringBefore('/')
-        val movedTo = movedHosts[host.lowercase()] ?: return clean
-        return clean.replaceFirst(host, movedTo)
-    }
+    fun currentAddress(url: String): String = url.trim().trimEnd('/')
 }
 
 /** Smaller variant of a proxied cover, for list rows and icons. */

@@ -71,7 +71,7 @@ async function persistTelegramCdnImage(url: string, userId: number, idx: number)
     const ext = ALLOWED_TYPES[ct] || "jpg";
     const bytes = Buffer.from(await res.arrayBuffer());
     if (bytes.length === 0 || bytes.length > MAX_BYTES || !isValidImageBytes(bytes)) return url;
-    const filename = `tg-${userId}-${Date.now()}-${idx}.${ext}`;
+    const filename = `c-${userId}-${Date.now() + idx}.${ext}`;
     fs.writeFileSync(/*turbopackIgnore: true*/ path.join(coversDir(), filename), bytes);
     return `/api/covers/${filename}`;
   } catch {

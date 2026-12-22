@@ -250,7 +250,7 @@ function buildHourlyPollOptions(startHour: number, endHour: number): string[] {
     const emoji = CLOCK_EMOJIS[h] || "🕐";
     opts.push(`${emoji} ${String(h).padStart(2, "0")}:00`);
   }
-  opts.push("N/A");
+  opts.push("❌ N/A");
   return opts;
 }
 
@@ -1267,7 +1267,7 @@ export async function POST(req: Request) {
       }
       const pSuffix = players > 0 ? ` (${players >= 6 ? "6+" : players}P)` : "";
       const days = selected.map((o) => dayOptionFromOffset(o));
-      const opts = [...days.map((d) => `📅 ${d.label}`), "N/A"];
+      const opts = [...days.map((d) => `📅 ${d.label}`), "❌ N/A"];
       const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
         chat_id: chatId,
         question: formatMultiDayPollQuestion(days.map((d) => d.date), pSuffix),
@@ -1293,7 +1293,7 @@ export async function POST(req: Request) {
       const weekOffset = Math.max(0, Number(parts[3]) || 0);
       const pSuffix = players > 0 ? ` (${players >= 6 ? "6+" : players}P)` : "";
       const days = getUpcomingDayOptions(weekOffset);
-      const opts = [...days.map((d) => `📅 ${d.label}`), "N/A"];
+      const opts = [...days.map((d) => `📅 ${d.label}`), "❌ N/A"];
       const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
         chat_id: chatId,
         question: formatMultiDayPollQuestion(days.map((d) => d.date), pSuffix),
@@ -1911,7 +1911,7 @@ export async function POST(req: Request) {
             .map((o, idx) =>
               /^\p{Emoji}/u.test(o) ? o.slice(0, 100) : `${numEmojis[idx] || "🔹"} ${o}`.slice(0, 100)
             );
-          if (!hasNa) opts.push("N/A");
+          if (!hasNa) opts.push("❌ N/A");
           await tgApi("sendPoll", {
             chat_id: msg.chat.id,
             question: `🎲 ${question}`.slice(0, 290),

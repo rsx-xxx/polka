@@ -375,10 +375,102 @@ function buildPollWizardDateCard(players = 0, weekOffset = 0): {
           { text: `📅 ${days[6].label}`, callback_data: `pollwiz:d:${days[6].key}:${players}` },
         ],
         navRow,
-        [{ text: "🗓 Опрос: какой день удобнее? (+ N/A)", callback_data: `pollwiz:days:${players}:${safeWeek}` }],
+        [{ text: "✅ Выбрать несколько дней", callback_data: `pollwiz:m:${players}:${safeWeek}:` }],
+        [{ text: "🗓 Опрос: вся эта неделя (+ N/A)", callback_data: `pollwiz:days:${players}:${safeWeek}` }],
         [{ text: "← Число игроков", callback_data: "menu:poll" }],
       ],
     },
+  };
+}
+
+function parseSelectedDayOffsets(raw: string): number[] {
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const part of (raw || "").split(",")) {
+    const n = Number(part);
+    if (Number.isInteger(n) && n >= 0 && n <= 365 && !seen.has(n)) {
+      seen.add(n);
+      out.push(n);
+    }
+  }
+  return out.sort((a, b) => a - b).slice(0, 10);
+}
+
+function dayOptionFromOffset(offset: number): { key: string; label: string; date: Date } {
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+  return formatDayOption(d, now);
+}
+
+function buildPollWizardMultiDateCard(
+  players = 0,
+  weekOffset = 0,
+  selectedOffsets: number[] = []
+): {
+  text: string;
+  reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
+} {
+  const safeWeek = Math.max(0, Math.min(52, Math.trunc(weekOffset) || 0));
+  const selected = Array.from(new Set(selectedOffsets)).sort((a, b) => a - b).slice(0, 10);
+  const selSet = new Set(selected);
+  const selStr = selected.join(",");
+  const pLabel = players > 0 ? ` · ${players >= 6 ? "6+" : players}P` : " · по опросу";
+  const weekLabel = safeWeek === 0 ? "" : ` · +${safeWeek} нед.`;
+
+  const toggleCb = (offset: number) => {
+    const next = selSet.has(offset)
+      ? selected.filter((x) => x !== offset)
+      : selected.length < 10
+        ? [...selected, offset].sort((a, b) => a - b)
+        : selected;
+    return `pollwiz:m:${players}:${safeWeek}:${next.join(",")}`;
+  };
+
+  const dayBtn = (i: number) => {
+    const offset = safeWeek * 7 + i;
+    const d = dayOptionFromOffset(offset);
+    return {
+      text: `${selSet.has(offset) ? "☑️" : "📅"} ${d.label}`,
+      callback_data: toggleCb(offset),
+    };
+  };
+
+  const navRow: Array<Record<string, unknown>> = [];
+  if (safeWeek > 0) {
+    navRow.push({ text: "◀ Пред. неделя", callback_data: `pollwiz:m:${players}:${safeWeek - 1}:${selStr}` });
+  }
+  if (safeWeek < 52) {
+    navRow.push({ text: "След. неделя ▶", callback_data: `pollwiz:m:${players}:${safeWeek + 1}:${selStr}` });
+  }
+
+  const chosenSummary =
+    selected.length > 0
+      ? `\nВыбрано (${selected.length}/10): ${selected.map((o) => dayOptionFromOffset(o).label).join(", ")}`
+      : "\n<i>Нажимайте на нужные дни (можно листать недели).</i>";
+
+  const rows: Array<Array<Record<string, unknown>>> = [
+    [dayBtn(0), dayBtn(1)],
+    [dayBtn(2), dayBtn(3)],
+    [dayBtn(4), dayBtn(5)],
+    [dayBtn(6)],
+    navRow,
+  ];
+  if (selected.length > 0) {
+    rows.push([
+      {
+        text: `📊 Создать опрос (${selected.length} дн. + N/A)`,
+        callback_data: `pollwiz:ms:${players}:${selStr}`,
+      },
+    ]);
+  }
+  rows.push([{ text: "← Выбор одного дня", callback_data: `pollwiz:w:${players}:${safeWeek}` }]);
+
+  return {
+    text: [
+      `📊 <b>Опрос по нескольким дням${pLabel}${weekLabel}</b>`,
+      chosenSummary,
+    ].join("\n"),
+    reply_markup: { inline_keyboard: rows },
   };
 }
 
@@ -1120,6 +1212,53 @@ export async function POST(req: Request) {
         reply_markup: card.reply_markup,
       });
       await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (data.startsWith("pollwiz:m:") && chatId && msgId) {
+      const parts = data.split(":");
+      const players = Math.max(0, Number(parts[2]) || 0);
+      const weekOffset = Math.max(0, Number(parts[3]) || 0);
+      const selected = parseSelectedDayOffsets(parts[4] || "");
+      const card = buildPollWizardMultiDateCard(players, weekOffset, selected);
+      await tgApi("editMessageText", {
+        chat_id: chatId,
+        message_id: msgId,
+        text: card.text,
+        parse_mode: "HTML",
+        reply_markup: card.reply_markup,
+      });
+      await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (data.startsWith("pollwiz:ms:") && chatId) {
+      const parts = data.split(":");
+      const players = Math.max(0, Number(parts[2]) || 0);
+      const selected = parseSelectedDayOffsets(parts[3] || "");
+      if (selected.length === 0) {
+        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Выберите хотя бы один день" });
+        return NextResponse.json({ ok: true });
+      }
+      const pSuffix = players > 0 ? ` (${players >= 6 ? "6+" : players}P)` : "";
+      const days = selected.map((o) => dayOptionFromOffset(o));
+      const opts = [...days.map((d) => `📅 ${d.label}`), "❌ Не смогу (N/A)"];
+      const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
+        chat_id: chatId,
+        question: `🎲 Когда собираемся на игротеку?${pSuffix}`,
+        options: opts,
+        is_anonymous: false,
+        allows_multiple_answers: true,
+        allows_revoting: true,
+      });
+      if (pollRes.ok) {
+        await tgApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: `📊 Опрос на ${days.length} дн. создан!`,
+        });
+      } else {
+        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Не удалось создать опрос" });
+      }
       return NextResponse.json({ ok: true });
     }
 

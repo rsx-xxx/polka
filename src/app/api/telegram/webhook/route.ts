@@ -396,6 +396,31 @@ function parseSelectedDayOffsets(raw: string): number[] {
   return out.sort((a, b) => a - b).slice(0, 10);
 }
 
+function formatSingleDayPollQuestion(d: Date, pSuffix = ""): string {
+  const prepDay = [
+    "в воскресенье",
+    "в понедельник",
+    "во вторник",
+    "в среду",
+    "в четверг",
+    "в пятницу",
+    "в субботу",
+  ][d.getDay()];
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  return `🎲 Настолки ${prepDay}, ${dd}.${mm}${pSuffix}?`;
+}
+
+function formatMultiDayPollQuestion(dates: Date[], pSuffix = ""): string {
+  if (dates.length === 1) return formatSingleDayPollQuestion(dates[0], pSuffix);
+  const parts = dates.map((d) => {
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    return `${dd}.${mm}`;
+  });
+  return `🎲 Настолки ${parts.join("/")}${pSuffix}?`;
+}
+
 function dayOptionFromOffset(offset: number): { key: string; label: string; date: Date } {
   const now = new Date();
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
@@ -1245,7 +1270,7 @@ export async function POST(req: Request) {
       const opts = [...days.map((d) => `📅 ${d.label}`), "❌ Не смогу (N/A)"];
       const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
         chat_id: chatId,
-        question: `🎲 Когда собираемся на игротеку?${pSuffix}`,
+        question: formatMultiDayPollQuestion(days.map((d) => d.date), pSuffix),
         options: opts,
         is_anonymous: false,
         allows_multiple_answers: true,
@@ -1271,7 +1296,7 @@ export async function POST(req: Request) {
       const opts = [...days.map((d) => `📅 ${d.label}`), "❌ Не смогу (N/A)"];
       const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
         chat_id: chatId,
-        question: `🎲 Когда собираемся на игротеку?${pSuffix}`,
+        question: formatMultiDayPollQuestion(days.map((d) => d.date), pSuffix),
         options: opts,
         is_anonymous: false,
         allows_multiple_answers: true,
@@ -1318,7 +1343,7 @@ export async function POST(req: Request) {
 
       const pollRes = await tgApi<{ poll?: TgPoll; message_id?: number }>("sendPoll", {
         chat_id: chatId,
-        question: `🎲 Игротека ${label}${pSuffix} — во сколько удобно?`,
+        question: formatSingleDayPollQuestion(scheduledAt, pSuffix),
         description: `📅 <tg-time unix="${startUnix}" format="wDt">${escapeHtml(label)} ${String(startH).padStart(2, "0")}:00</tg-time>`,
         description_parse_mode: "HTML",
         options: opts,

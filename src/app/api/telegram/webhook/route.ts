@@ -254,23 +254,58 @@ function buildHourlyPollOptions(startHour: number, endHour: number): string[] {
   return opts;
 }
 
-function getUpcomingDayOptions(): Array<{ key: string; label: string; date: Date }> {
-  const now = new Date();
+function formatDayOption(d: Date, now: Date): { key: string; label: string; date: Date } {
   const daysRu = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dow = daysRu[d.getDay()];
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfTarget = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((startOfTarget - startOfToday) / (24 * 60 * 60 * 1000));
+  const prefix = diffDays === 0 ? "Сегодня" : diffDays === 1 ? "Завтра" : dow;
+  return {
+    key: `${d.getFullYear()}-${mm}-${dd}`,
+    label: prefix === dow ? `${dow} ${dd}.${mm}` : `${prefix} (${dow} ${dd}.${mm})`,
+    date: d,
+  };
+}
+
+function getUpcomingDayOptions(weekOffset = 0): Array<{ key: string; label: string; date: Date }> {
+  const now = new Date();
+  const safeOffset = Math.max(0, Math.min(52, Math.trunc(weekOffset) || 0));
   const items: Array<{ key: string; label: string; date: Date }> = [];
-  for (let offset = 0; offset < 7; offset++) {
-    const d = new Date(now.getTime() + offset * 24 * 60 * 60 * 1000);
-    const dd = String(d.getDate()).padStart(2, "0");
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const dow = daysRu[d.getDay()];
-    const prefix = offset === 0 ? "Сегодня" : offset === 1 ? "Завтра" : dow;
-    items.push({
-      key: `${d.getFullYear()}-${mm}-${dd}`,
-      label: `${prefix} (${dow} ${dd}.${mm})`,
-      date: d,
-    });
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + safeOffset * 7 + i);
+    items.push(formatDayOption(d, now));
   }
   return items;
+}
+
+function parseDateKey(dateKey: string): { key: string; label: string; date: Date } | null {
+  const m = dateKey.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const da = Number(m[3]);
+  const d = new Date(y, mo - 1, da);
+  if (d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== da) return null;
+  return formatDayOption(d, new Date());
+}
+
+function buildPollWizardTimeKeyboard(dateKey: string, players: number) {
+  return {
+    inline_keyboard: [
+      [
+        { text: "☀️ 12:00 – 16:00", callback_data: `pollwiz:t:${dateKey}:12:16:${players}` },
+        { text: "🌆 15:00 – 20:00", callback_data: `pollwiz:t:${dateKey}:15:20:${players}` },
+      ],
+      [
+        { text: "🌙 18:00 – 23:00", callback_data: `pollwiz:t:${dateKey}:18:23:${players}` },
+        { text: "🕛 11:00 – 18:00", callback_data: `pollwiz:t:${dateKey}:11:18:${players}` },
+      ],
+      [{ text: "← Другая дата", callback_data: `pollwiz:p:${players}` }],
+    ],
+  };
 }
 
 function buildPollWizardPlayersCard(): {
@@ -301,17 +336,26 @@ function buildPollWizardPlayersCard(): {
   };
 }
 
-function buildPollWizardDateCard(players = 0): {
+function buildPollWizardDateCard(players = 0, weekOffset = 0): {
   text: string;
   reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
 } {
-  const days = getUpcomingDayOptions();
+  const safeWeek = Math.max(0, Math.min(52, Math.trunc(weekOffset) || 0));
+  const days = getUpcomingDayOptions(safeWeek);
   const pLabel = players > 0 ? ` · ${players >= 6 ? "6+" : players}P` : " · по опросу";
+  const weekLabel = safeWeek === 0 ? "" : ` · +${safeWeek} нед.`;
+  const navRow: Array<Record<string, unknown>> = [];
+  if (safeWeek > 0) {
+    navRow.push({ text: "◀ Пред. неделя", callback_data: `pollwiz:w:${players}:${safeWeek - 1}` });
+  }
+  if (safeWeek < 52) {
+    navRow.push({ text: "След. неделя ▶", callback_data: `pollwiz:w:${players}:${safeWeek + 1}` });
+  }
   return {
     text: [
-      `📊 <b>Быстрый опрос на игротеку${pLabel}</b>`,
+      `📊 <b>Быстрый опрос на игротеку${pLabel}${weekLabel}</b>`,
       ``,
-      `<b>Шаг 2/3</b> — выберите дату (дальше выберем диапазон времени по часам + <i>N/A</i>), или сразу опрос по дням:`,
+      `<b>Шаг 2/3</b> — выберите любой день (листайте недели кнопками ниже) или создайте опрос по дням:`,
     ].join("\n"),
     reply_markup: {
       inline_keyboard: [
@@ -327,7 +371,11 @@ function buildPollWizardDateCard(players = 0): {
           { text: `📅 ${days[4].label}`, callback_data: `pollwiz:d:${days[4].key}:${players}` },
           { text: `📅 ${days[5].label}`, callback_data: `pollwiz:d:${days[5].key}:${players}` },
         ],
-        [{ text: "🗓 Опрос: какой день удобнее? (+ N/A)", callback_data: `pollwiz:days:${players}` }],
+        [
+          { text: `📅 ${days[6].label}`, callback_data: `pollwiz:d:${days[6].key}:${players}` },
+        ],
+        navRow,
+        [{ text: "🗓 Опрос: какой день удобнее? (+ N/A)", callback_data: `pollwiz:days:${players}:${safeWeek}` }],
         [{ text: "← Число игроков", callback_data: "menu:poll" }],
       ],
     },
@@ -1059,9 +1107,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    if (data.startsWith("pollwiz:p:") && chatId && msgId) {
-      const players = Math.max(0, Number(data.slice("pollwiz:p:".length)) || 0);
-      const card = buildPollWizardDateCard(players);
+    if ((data.startsWith("pollwiz:p:") || data.startsWith("pollwiz:w:")) && chatId && msgId) {
+      const parts = data.split(":");
+      const players = Math.max(0, Number(parts[2]) || 0);
+      const weekOffset = data.startsWith("pollwiz:w:") ? Math.max(0, Number(parts[3]) || 0) : 0;
+      const card = buildPollWizardDateCard(players, weekOffset);
       await tgApi("editMessageText", {
         chat_id: chatId,
         message_id: msgId,
@@ -1074,11 +1124,11 @@ export async function POST(req: Request) {
     }
 
     if ((data === "pollwiz:days" || data.startsWith("pollwiz:days:")) && chatId) {
-      const players = data.startsWith("pollwiz:days:")
-        ? Math.max(0, Number(data.slice("pollwiz:days:".length)) || 0)
-        : 0;
+      const parts = data.split(":");
+      const players = Math.max(0, Number(parts[2]) || 0);
+      const weekOffset = Math.max(0, Number(parts[3]) || 0);
       const pSuffix = players > 0 ? ` (${players >= 6 ? "6+" : players}P)` : "";
-      const days = getUpcomingDayOptions().slice(0, 6);
+      const days = getUpcomingDayOptions(weekOffset);
       const opts = [...days.map((d) => `📅 ${d.label}`), "❌ Не смогу (N/A)"];
       const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
         chat_id: chatId,
@@ -1086,6 +1136,7 @@ export async function POST(req: Request) {
         options: opts,
         is_anonymous: false,
         allows_multiple_answers: true,
+        allows_revoting: true,
       });
       if (pollRes.ok) {
         await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "📊 Опрос по дням создан!" });
@@ -1099,7 +1150,7 @@ export async function POST(req: Request) {
       const parts = data.split(":");
       const dateKey = parts[2] || "";
       const players = Math.max(0, Number(parts[3]) || 0);
-      const day = getUpcomingDayOptions().find((d) => d.key === dateKey);
+      const day = parseDateKey(dateKey) || getUpcomingDayOptions().find((d) => d.key === dateKey);
       const label = day ? day.label : dateKey;
       const pSuffix = players > 0 ? ` · ${players >= 6 ? "6+" : players}P` : " · по опросу";
       await tgApi("editMessageText", {
@@ -1107,19 +1158,7 @@ export async function POST(req: Request) {
         message_id: msgId,
         text: `🕐 <b>Шаг 3/3 — время для ${escapeHtml(label)}${pSuffix}</b>\n<i>(шаг 1 час + вариант N/A):</i>`,
         parse_mode: "HTML",
-        reply_markup: {
-          inline_keyboard: [
-            [
-              { text: "☀️ 12:00 – 16:00", callback_data: `pollwiz:t:${dateKey}:12:16:${players}` },
-              { text: "🌆 15:00 – 20:00", callback_data: `pollwiz:t:${dateKey}:15:20:${players}` },
-            ],
-            [
-              { text: "🌙 18:00 – 23:00", callback_data: `pollwiz:t:${dateKey}:18:23:${players}` },
-              { text: "🕛 11:00 – 18:00", callback_data: `pollwiz:t:${dateKey}:11:18:${players}` },
-            ],
-            [{ text: "← Другая дата", callback_data: `pollwiz:p:${players}` }],
-          ],
-        },
+        reply_markup: buildPollWizardTimeKeyboard(dateKey, players),
       });
       await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
       return NextResponse.json({ ok: true });
@@ -1128,26 +1167,30 @@ export async function POST(req: Request) {
     if (data.startsWith("pollwiz:t:") && chatId) {
       const [, , dateKey, sStr, eStr, pStr] = data.split(":");
       const players = Math.max(0, Number(pStr) || 0);
-      const day = getUpcomingDayOptions().find((d) => d.key === dateKey);
+      const day = parseDateKey(dateKey) || getUpcomingDayOptions().find((d) => d.key === dateKey);
       const label = day ? day.label : dateKey;
       const startH = Number(sStr) || 18;
       const endH = Number(eStr) || 22;
       const opts = buildHourlyPollOptions(startH, endH);
       const pSuffix = players > 0 ? ` (${players >= 6 ? "6+" : players}P)` : "";
+      const scheduledAt = day ? new Date(day.date.getTime()) : new Date(Date.now() + 24 * 60 * 60 * 1000);
+      scheduledAt.setHours(startH, 0, 0, 0);
+      const startUnix = Math.floor(scheduledAt.getTime() / 1000);
 
       const pollRes = await tgApi<{ poll?: TgPoll; message_id?: number }>("sendPoll", {
         chat_id: chatId,
         question: `🎲 Игротека ${label}${pSuffix} — во сколько удобно?`,
+        description: `📅 <tg-time unix="${startUnix}" format="wDt">${escapeHtml(label)} ${String(startH).padStart(2, "0")}:00</tg-time>`,
+        description_parse_mode: "HTML",
         options: opts,
         is_anonymous: false,
         allows_multiple_answers: true,
+        allows_revoting: true,
       });
 
       if (pollRes.ok && pollRes.result?.poll?.id) {
         const ownerId = resolveDefaultOwnerId(cq.from.id);
         if (ownerId) {
-          const scheduledAt = day ? new Date(day.date.getTime()) : new Date(Date.now() + 24 * 60 * 60 * 1000);
-          scheduledAt.setHours(startH, 0, 0, 0);
           const slug = `night-${dateKey}-${crypto.randomBytes(2).toString("hex")}`;
           const [created] = db
             .insert(events)

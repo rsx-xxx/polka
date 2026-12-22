@@ -6,7 +6,10 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-const RULEBOOK_FILES_DIR = path.resolve(process.cwd(), "data", "rulebooks");
+function rulebookFilesDir(): string {
+  const uploadsRoot = /*turbopackIgnore: true*/ process.env.UPLOADS_DIR || "./data/uploads";
+  return path.resolve(/*turbopackIgnore: true*/ uploadsRoot);
+}
 
 /**
  * Optional MTProto PDF downloader for public Telegram channel posts (e.g. t.me/RussianPoliticum/107).
@@ -29,9 +32,10 @@ export async function tryDownloadTelegramPostPdfViaMtproto(
     return null;
   }
 
-  fs.mkdirSync(RULEBOOK_FILES_DIR, { recursive: true });
+  const dir = rulebookFilesDir();
+  fs.mkdirSync(dir, { recursive: true });
   const outName = `tg-${channel.toLowerCase()}-${postId}-${crypto.randomBytes(4).toString("hex")}.pdf`;
-  const outPath = path.join(RULEBOOK_FILES_DIR, outName);
+  const outPath = path.join(dir, outName);
 
   const pyScript = `
 import asyncio, os, sys

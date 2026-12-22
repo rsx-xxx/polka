@@ -60,6 +60,25 @@ function uniqueOwnerSlug(ownerId: number, desired: string): string {
   return candidate;
 }
 
+async function persistTelegramCdnImage(url: string, userId: number, idx: number): Promise<string> {
+  if (!/^https:\/\/([a-z0-9-]+\.)?(telesco\.pe|cdn-telegram\.org)\//i.test(url)) {
+    return url;
+  }
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return url;
+    const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const ext = ALLOWED_TYPES[ct] || "jpg";
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (bytes.length === 0 || bytes.length > MAX_BYTES || !isValidImageBytes(bytes)) return url;
+    const filename = `tg-${userId}-${Date.now()}-${idx}.${ext}`;
+    fs.writeFileSync(/*turbopackIgnore: true*/ path.join(coversDir(), filename), bytes);
+    return `/api/covers/${filename}`;
+  } catch {
+    return url;
+  }
+}
+
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -117,7 +136,12 @@ export async function POST(req: Request) {
       remoteCoverRaw
     )
   ) {
-    coverUrl = remoteCoverRaw;
+    coverUrl = await persistTelegramCdnImage(remoteCoverRaw, user.id, 0);
+  }
+  if (galleryUrls.length > 0) {
+    galleryUrls = await Promise.all(
+      galleryUrls.map((u, idx) => persistTelegramCdnImage(u, user.id, idx + 1))
+    );
   }
   const coverFile = form.get("cover");
   if (coverFile instanceof File && coverFile.size > 0) {

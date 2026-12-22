@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { invites, users } from "@/db/schema";
+import { friendships, invites, users } from "@/db/schema";
 import { createSession, getCurrentUser, setSessionCookie, toPublicUser } from "@/lib/auth";
 import {
   getTelegramBotToken,
@@ -82,11 +82,12 @@ export async function POST(req: Request) {
   if (!user) {
     const existingCount = db.select({ id: users.id }).from(users).limit(1).all().length;
     let matchedInviteId: number | null = null;
+    let inviterId: number | null = null;
     if (existingCount > 0) {
       const code = typeof inviteCode === "string" ? inviteCode.trim() : "";
       if (!code) {
         return NextResponse.json(
-          { error: "Registration is invite-only. Ask a friend for an invite link." },
+          { error: "No shelf is linked to this Telegram account. Sign in another way, or register with an invite link." },
           { status: 403 }
         );
       }
@@ -108,6 +109,7 @@ export async function POST(req: Request) {
         );
       }
       matchedInviteId = invite.id;
+      inviterId = invite.createdById;
     }
 
     let candidate = desiredUsername;
@@ -132,6 +134,12 @@ export async function POST(req: Request) {
       db.update(invites)
         .set({ usesCount: sql`${invites.usesCount} + 1` })
         .where(eq(invites.id, matchedInviteId))
+        .run();
+    }
+    if (inviterId !== null) {
+      db.insert(friendships)
+        .values({ requesterId: inviterId, addresseeId: created.id, status: "accepted" })
+        .onConflictDoNothing()
         .run();
     }
     user = created;

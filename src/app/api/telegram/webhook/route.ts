@@ -10,6 +10,7 @@ import { createMobileConnectToken } from "@/lib/mobile-connect";
 import { searchGamesCombined } from "@/lib/importers";
 import {
   buildGameNightCard,
+  buildMiniAppUrl,
   buildMainMenuCard,
   buildYouTubeRulesUrl,
   escapeHtml,
@@ -864,16 +865,20 @@ export async function POST(req: Request) {
       seenInline.add(`t:${norm(game.titleEn)}`);
 
       const title = sanitizeEnRuText(game.titleEn || game.titleRu);
-      const gamePageUrl = `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
+      const webGamePageUrl = `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
+      const gamePageUrl = buildMiniAppUrl(`game_${ownerUsername}__${game.slug}`, webGamePageUrl);
       const absRuleUrl = rulebookUrl
         ? rulebookUrl.startsWith("http")
           ? rulebookUrl
           : `${appUrl}${rulebookUrl}`
         : game.telegramUrl && /^https?:\/\/(t\.me|telegram\.me)\/[a-z0-9_]+\/\d+/i.test(game.telegramUrl)
           ? game.telegramUrl
-          : `${gamePageUrl}#rules`;
+          : gamePageUrl;
       const ytUrl = youtubeUrl || buildYouTubeRulesUrl(title);
-      const scoreUrl = `${appUrl}/games/${game.slug}/score?u=${ownerUsername}`;
+      const scoreUrl = buildMiniAppUrl(
+        `score_${ownerUsername}__${game.slug}`,
+        `${appUrl}/games/${game.slug}/score?u=${ownerUsername}`
+      );
       const coverUrl = resolvePublicCoverUrl(game.coverUrl);
 
       const tEm = timeEmojiFor(game.playTimeMin);
@@ -1986,7 +1991,10 @@ export async function POST(req: Request) {
           return [
             isPrivate
               ? { text: `🧮 ${title}`, web_app: { url } }
-              : { text: `🧮 ${title}`, url },
+              : {
+                  text: `🧮 ${title}`,
+                  url: buildMiniAppUrl(`score_${ownerUsername}__${game.slug}`, url),
+                },
           ];
         });
         await tgApi("sendMessage", {
@@ -2001,14 +2009,15 @@ export async function POST(req: Request) {
       const lines = ["📖 <b>Правила и видео-разборы:</b>"];
       const rows = matches.map(({ game, ownerUsername, rulebookUrl, youtubeUrl, ownedExpansions }, idx) => {
         const title = sanitizeEnRuText(game.titleEn || game.titleRu);
-        const gamePageUrl = `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
+        const webGamePageUrl = `${appUrl}/u/${ownerUsername}?game=${encodeURIComponent(game.slug)}`;
+        const gamePageUrl = buildMiniAppUrl(`game_${ownerUsername}__${game.slug}`, webGamePageUrl);
         const absRule = rulebookUrl
           ? rulebookUrl.startsWith("http")
             ? rulebookUrl
             : `${appUrl}${rulebookUrl}`
           : game.telegramUrl && /^https?:\/\/(t\.me|telegram\.me)\/[a-z0-9_]+\/\d+/i.test(game.telegramUrl)
             ? game.telegramUrl
-            : `${gamePageUrl}#rules`;
+            : gamePageUrl;
         const ytUrl = youtubeUrl || buildYouTubeRulesUrl(title);
         const expLine =
           ownedExpansions.length > 0

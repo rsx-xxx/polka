@@ -38,6 +38,14 @@ export function getTelegramBotUsername(): string {
     .replace(/^@/, "");
 }
 
+export function buildMiniAppUrl(startParam: string, fallbackUrl: string): string {
+  const bot = getTelegramBotUsername();
+  if (bot && /^[A-Za-z0-9_-]{1,512}$/.test(startParam)) {
+    return `https://t.me/${bot}?startapp=${startParam}`;
+  }
+  return fallbackUrl;
+}
+
 export function getAppBaseUrl(): string {
   return (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
 }
@@ -384,7 +392,7 @@ export function buildGameNightCard(
   const nightUrl = `${appUrl}/night/${event.slug}`;
   const openButton: Record<string, unknown> = isPrivateChat
     ? { text: "🎲 Polka", web_app: { url: nightUrl } }
-    : { text: "🎲 Polka", url: nightUrl };
+    : { text: "🎲 Polka", url: buildMiniAppUrl(`night_${event.slug}`, nightUrl) };
 
   const keyboard: Array<Array<Record<string, unknown>>> = [[openButton]];
 

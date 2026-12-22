@@ -167,14 +167,14 @@ function decodeBasicEntities(s: string): string {
 }
 
 /**
- * Formats a concise, card-friendly game summary without mid-word truncation.
- * Prefers complete sentences up to `maxChars`, falls back to a natural clause
- * or word boundary with a clean ellipsis.
+ * Returns a clean, card-ready game tagline.
+ * Prefers the game's short tagline verbatim (decoding HTML entities and normalizing whitespace)
+ * without aggressive mid-sentence slicing; falls back to the first sentence of `desc` when
+ * `tagline` is missing.
  */
 export function formatCardSummary(
   tagline?: string | null,
-  desc?: string | null,
-  maxChars = 95
+  desc?: string | null
 ): string | null {
   const clean = (s?: string | null) =>
     decodeBasicEntities(s || "")
@@ -182,59 +182,11 @@ export function formatCardSummary(
       .trim();
 
   const t = clean(tagline);
+  if (t) return t;
+
   const d = clean(desc);
+  if (!d) return null;
 
-  // If tagline is missing, already mid-word truncated ("…"), or a tiny stub (<35 chars),
-  // prefer the fuller description when available.
-  const useDesc =
-    Boolean(d) &&
-    (!t || /(?:…|\.\.\.)$/.test(t) || (t.length < 35 && d.length > t.length));
-  const source = useDesc ? d : t || d;
-  if (!source) return null;
-
-  // 1. Accumulate complete sentences that fit inside maxChars.
-  // Only split on sentence-ending punctuation followed by a new sentence start
-  // (avoids splitting titles like "Challengers! — это..." or "и т. д. ...").
-  const sentences = source
-    .split(/(?<=[.!?])\s+(?=[A-ZА-ЯЁ0-9«"„(])/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  if (sentences.length > 0 && sentences[0].length <= maxChars) {
-    let acc = sentences[0];
-    for (let i = 1; i < sentences.length; i++) {
-      const candidate = `${acc} ${sentences[i]}`;
-      if (candidate.length <= maxChars) {
-        acc = candidate;
-      } else {
-        break;
-      }
-    }
-    return acc;
-  }
-
-  // 2. First sentence is longer than maxChars: prefer a natural clause break
-  //    in the second half of the budget so it reads cleanly.
-  const minClause = Math.floor(maxChars * 0.52);
-  const slice = source.slice(0, maxChars);
-  const clauseRegex = /(?:,\s+|;\s+|:\s+|\s+[—–-]\s+)/g;
-  let lastClauseEnd = -1;
-  let m: RegExpExecArray | null;
-  while ((m = clauseRegex.exec(slice)) !== null) {
-    if (m.index >= minClause) {
-      lastClauseEnd = m.index;
-    }
-  }
-  if (lastClauseEnd >= minClause) {
-    return `${source.slice(0, lastClauseEnd).replace(/[,;:\s—–-]+$/, "")}…`;
-  }
-
-  // 3. Otherwise break cleanly at the last word boundary (never mid-word).
-  const cut = source.slice(0, maxChars - 1);
-  const lastSpace = cut.lastIndexOf(" ");
-  const trimmed = (lastSpace >= minClause ? cut.slice(0, lastSpace) : cut)
-    .replace(/[,;:\s—–-]+$/, "")
-    .trim();
-
-  return trimmed ? `${trimmed}…` : null;
+  const first = d.split(/(?<=[.!?])\s+(?=[A-ZА-ЯЁ0-9«"„(])/)[0]?.trim();
+  return first || d;
 }

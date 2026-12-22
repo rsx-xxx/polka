@@ -1464,8 +1464,7 @@ export function ShelfExplorer({
                           {(() => {
                             const summary = formatCardSummary(
                               pick(game.taglineEn, game.taglineRu),
-                              pick(game.descEn, game.descRu),
-                              95
+                              pick(game.descEn, game.descRu)
                             );
                             if (!summary) return null;
                             return (

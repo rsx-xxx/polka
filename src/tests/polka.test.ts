@@ -144,38 +144,22 @@ describe("Polka core modules", () => {
     expect(timingSafeSecretEqual("s3cr3t", null)).toBe(false);
   });
 
-  it("formats card summaries cleanly without mid-word truncation", () => {
-    // Keeps complete short sentence intact
+  it("formats card summaries cleanly without slicing taglines", () => {
     expect(
-      formatCardSummary("Asymmetric woodland warfare for 2–4 factions.", null, 95)
+      formatCardSummary("Asymmetric woodland warfare for 2–4 factions.", null)
     ).toBe("Asymmetric woodland warfare for 2–4 factions.");
 
-    // Prefers natural clause break over mid-word cut
+    // Decodes HTML entities and normalizes whitespace
+    expect(
+      formatCardSummary("Political intrigue   in King&rsquo;s Landing.", null)
+    ).toBe("Political intrigue in King's Landing.");
+
+    // Falls back to first sentence of desc when tagline is missing
     expect(
       formatCardSummary(
-        "В игре Avalon вы ведете могущественные фракции сквозь туманную завесу, чтобы узнать, что же ждет вас на мистическом острове Авалон.",
         null,
-        95
+        "Challengers! — это интерактивная игра с управлением колодой. В каждом раунде новый соперник."
       )
-    ).toBe("В игре Avalon вы ведете могущественные фракции сквозь туманную завесу, чтобы узнать…");
-
-    // Replaces stub/mid-word-chopped tagline with desc when available
-    expect(
-      formatCardSummary(
-        "Challengers!",
-        "Challengers! — это интерактивная игра с управлением колодой для 1-8 игроков, которая играется примерно за 45 минут.",
-        95
-      )
-    ).toBe("Challengers! — это интерактивная игра с управлением колодой для 1-8 игроков…");
-
-    // Decodes HTML entities and breaks at word boundary
-    const out = formatCardSummary(
-      "Manipulate the flow of politics in King&rsquo;s Landing in this fast-paced card game for 3 to 6 players and lead your House.",
-      null,
-      95
-    );
-    expect(out).not.toContain("&rsquo;");
-    expect(out?.endsWith("…")).toBe(true);
-    expect((out?.length ?? 0) <= 95).toBe(true);
+    ).toBe("Challengers! — это интерактивная игра с управлением колодой.");
   });
 });

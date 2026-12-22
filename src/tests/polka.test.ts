@@ -6,7 +6,7 @@ import { hashPassword, verifyPassword } from "../lib/password";
 import { createSqliteDb } from "../db/index";
 import { seedDatabase } from "../db/seed";
 import { games, rulebooks, users } from "../db/schema";
-import { slugify } from "../lib/utils";
+import { formatCardSummary, slugify } from "../lib/utils";
 import {
   isSafeTelegramPhotoUrl,
   timingSafeSecretEqual,
@@ -142,5 +142,40 @@ describe("Polka core modules", () => {
     expect(timingSafeSecretEqual("s3cr3t", "s3cr3t")).toBe(true);
     expect(timingSafeSecretEqual("s3cr3t", "s3cr3x")).toBe(false);
     expect(timingSafeSecretEqual("s3cr3t", null)).toBe(false);
+  });
+
+  it("formats card summaries cleanly without mid-word truncation", () => {
+    // Keeps complete short sentence intact
+    expect(
+      formatCardSummary("Asymmetric woodland warfare for 2–4 factions.", null, 95)
+    ).toBe("Asymmetric woodland warfare for 2–4 factions.");
+
+    // Prefers natural clause break over mid-word cut
+    expect(
+      formatCardSummary(
+        "В игре Avalon вы ведете могущественные фракции сквозь туманную завесу, чтобы узнать, что же ждет вас на мистическом острове Авалон.",
+        null,
+        95
+      )
+    ).toBe("В игре Avalon вы ведете могущественные фракции сквозь туманную завесу, чтобы узнать…");
+
+    // Replaces stub/mid-word-chopped tagline with desc when available
+    expect(
+      formatCardSummary(
+        "Challengers!",
+        "Challengers! — это интерактивная игра с управлением колодой для 1-8 игроков, которая играется примерно за 45 минут.",
+        95
+      )
+    ).toBe("Challengers! — это интерактивная игра с управлением колодой для 1-8 игроков…");
+
+    // Decodes HTML entities and breaks at word boundary
+    const out = formatCardSummary(
+      "Manipulate the flow of politics in King&rsquo;s Landing in this fast-paced card game for 3 to 6 players and lead your House.",
+      null,
+      95
+    );
+    expect(out).not.toContain("&rsquo;");
+    expect(out?.endsWith("…")).toBe(true);
+    expect((out?.length ?? 0) <= 95).toBe(true);
   });
 });

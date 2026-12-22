@@ -337,8 +337,13 @@ ${(tesera?.descRu || bgg?.descEn || "Добавьте сюда быструю п
 
   const firstSentence = (txt?: string) => {
     if (!txt) return undefined;
-    const m = txt.split(/(?<=[.!?])\s+/)[0]?.trim();
-    return m && m.length <= 160 ? m : `${txt.slice(0, 140).trim()}…`;
+    const clean = txt.replace(/\s+/g, " ").trim();
+    const m = clean.split(/(?<=[.!?])\s+(?=[A-ZА-ЯЁ0-9«"„(])/)[0]?.trim();
+    if (m && m.length <= 160) return m;
+    const cut = clean.slice(0, 140);
+    const lastSpace = cut.lastIndexOf(" ");
+    const base = (lastSpace > 80 ? cut.slice(0, lastSpace) : cut).replace(/[,;:\s—–-]+$/, "").trim();
+    return base ? `${base}…` : undefined;
   };
 
   return {

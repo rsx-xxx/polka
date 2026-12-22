@@ -43,7 +43,7 @@ import type { PublicUser } from "@/lib/auth";
 import type { ShelfGameDTO, WishlistRecommendationDTO } from "@/lib/queries";
 import type { PlayResult } from "@/db/schema";
 import type { PublicEvent } from "@/lib/auth";
-import { displayGameTitle, cn, computeEffectivePlayers, formatPlayers, formatWeight } from "@/lib/utils";
+import { displayGameTitle, cn, computeEffectivePlayers, formatCardSummary, formatPlayers, formatWeight } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
 import { CmdImportModal, type CandidateWithStatus } from "./cmd-import-modal";
 
@@ -1462,18 +1462,15 @@ export function ShelfExplorer({
                             {displayGameTitle(game.titleEn, game.titleRu)}
                           </h3>
                           {(() => {
-                            const raw = (
-                              pick(game.taglineEn, game.taglineRu) ||
-                              pick(game.descEn, game.descRu) ||
-                              ""
-                            )
-                              .replace(/\s+/g, " ")
-                              .trim();
-                            if (!raw) return null;
-                            const short = raw.split(/(?<=[.!?])\s+/)[0] || raw;
+                            const summary = formatCardSummary(
+                              pick(game.taglineEn, game.taglineRu),
+                              pick(game.descEn, game.descRu),
+                              95
+                            );
+                            if (!summary) return null;
                             return (
                               <p className="text-xs text-fg-muted line-clamp-3 leading-snug">
-                                {short}
+                                {summary}
                               </p>
                             );
                           })()}

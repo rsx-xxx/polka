@@ -175,6 +175,10 @@ import com.polka.app.data.computeEffectivePlayers
 import com.polka.app.data.SleeveSpec
 import com.polka.app.data.aggregateSleeves
 import com.polka.app.updater.AppUpdater
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.flow.catch
+import com.polka.app.data.coverThumb
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -1160,7 +1164,7 @@ private fun EventDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     AsyncImage(
-                                        model = g.coverUrl,
+                                        model = coverThumb(g.coverUrl),
                                         contentDescription = g.displayTitle(),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
@@ -1246,127 +1250,183 @@ private fun AddGameDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focusRequester = remember { FocusRequester() }
     var query by remember { mutableStateOf("") }
+    var retries by remember { mutableIntStateOf(0) }
     var searching by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<SearchCandidate>>(emptyList()) }
     var importingKey by remember { mutableStateOf<String?>(null) }
+    val trimmed = query.trim()
+
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    // Restarts on every keystroke, which also cancels the previous request.
+    LaunchedEffect(trimmed, retries) {
+        searchError = null
+        if (trimmed.length < 2) {
+            results = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(220)
+        var received = false
+        api.searchCatalog(trimmed)
+            .catch { searchError = it.message ?: "Network error" }
+            .collect {
+                received = true
+                results = it
+            }
+        if (!received) results = emptyList()
+        searching = false
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-        title = { Text("Add Game (BGG / Tesera)") },
+        title = { Text(tr("Add game", "Добавить игру")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = { Text("Search game title...") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(
-                        enabled = !searching && query.trim().length >= 2,
-                        onClick = {
-                            scope.launch {
-                                searching = true
-                                api.searchCatalog(query)
-                                    .onSuccess { results = it }
-                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
-                                searching = false
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text(tr("Title, BGG link or ID", "Название, ссылка или ID BGG")) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
                         if (searching) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.Search, contentDescription = "Search")
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = tr("Clear", "Очистить"))
+                            }
                         }
-                    }
-                }
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
 
                 LazyColumn(
-                    modifier = Modifier.height(280.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.height(340.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(results) { item ->
-                        val key = "${item.source}-${item.bggId}-${item.teseraAlias}"
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                AsyncImage(
-                                    model = item.coverUrl,
-                                    contentDescription = item.displayTitle(),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(6.dp)),
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.displayTitle(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${item.source.uppercase()}" +
-                                            (item.yearPublished?.let { " · $it" } ?: ""),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Button(
-                                    enabled = importingKey == null,
-                                    onClick = {
-                                        scope.launch {
-                                            importingKey = key
-                                            api.importGame(item, defaultWishlist)
-                                                .onSuccess {
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Added ${item.displayTitle()}",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                    onImported()
-                                                }
-                                                .onFailure {
-                                                    Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
-                                                }
-                                            importingKey = null
+                        SearchResultRow(
+                            item = item,
+                            wishlist = defaultWishlist,
+                            importing = importingKey == item.key,
+                            enabled = importingKey == null,
+                            onAdd = {
+                                scope.launch {
+                                    importingKey = item.key
+                                    api.importGame(item, defaultWishlist)
+                                        .onSuccess {
+                                            Toast.makeText(
+                                                context,
+                                                "Added ${item.displayTitle()}",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            onImported()
                                         }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(2.dp))
-                                    Text(
-                                        if (importingKey == key) "..." else if (defaultWishlist) "Wish" else "Add",
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
+                                        .onFailure {
+                                            Toast.makeText(context, it.message, Toast.LENGTH_LONG).show()
+                                        }
+                                    importingKey = null
                                 }
+                            },
+                        )
+                    }
+                    if (searchError != null) {
+                        item {
+                            TextButton(onClick = { retries++ }) {
+                                Text("$searchError. " + tr("Retry", "Повторить"))
                             }
+                        }
+                    } else if (results.isEmpty() && !searching && trimmed.length >= 2) {
+                        item {
+                            Text(
+                                tr("Nothing found. Try a BGG link or ID.", "Ничего не найдено. Попробуйте ссылку или ID BGG."),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp),
+                            )
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text(tr("Close", "Закрыть")) }
         },
     )
+}
+
+@Composable
+private fun SearchResultRow(
+    item: SearchCandidate,
+    wishlist: Boolean,
+    importing: Boolean,
+    enabled: Boolean,
+    onAdd: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AsyncImage(
+            model = coverThumb(item.coverUrl),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.displayTitle(),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val details = listOfNotNull(
+                item.yearPublished?.toString(),
+                if (item.isExpansion) tr("Expansion", "Дополнение") else null,
+            )
+            if (details.isNotEmpty()) {
+                Text(
+                    text = details.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (item.alreadyOnShelf) {
+            Icon(
+                Icons.Default.Check,
+                contentDescription = tr("On shelf", "На полке"),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(12.dp),
+            )
+        } else {
+            IconButton(enabled = enabled, onClick = onAdd) {
+                if (importing) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        if (wishlist) Icons.Default.Favorite else Icons.Default.Add,
+                        contentDescription = if (wishlist) tr("Add to wishlist", "В вишлист") else tr("Add to shelf", "На полку"),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1626,6 +1686,14 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
                     .aspectRatio(1f)
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
+                Icon(
+                    Icons.Default.Casino,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .align(Alignment.Center),
+                )
                 if (game.coverUrl != null) {
                     AsyncImage(
                         model = game.coverUrl,
@@ -1643,15 +1711,6 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
                                     listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
                                 )
                             )
-                    )
-                } else {
-                    Icon(
-                        Icons.Default.Casino,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .align(Alignment.Center),
                     )
                 }
                 if (ownedExpCount > 0) {
@@ -1758,7 +1817,7 @@ private fun WishlistTab(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     AsyncImage(
-                        model = game.coverUrl,
+                        model = coverThumb(game.coverUrl),
                         contentDescription = game.displayTitle(),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -1851,7 +1910,7 @@ private fun NightsTab(
                         ) {
                             nightGames.take(5).forEach { g ->
                                 AsyncImage(
-                                    model = g.coverUrl,
+                                    model = coverThumb(g.coverUrl),
                                     contentDescription = g.displayTitle(),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -1989,7 +2048,7 @@ private fun NotificationsTab(
                     }
                     if (n.gameCoverUrl != null) {
                         AsyncImage(
-                            model = n.gameCoverUrl,
+                            model = coverThumb(n.gameCoverUrl),
                             contentDescription = n.gameTitle,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -2998,7 +3057,7 @@ private fun GameDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     AsyncImage(
-                                        model = exp.coverUrl,
+                                        model = coverThumb(exp.coverUrl),
                                         contentDescription = exp.displayTitle(),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
@@ -3107,7 +3166,7 @@ private fun GameDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     AsyncImage(
-                                        model = game.coverUrl,
+                                        model = coverThumb(game.coverUrl),
                                         contentDescription = game.displayTitle(),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier
@@ -3169,7 +3228,7 @@ private fun GameDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 AsyncImage(
-                                    model = exp.coverUrl,
+                                    model = coverThumb(exp.coverUrl),
                                     contentDescription = exp.displayTitle(),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -3301,7 +3360,7 @@ private fun GameDetailScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         AsyncImage(
-                                            model = game.coverUrl,
+                                            model = coverThumb(game.coverUrl),
                                             contentDescription = game.displayTitle(),
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier
@@ -3328,7 +3387,7 @@ private fun GameDetailScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             AsyncImage(
-                                                model = exp.coverUrl,
+                                                model = coverThumb(exp.coverUrl),
                                                 contentDescription = exp.displayTitle(),
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier

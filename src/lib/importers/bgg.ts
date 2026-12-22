@@ -106,10 +106,10 @@ export async function fetchBggExpansions(
         titleEn: decodeHtmlEntities(x.name),
         yearPublished: Number(x.yearpublished) || undefined,
         coverUrl:
+          x.images?.original ||
           x.images?.previewthumb ||
           x.images?.square200 ||
           x.images?.thumb ||
-          x.images?.original ||
           undefined,
         weight: Number(x.avgweight) || undefined,
       }))

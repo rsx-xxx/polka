@@ -45,7 +45,9 @@ import type { PlayResult } from "@/db/schema";
 import type { PublicEvent } from "@/lib/auth";
 import { displayGameTitle, cn, computeEffectivePlayers, formatCardSummary, formatPlayers, formatWeight } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
-import { CmdImportModal, type CandidateWithStatus } from "./cmd-import-modal";
+import { CatalogSkeleton } from "@/components/catalog-results";
+import { useCatalogSearch, type CandidateWithStatus } from "@/lib/use-catalog-search";
+import { CmdImportModal } from "@/components/cmd-import-modal";
 
 interface PlayHistoryItem {
   id: number;
@@ -163,8 +165,6 @@ export function ShelfExplorer({
   };
 
   // Inline quick-import suggestions when typing on main page with no shelf matches
-  const [inlineCandidates, setInlineCandidates] = useState<CandidateWithStatus[]>([]);
-  const [inlineLoading, setInlineLoading] = useState(false);
   const [inlineImportingKey, setInlineImportingKey] = useState<string | null>(null);
   const [inlineFeedback, setInlineFeedback] = useState<string | null>(null);
 
@@ -566,37 +566,13 @@ export function ShelfExplorer({
   const shouldFetchInline =
     activeTab === "shelf" && isOwner && trimmedSearch.length >= 2 && filteredGames.length === 0;
 
-  useEffect(() => {
-    if (!shouldFetchInline) {
-      setInlineCandidates([]);
-      setInlineLoading(false);
-      return;
-    }
+  const {
+    results: inlineCandidates,
+    loading: inlineLoading,
+    markOnShelf: markInlineOnShelf,
+  } = useCatalogSearch(shouldFetchInline ? trimmedSearch : "");
 
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      setInlineLoading(true);
-      setInlineFeedback(null);
-      try {
-        const res = await fetch(`/api/import/search?q=${encodeURIComponent(trimmedSearch)}`, {
-          signal: controller.signal,
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setInlineCandidates(data.results || []);
-        }
-      } catch {
-        // aborted
-      } finally {
-        setInlineLoading(false);
-      }
-    }, 280);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [shouldFetchInline, trimmedSearch]);
+  useEffect(() => setInlineFeedback(null), [trimmedSearch]);
 
   const handleInlineImport = async (item: CandidateWithStatus) => {
     setInlineImportingKey(item.key);
@@ -615,9 +591,7 @@ export function ShelfExplorer({
         setInlineFeedback(data.error || "Import failed");
         return;
       }
-      setInlineCandidates((prev) =>
-        prev.map((r) => (r.key === item.key ? { ...r, alreadyOnShelf: true } : r))
-      );
+      markInlineOnShelf(item.key);
       setInlineFeedback(
         lang === "ru"
           ? `Добавлено на полку: ${item.titleEn || item.titleRu}`
@@ -1375,13 +1349,15 @@ export function ShelfExplorer({
                         );
                       })}
                     </div>
-                  ) : !inlineLoading ? (
+                  ) : inlineLoading ? (
+                    <CatalogSkeleton rows={3} />
+                  ) : (
                     <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-fg-subtle">
                       {lang === "ru"
                         ? "Не нашлось в быстром поиске. Откройте BGG по ссылке выше, скопируйте URL или ID игры и вставьте в окно «Добавить» (⌘K)."
                         : "No instant matches. Open BGG via the link above, copy the game URL or ID, and paste it into Add Game (⌘K) to pull full metadata & expansions."}
                     </div>
-                  ) : null}
+                  )}
                 </div>
               )}
             </div>

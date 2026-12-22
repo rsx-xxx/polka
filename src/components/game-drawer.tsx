@@ -31,6 +31,7 @@ import {
   RectangleVertical,
   RefreshCw,
 } from "lucide-react";
+import { sizedCover } from "@/lib/covers";
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
 import { aggregateSleeves, formatMm, labelSleeveSize, type SleeveSpec } from "@/lib/sleeves";
@@ -772,7 +773,7 @@ export function GameDetailDrawer({
                     <img
                       src={game.coverUrl}
                       alt={game.titleEn}
-                      onClick={() => setLightboxUrl(game.coverUrl!)}
+                      onClick={() => setLightboxUrl(sizedCover(game.coverUrl!, "full"))}
                       className="h-full w-full object-cover cursor-zoom-in"
                     />
                   ) : (
@@ -1996,7 +1997,7 @@ export function GameDetailDrawer({
                                   {exp.coverUrl ? (
                                     // eslint-disable-next-line @next/next/no-img-element
                                     <img
-                                      src={exp.coverUrl}
+                                      src={sizedCover(exp.coverUrl, "thumb")}
                                       alt={exp.titleEn}
                                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
                                     />
@@ -2202,7 +2203,7 @@ export function GameDetailDrawer({
                               {exp.coverUrl ? (
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img
-                                  src={exp.coverUrl}
+                                  src={sizedCover(exp.coverUrl, "thumb")}
                                   alt={exp.titleEn}
                                   className="h-5 w-5 rounded object-cover border border-border shrink-0"
                                 />

@@ -1,3 +1,4 @@
+import { bestCoverSource } from "@/lib/covers";
 import type { DiscoveredRulebook, ImportedExpansion, ImportSearchCandidate } from "./types";
 
 function stripHtml(raw: string | undefined | null): string {
@@ -69,8 +70,9 @@ export async function searchTeseraGames(query: string): Promise<ImportSearchCand
         const secondary = String(item.title2 || "").trim();
         const yearMatch = secondary.match(/\b(19\d\d|20\d\d)\b/);
         const yearPublished = yearMatch ? Number(yearMatch[1]) : undefined;
+        // Tesera cuts title2 at a fixed length, so the year may be partial: "…Expansion, 202"
         const cleanSecondary = secondary
-          .replace(/,?\s*(19\d\d|20\d\d)\s*$/, "")
+          .replace(/(?:,\s*(?:19|20)\d{0,2}|\s*(?:19\d\d|20\d\d))\s*$/, "")
           .trim();
 
         const isRuPrimary = hasCyrillic(primary);
@@ -88,7 +90,7 @@ export async function searchTeseraGames(query: string): Promise<ImportSearchCand
           titleEn,
           titleRu,
           yearPublished,
-          coverUrl: item.photoUrl?.replace("/200x200xpa/", "/"),
+          coverUrl: item.photoUrl ? bestCoverSource(item.photoUrl) : undefined,
           source: "tesera" as const,
         };
       });
@@ -192,7 +194,7 @@ export async function fetchTeseraGameByAlias(alias: string): Promise<TeseraGameD
             : rel.title2 && !hasCyrillic(rel.title2)
               ? String(rel.title2).replace(/,?\s*(19\d\d|20\d\d)\s*$/, "")
               : relTitle,
-        coverUrl: rel.photoUrl,
+        coverUrl: rel.photoUrl ? bestCoverSource(String(rel.photoUrl)) : undefined,
         yearPublished: Number(rel.year) || undefined,
       });
     }
@@ -205,7 +207,7 @@ export async function fetchTeseraGameByAlias(alias: string): Promise<TeseraGameD
       titleEn: englishCandidate,
       taglineRu: stripHtml(g.descriptionShort) || undefined,
       descRu: stripHtml(g.description || g.descriptionShort) || undefined,
-      coverUrl: g.photoUrl || undefined,
+      coverUrl: g.photoUrl ? bestCoverSource(String(g.photoUrl)) : undefined,
       yearPublished: Number(g.year) || undefined,
       minPlayers: Number(g.playersMin) || undefined,
       maxPlayers: Number(g.playersMax) || undefined,

@@ -243,7 +243,11 @@ data class SearchCandidate(
     val titleRu: String?,
     val yearPublished: Int?,
     val coverUrl: String?,
+    val isExpansion: Boolean,
+    val alreadyOnShelf: Boolean,
 ) {
+    val key: String get() = "$source-$bggId-$teseraAlias-$titleEn"
+
     fun displayTitle(): String =
         cleanGameTitle(titleEn).takeIf { it.isNotBlank() && it != "Untitled" }
             ?: cleanGameTitle(titleRu).takeIf { it.isNotBlank() }
@@ -266,10 +270,37 @@ data class ReleaseInfo(
     val htmlUrl: String,
 )
 
+/** Address of the server the app is connected to; the build-time URL is only a fallback. */
+object PolkaServer {
+    // Hosts the service has moved away from, mapped to their replacement.
+    private val movedHosts = mapOf("wiki.deltaclans.win" to "polka.deltaclans.win")
+
+    @Volatile
+    private var connectedUrl: String = ""
+
+    val baseUrl: String
+        get() = connectedUrl.ifBlank { currentAddress(BuildConfig.POLKA_APP_URL) }
+
+    fun setConnectedUrl(url: String) {
+        connectedUrl = currentAddress(url)
+    }
+
+    fun currentAddress(url: String): String {
+        val clean = url.trim().trimEnd('/')
+        val host = clean.substringAfter("://").substringBefore('/')
+        val movedTo = movedHosts[host.lowercase()] ?: return clean
+        return clean.replaceFirst(host, movedTo)
+    }
+}
+
+/** Smaller variant of a proxied cover, for list rows and icons. */
+fun coverThumb(url: String?): String? =
+    if (url != null && "/api/img?" in url) url.replace("&s=card", "&s=thumb") else url
+
 fun resolvePolkaUrl(raw: String?): String? {
     if (raw.isNullOrBlank() || raw.equals("null", ignoreCase = true)) return null
     if (raw.startsWith("http://") || raw.startsWith("https://")) return raw
-    val base = BuildConfig.POLKA_APP_URL.trimEnd('/')
+    val base = PolkaServer.baseUrl
     return if (raw.startsWith("/")) "$base$raw" else "$base/$raw"
 }
 
@@ -502,6 +533,8 @@ object PolkaJsonParser {
             titleRu = obj.optStringOrNull("titleRu"),
             yearPublished = if (obj.isNull("yearPublished")) null else obj.optInt("yearPublished"),
             coverUrl = resolvePolkaUrl(obj.optStringOrNull("coverUrl") ?: obj.optStringOrNull("thumbnailUrl")),
+            isExpansion = obj.optBoolean("isExpansion", false),
+            alreadyOnShelf = obj.optBoolean("alreadyOnShelf", false),
         )
     }
 

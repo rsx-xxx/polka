@@ -1,0 +1,50 @@
+/** thumb ≈ 500px, card ≈ 1024px, full = largest available (up to 2400px). */
+export type CoverSize = "thumb" | "card" | "full";
+
+export const COVER_HOSTS = new Set([
+  "cf.geekdo-images.com",
+  "s.tesera.ru",
+  "teseraru.com",
+  "images.unsplash.com",
+]);
+
+export function parseCoverSize(raw: string | null | undefined): CoverSize {
+  return raw === "thumb" || raw === "full" ? raw : "card";
+}
+
+/** Tesera serves the untouched upload when the "/200x200xpa/" resize segment is removed. */
+export function bestCoverSource(url: string): string {
+  return /^https?:\/\/s\.tesera\.ru\//i.test(url)
+    ? url.replace(/\/\d+x\d+x[a-z]+\//i, "/")
+    : url;
+}
+
+export function bggImageId(url: string): string | null {
+  if (!/^https?:\/\/cf\.geekdo-images\.com\//i.test(url)) return null;
+  return url.match(/\/pic(\d+)\.[a-z]+$/i)?.[1] ?? null;
+}
+
+/**
+ * Routes external covers through same-origin /api/img, so clients never depend on
+ * direct access to the BGG / Tesera CDNs. Local and unknown URLs are returned untouched.
+ */
+export function proxyCover(url: string | null | undefined, size: CoverSize = "card"): string | null {
+  if (!url) return null;
+  if (url.startsWith("/")) return url;
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return url;
+  }
+  if (!COVER_HOSTS.has(host)) return url;
+  return `/api/img?u=${encodeURIComponent(url)}&s=${size}`;
+}
+
+/** Switches an already proxied cover to another size. */
+export function sizedCover(url: string, size: CoverSize): string {
+  if (!url.startsWith("/api/img?")) return url;
+  const params = new URLSearchParams(url.slice("/api/img?".length));
+  params.set("s", size);
+  return `/api/img?${params.toString()}`;
+}

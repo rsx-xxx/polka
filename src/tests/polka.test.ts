@@ -7,6 +7,8 @@ import { createSqliteDb } from "../db/index";
 import { seedDatabase } from "../db/seed";
 import { games, rulebooks, users } from "../db/schema";
 import { formatCardSummary, slugify } from "../lib/utils";
+import { bestCoverSource, bggImageId, proxyCover, sizedCover } from "../lib/covers";
+import { applySnapshot, matchesQuery, upsertCandidates } from "../lib/importers/candidates";
 import {
   isSafeTelegramPhotoUrl,
   timingSafeSecretEqual,
@@ -161,5 +163,38 @@ describe("Polka core modules", () => {
         "Challengers! — это интерактивная игра с управлением колодой. В каждом раунде новый соперник."
       )
     ).toBe("Challengers! — это интерактивная игра с управлением колодой.");
+  });
+
+  it("proxies CDN covers at a chosen size and leaves local or unknown URLs alone", () => {
+    const bgg = "https://cf.geekdo-images.com/x__previewthumb/img/y=/fit-in/300x320/pic4254509.jpg";
+    const proxied = proxyCover(bgg)!;
+    expect(proxied).toBe(`/api/img?u=${encodeURIComponent(bgg)}&s=card`);
+    const thumb = new URLSearchParams(sizedCover(proxied, "thumb").split("?")[1]);
+    expect(thumb.get("s")).toBe("thumb");
+    expect(thumb.get("u")).toBe(bgg);
+    expect(proxyCover("/api/covers/c-1-2.png")).toBe("/api/covers/c-1-2.png");
+    expect(proxyCover("https://evil.example/cf.geekdo-images.com/a.jpg")).not.toContain("/api/img");
+    expect(bggImageId(bgg)).toBe("4254509");
+    expect(bestCoverSource("https://s.tesera.ru/images/items/1,3/200x200xpa/photo1.jpg")).toBe(
+      "https://s.tesera.ru/images/items/1,3/photo1.jpg"
+    );
+  });
+
+  it("merges streamed search results without moving rows that are already visible", () => {
+    const root = { key: "bgg:1", bggId: 1, titleEn: "Root", source: "bgg" as const };
+    const korni = { key: "tesera:root", teseraAlias: "root", titleEn: "Корни", titleRu: "Корни", source: "tesera" as const };
+    const other = { key: "bgg:2", bggId: 2, titleEn: "Rooted", source: "bgg" as const };
+
+    // Enrichment reveals that the Tesera row and the BGG row are the same game
+    const merged = upsertCandidates([korni, other, root], [{ ...korni, bggId: 1, titleEn: "Root" }]);
+    expect(merged.map((c) => c.key)).toEqual(["tesera:root", "bgg:2"]);
+    expect(merged[0]).toMatchObject({ bggId: 1, titleEn: "Root", titleRu: "Корни", source: "bgg+tesera" });
+
+    const partial = applySnapshot([other, root], [root], false);
+    expect(partial.map((c) => c.key)).toEqual(["bgg:2", "bgg:1"]);
+    expect(applySnapshot(partial, [root, korni], true).map((c) => c.key)).toEqual(["bgg:1", "tesera:root"]);
+
+    expect(matchesQuery(korni, "корн")).toBe(true);
+    expect(matchesQuery(root, "root under")).toBe(false);
   });
 });

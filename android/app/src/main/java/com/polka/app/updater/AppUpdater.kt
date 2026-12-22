@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.polka.app.BuildConfig
+import com.polka.app.data.PolkaServer
 import com.polka.app.data.ReleaseInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,7 +22,7 @@ object AppUpdater {
     suspend fun fetchLatestRelease(): ReleaseInfo? = withContext(Dispatchers.IO) {
         // 1. Primary: Polka server /api/app/latest-release (uncached, strictly highest semver)
         runCatching {
-            val url = URL("${BuildConfig.POLKA_APP_URL.trimEnd('/')}/api/app/latest-release")
+            val url = URL("${PolkaServer.baseUrl}/api/app/latest-release")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 6000
                 readTimeout = 6000

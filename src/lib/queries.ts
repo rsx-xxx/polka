@@ -16,6 +16,7 @@ import {
   type Rulebook,
 } from "@/db/schema";
 import { toPublicUser, toPublicEvent } from "@/lib/auth";
+import { proxyCover } from "@/lib/covers";
 import { seedDatabase } from "@/db/seed";
 import { BGG_RECOMMENDATION_CATALOG } from "@/lib/recommendations";
 
@@ -143,17 +144,6 @@ export async function getShelfDataByUsername(
     arr.push(rb);
     rulebooksByGame.set(rb.gameId, arr);
   }
-
-  // Proxy external cover images (BGG CloudFront / Tesera) via same-origin /api/img
-  // so users in Russia never hit RKN/CDN blocks on cf.geekdo-images.com.
-  const proxyCover = (url: string | null | undefined): string | null => {
-    if (!url) return null;
-    if (url.startsWith("/")) return url;
-    if (/^https?:\/\/(cf\.geekdo-images\.com|s\.tesera\.ru|teseraru\.com|images\.unsplash\.com)\//i.test(url)) {
-      return `/api/img?u=${encodeURIComponent(url)}`;
-    }
-    return url;
-  };
 
   // Cross-library expansion player-capacity index: if any user marked an expansion as
   // expanding player count (higher maxPlayers or lower minPlayers), reflect it for all libraries.

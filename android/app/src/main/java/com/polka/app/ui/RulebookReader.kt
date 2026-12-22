@@ -90,6 +90,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.polka.app.BuildConfig
+import com.polka.app.data.PolkaServer
 import com.polka.app.data.PolkaApi
 import com.polka.app.data.RulebookItem
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -167,7 +168,7 @@ private data class PdfTopicsResult(val topics: List<PdfTopic>, val source: Topic
 
 private fun resolveRulebookFullUrl(url: String): String =
     if (url.startsWith("http://") || url.startsWith("https://")) url
-    else "${BuildConfig.POLKA_APP_URL.trimEnd('/')}/${url.trimStart('/')}"
+    else "${PolkaServer.baseUrl}/${url.trimStart('/')}"
 
 private fun sharePdfRulebook(context: Context, title: String, pdfFile: File?, url: String) {
     val fullUrl = resolveRulebookFullUrl(url)

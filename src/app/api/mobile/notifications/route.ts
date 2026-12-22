@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
 import { db } from "@/db";
 import { comments, gameLikes, games, users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { proxyCover } from "@/lib/covers";
 import { displayGameTitle } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -94,7 +95,7 @@ export async function GET() {
         actorAvatarColor: r.actorAvatarColor || "#E5A94C",
         gameId: r.targetType === "game" ? r.targetId : null,
         gameTitle: g ? displayGameTitle(g.titleEn, g.titleRu) : "",
-        gameCoverUrl: g?.coverUrl ?? null,
+        gameCoverUrl: proxyCover(g?.coverUrl, "thumb"),
         body: r.body,
         createdAt: new Date(ts).toISOString(),
         ts,
@@ -132,7 +133,7 @@ export async function GET() {
         actorAvatarColor: l.actorAvatarColor || "#E5A94C",
         gameId: l.gameId,
         gameTitle: g ? displayGameTitle(g.titleEn, g.titleRu) : "",
-        gameCoverUrl: g?.coverUrl ?? null,
+        gameCoverUrl: proxyCover(g?.coverUrl, "thumb"),
         body: null,
         createdAt: new Date(ts).toISOString(),
         ts,

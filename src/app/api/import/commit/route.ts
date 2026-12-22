@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { games, rulebooks } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { proxyCover } from "@/lib/covers";
 import { fetchFullImportBundle } from "@/lib/importers";
 import { slugify } from "@/lib/utils";
 
@@ -11,6 +12,8 @@ const commitSchema = z.object({
   bggId: z.number().int().positive().optional(),
   teseraAlias: z.string().trim().min(1).optional(),
   wishlist: z.boolean().optional(),
+  // Sent by Android builds up to 1.6.3 instead of `wishlist`.
+  isWishlisted: z.boolean().optional(),
 });
 
 function detectScoreTemplate(titleEn: string, bggId?: number): string {
@@ -46,6 +49,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Provide bggId or teseraAlias" }, { status: 400 });
   }
 
+  const wishlist = body.wishlist ?? body.isWishlisted ?? false;
+
   const bundle = await fetchFullImportBundle(body);
   if (!bundle) {
     return NextResponse.json(
@@ -73,7 +78,7 @@ export async function POST(req: Request) {
   );
 
   if (existing) {
-    if (body.wishlist) {
+    if (wishlist) {
       if (existing.isOwned) {
         return NextResponse.json({ game: existing, duplicate: true });
       }
@@ -182,8 +187,8 @@ export async function POST(req: Request) {
       bggRating: bundle.bggRating,
       mechanics: bundle.mechanics,
       isExpansion: Boolean(parentGameId || bundle.isExpansion),
-      isOwned: body.wishlist ? false : true,
-      isWishlisted: Boolean(body.wishlist),
+      isOwned: !wishlist,
+      isWishlisted: wishlist,
       rulesScannedAt: new Date(),
       parentGameId,
       scoreTemplateKey: detectScoreTemplate(bundle.titleEn, bundle.bggId),
@@ -280,7 +285,10 @@ export async function POST(req: Request) {
   return NextResponse.json(
     {
       game: insertedGame,
-      expansions: insertedExpansions,
+      expansions: insertedExpansions.map((e) => ({
+        ...e,
+        coverUrl: proxyCover(e.coverUrl, "thumb"),
+      })),
       expansionsImported: bundle.expansions.length,
       rulebooksImported: bundle.rulebooks.length,
     },

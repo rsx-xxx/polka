@@ -3,7 +3,13 @@ package com.polka.app.data
 import android.content.Context
 import com.polka.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -12,7 +18,9 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONObject
+import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -79,6 +87,23 @@ class PolkaApi(context: Context) {
     private val cachePrefs = context.getSharedPreferences("polka_cache", Context.MODE_PRIVATE)
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    init {
+        migrateMovedServer()
+        PolkaServer.setConnectedUrl(baseUrl)
+    }
+
+    /** Keeps users signed in after the server moves: same database, so the session stays valid. */
+    private fun migrateMovedServer() {
+        val oldUrl = baseUrl
+        val newUrl = PolkaServer.currentAddress(oldUrl)
+        if (oldUrl.isBlank() || newUrl == oldUrl) return
+        val session = runCatching {
+            cookieJar.loadForRequest(oldUrl.toHttpUrl()).firstOrNull { it.name == "polka_session" }?.value
+        }.getOrNull()
+        cloudPrefs.edit().putString("cloud_url", newUrl).apply()
+        if (session != null) cookieJar.saveSessionToken(newUrl, session)
+    }
+
     private val baseUrl: String
         get() = (cloudPrefs.getString("cloud_url", "") ?: "").trim().trimEnd('/')
 
@@ -93,10 +118,12 @@ class PolkaApi(context: Context) {
             .putString("cloud_url", serverUrl.trim().trimEnd('/'))
             .putString("invite_code", inviteCode.trim())
             .apply()
+        PolkaServer.setConnectedUrl(baseUrl)
     }
 
     fun disconnectCloud() {
         cloudPrefs.edit().clear().apply()
+        PolkaServer.setConnectedUrl("")
         cookieJar.clear()
         cachePrefs.edit().clear().apply()
     }
@@ -732,27 +759,46 @@ class PolkaApi(context: Context) {
             }
         }
 
-    suspend fun searchCatalog(query: String): Result<List<SearchCandidate>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            val req = Request.Builder()
-                .url("$baseUrl/api/import/search?q=$q")
-                .header("Accept", "application/json")
+    /** Emits the growing result list as each source answers; cancelling the flow aborts the request. */
+    fun searchCatalog(query: String): Flow<List<SearchCandidate>> = callbackFlow {
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        val call = client.newCall(
+            Request.Builder()
+                .url("$baseUrl/api/import/search?stream=1&q=$q")
+                .header("Accept", "text/event-stream")
                 .build()
-            client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) error("Search failed (${res.code})")
-                val obj = JSONObject(res.body?.string().orEmpty())
-                PolkaJsonParser.parseSearchCandidates(obj.optJSONArray("results"))
+        )
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                close(e)
             }
-        }
-    }
+
+            override fun onResponse(call: Call, response: Response) {
+                val result = runCatching {
+                    response.use { res ->
+                        if (!res.isSuccessful) error("Search failed (${res.code})")
+                        val source = res.body?.source() ?: error("Empty response")
+                        var done = false
+                        while (!done) {
+                            val line = source.readUtf8Line() ?: error("Search was interrupted")
+                            if (!line.startsWith("data: ")) continue
+                            val obj = JSONObject(line.removePrefix("data: "))
+                            trySend(PolkaJsonParser.parseSearchCandidates(obj.optJSONArray("results")))
+                            done = obj.optBoolean("done", false)
+                        }
+                    }
+                }
+                close(result.exceptionOrNull())
+            }
+        })
+        awaitClose { call.cancel() }
+    }.conflate()
 
     suspend fun importGame(candidate: SearchCandidate, asWishlist: Boolean): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val payload = JSONObject()
-                    .put("isOwned", !asWishlist)
-                    .put("isWishlisted", asWishlist)
+                    .put("wishlist", asWishlist)
                 if (candidate.bggId != null) payload.put("bggId", candidate.bggId)
                 if (!candidate.teseraAlias.isNullOrBlank()) payload.put("teseraAlias", candidate.teseraAlias)
                 val req = Request.Builder()

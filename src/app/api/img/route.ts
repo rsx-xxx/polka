@@ -1,13 +1,30 @@
 import { NextResponse } from "next/server";
-
-const ALLOWED_HOSTS = new Set([
-  "cf.geekdo-images.com",
-  "s.tesera.ru",
-  "teseraru.com",
-  "images.unsplash.com",
-]);
+import { COVER_HOSTS, parseCoverSize } from "@/lib/covers";
+import { coverSources } from "@/lib/cover-variants";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+async function fetchImage(url: string): Promise<{ body: ArrayBuffer; type: string } | number> {
+  try {
+    const upstream = await fetch(url, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",
+        // No AVIF: Android below 12 cannot decode it, and Tesera sends it whenever it is offered.
+        Accept: "image/webp,image/jpeg,image/png,image/*;q=0.5",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!upstream.ok) return upstream.status === 404 ? 404 : 502;
+    const type = upstream.headers.get("content-type") || "image/jpeg";
+    if (!type.toLowerCase().startsWith("image/")) return 502;
+    if (Number(upstream.headers.get("content-length") || 0) > MAX_IMAGE_BYTES) return 413;
+    const body = await upstream.arrayBuffer();
+    return body.byteLength > MAX_IMAGE_BYTES ? 413 : { body, type };
+  } catch {
+    return 504;
+  }
+}
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -26,43 +43,30 @@ export async function GET(req: Request) {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     return NextResponse.json({ error: "Unsupported protocol" }, { status: 400 });
   }
-  if (!ALLOWED_HOSTS.has(parsed.hostname.toLowerCase())) {
+  if (!COVER_HOSTS.has(parsed.hostname.toLowerCase())) {
     return NextResponse.json({ error: "Host not allowed" }, { status: 403 });
   }
 
-  try {
-    const upstream = await fetch(parsed.toString(), {
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",
-        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-      },
-      signal: AbortSignal.timeout(8000),
-    });
-
-    if (!upstream.ok) {
-      return new NextResponse(null, { status: upstream.status === 404 ? 404 : 502 });
+  const sources = await coverSources(parsed.toString(), parseCoverSize(searchParams.get("s")));
+  let status = 502;
+  for (const [index, source] of sources.entries()) {
+    const result = await fetchImage(source);
+    if (typeof result === "number") {
+      status = result;
+      continue;
     }
-
-    const ct = upstream.headers.get("content-type") || "image/jpeg";
-    if (!ct.toLowerCase().startsWith("image/")) {
-      return NextResponse.json({ error: "Not an image" }, { status: 502 });
-    }
-
-    const buf = await upstream.arrayBuffer();
-    if (buf.byteLength > MAX_IMAGE_BYTES) {
-      return NextResponse.json({ error: "Image too large" }, { status: 413 });
-    }
-
-    return new NextResponse(buf, {
+    return new NextResponse(result.body, {
       status: 200,
       headers: {
-        "Content-Type": ct,
-        "Cache-Control": "public, max-age=604800, stale-while-revalidate=86400",
+        "Content-Type": result.type,
+        // A fallback may be low-res, so let clients pick up the better one soon.
+        "Cache-Control":
+          index === 0
+            ? "public, max-age=2592000, stale-while-revalidate=86400"
+            : "public, max-age=3600",
         "X-Content-Type-Options": "nosniff",
       },
     });
-  } catch {
-    return new NextResponse(null, { status: 504 });
   }
+  return new NextResponse(null, { status, headers: { "Cache-Control": "no-store" } });
 }

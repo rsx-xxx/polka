@@ -94,15 +94,25 @@ export function maxPollHours(dayCount: number): number {
   return MAX_POLL_OPTIONS - 1 - (dayCount > 1 ? dayCount : 0);
 }
 
-export function parseSelectedHours(raw: string, dayCount: number): number[] {
-  const hours = (raw || "")
-    .split(",")
-    .filter((part) => /^\d+$/.test(part))
-    .map(Number)
-    .filter((h) => POLL_HOURS.includes(h));
-  return Array.from(new Set(hours))
-    .sort((a, b) => a - b)
-    .slice(0, maxPollHours(dayCount));
+export interface HourRange {
+  from: number | null;
+  to: number | null;
+}
+
+export function parseHourRange(fromRaw = "", toRaw = "", dayCount = 1): HourRange {
+  const parse = (raw: string) => {
+    const hour = /^\d{1,2}$/.test(raw) ? Number(raw) : NaN;
+    return POLL_HOURS.includes(hour) ? hour : null;
+  };
+  const from = parse(fromRaw);
+  const to = parse(toRaw);
+  const fits = from !== null && to !== null && to > from && to - from < maxPollHours(dayCount);
+  return { from, to: fits ? to : null };
+}
+
+/** Every hour from start to end, both included. */
+export function hoursInRange(from: number, to: number): number[] {
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
 }
 
 /** Day options (only when there is a choice of days), then the chosen time slots, then N/A. */

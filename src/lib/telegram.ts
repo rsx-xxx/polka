@@ -222,7 +222,11 @@ function normTitle(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, " ").trim();
 }
 
-export function getPooledEligibleGames(event: GameNightEvent): {
+/** Games in `keepIds` stay eligible until the player count exceeds their maximum with expansions. */
+export function getPooledEligibleGames(
+  event: GameNightEvent,
+  keepIds: number[] = []
+): {
   candidates: PooledCandidateGame[];
   pooledOwners: string[];
 } {
@@ -285,8 +289,10 @@ export function getPooledEligibleGames(event: GameNightEvent): {
     }
   }
 
-  // Deduplicate across pooled shelves (prefer host's copy first)
+  // Deduplicate across pooled shelves (prefer the kept copy, then the host's)
   baseGames.sort((a, b) => {
+    const keptDiff = Number(keepIds.includes(b.id)) - Number(keepIds.includes(a.id));
+    if (keptDiff !== 0) return keptDiff;
     const aHost = a.ownerId === event.ownerId ? 0 : 1;
     const bHost = b.ownerId === event.ownerId ? 0 : 1;
     return aHost - bHost;
@@ -319,7 +325,9 @@ export function getPooledEligibleGames(event: GameNightEvent): {
     const fitsTime = !event.maxDurationMin || g.minPlayTime <= event.maxDurationMin;
     const isFeatured = Boolean(event.gameId && g.id === event.gameId);
 
-    if (!isFeatured && (!fitsPlayers || !fitsTime)) continue;
+    const isKept = keepIds.includes(g.id) && count <= effMax;
+
+    if (!isFeatured && !isKept && (!fitsPlayers || !fitsTime)) continue;
 
     candidates.push({
       game: g,
@@ -356,7 +364,7 @@ function buildPollStatusLines(event: GameNightEvent): string[] {
   ];
 }
 
-/** Live status as buttons, because Telegram does not let bots edit a poll's text. */
+/** Status buttons for legacy polls, see events.telegramCardOnPoll. */
 export function buildPollKeyboard(
   slug: string,
   isPrivateChat: boolean,
@@ -431,12 +439,7 @@ export function buildGameNightCard(
   };
 }
 
-export function buildAdminGamePickerCard(
-  event: GameNightEvent,
-  range: AdminTimeRange = "a",
-  page = 0,
-  selectedIds: number[] = []
-): {
+export function buildAdminGamePickerCard(event: GameNightEvent): {
   text: string;
   candidates: PooledCandidateGame[];
   reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
@@ -453,7 +456,9 @@ export function buildAdminGamePickerCard(
     };
   }
 
-  const { candidates, pooledOwners } = getPooledEligibleGames(event);
+  const { range, page, ids } = event.telegramAdminPicks ?? { range: "a" as const, page: 0, ids: [] };
+  const { candidates, pooledOwners } = getPooledEligibleGames(event, ids);
+  const selectedIds = ids.filter((id) => candidates.some((c) => c.game.id === id));
   const filtered = candidates
     .filter((c) => matchesTimeRange(c.game.playTimeMin, range))
     .sort((a, b) => {

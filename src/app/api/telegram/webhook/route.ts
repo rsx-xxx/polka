@@ -13,7 +13,6 @@ import {
   buildGameNightCard,
   buildMiniAppUrl,
   buildMainMenuCard,
-  buildPollKeyboard,
   buildYouTubeRulesUrl,
   escapeHtml,
   formatTelegramPlayers,
@@ -34,13 +33,15 @@ import {
   clockEmoji,
   formatDayPollQuestion,
   formatPollDays,
+  hoursInRange,
   maxPollHours,
   moscowDateTime,
+  parseHourRange,
   parseSelectedDayOffsets,
-  parseSelectedHours,
   pollDayFromOffset,
   resolveScheduledAt,
   summarizeGatheringPoll,
+  type HourRange,
 } from "@/lib/telegram-poll";
 
 interface TgUser {
@@ -334,27 +335,30 @@ function buildPollWizardDateCard(
 
 function buildPollWizardTimeCard(
   selected: number[],
-  hours: number[] = []
+  { from, to }: HourRange
 ): {
   text: string;
   reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
 } {
   const selStr = selected.join(",");
   const max = maxPollHours(selected.length);
+  const timeCb = (...hours: number[]) => ["polltime", selStr, ...hours].join(":");
+  // First tap sets the start, second the end; a tap on a finished range starts over
+  const onTap = (h: number) => {
+    if (from === null || to !== null || h < from) return timeCb(h);
+    if (h === from) return timeCb();
+    return h - from < max ? timeCb(from, h) : `pollfull:${max}`;
+  };
   const hourButtons = POLL_HOURS.map((h) => {
-    const isSelected = hours.includes(h);
-    const next = isSelected ? hours.filter((x) => x !== h) : [...hours, h].sort((a, b) => a - b);
-    return {
-      text: `${isSelected ? "✅" : clockEmoji(h)} ${h}:00`,
-      callback_data: next.length > max ? `pollfull:${max}` : `polltime:${selStr}:${next.join(",")}`,
-    };
+    const isSelected = from !== null && h >= from && h <= (to ?? from);
+    return { text: `${isSelected ? "✅" : clockEmoji(h)} ${h}:00`, callback_data: onTap(h) };
   });
 
   const rows: Array<Array<Record<string, unknown>>> = [];
   for (let i = 0; i < hourButtons.length; i += 4) rows.push(hourButtons.slice(i, i + 4));
-  if (hours.length > 0) {
+  if (from !== null && to !== null) {
     rows.push([
-      { text: `📊 Создать опрос (${hours.length} вр.)`, callback_data: `pollmake:${selStr}:${hours.join(",")}` },
+      { text: `📊 Создать опрос (${from}:00 – ${to}:00)`, callback_data: `pollmake:${selStr}:${from}:${to}` },
     ]);
   }
   rows.push([
@@ -366,7 +370,11 @@ function buildPollWizardTimeCard(
       `🕐 <b>Шаг 2/2 — время</b>`,
       `📅 ${selected.map((o) => pollDayFromOffset(o).label).join(", ")}`,
       ``,
-      `Отметьте один или несколько вариантов времени (до ${max}).`,
+      from === null
+        ? `Выберите <b>начало</b> диапазона.`
+        : to === null
+          ? `С <b>${from}:00</b> — теперь выберите <b>конец</b> диапазона.`
+          : `⏰ <b>${from}:00 – ${to}:00</b>, варианты в опросе через каждый час.`,
     ].join("\n"),
     reply_markup: { inline_keyboard: rows },
   };
@@ -980,7 +988,10 @@ export async function POST(req: Request) {
 
       if (pollRes.ok && pollRes.result?.poll?.id) {
         db.update(events)
-          .set({ telegramGamePollId: pollRes.result.poll.id })
+          .set({
+            telegramGamePollId: pollRes.result.poll.id,
+            telegramGamePollGameIds: top.map((c) => c.game.id),
+          })
           .where(eq(events.id, ev.id))
           .run();
         await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "📊 Опрос по играм создан!" });
@@ -1133,7 +1144,7 @@ export async function POST(req: Request) {
     }
 
     if (data.startsWith("polltime:") && chatId && msgId) {
-      const [, dayStr, hourStr] = data.split(":");
+      const [, dayStr, fromStr, toStr] = data.split(":");
       const selected = parseSelectedDayOffsets(dayStr || "");
       if (selected.length === 0) {
         await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Выберите хотя бы один день" });
@@ -1141,7 +1152,7 @@ export async function POST(req: Request) {
       }
       const card = buildPollWizardTimeCard(
         selected,
-        parseSelectedHours(hourStr || "", selected.length)
+        parseHourRange(fromStr, toStr, selected.length)
       );
       await tgApi("editMessageText", {
         chat_id: chatId,
@@ -1155,52 +1166,63 @@ export async function POST(req: Request) {
     }
 
     if (data.startsWith("pollmake:") && chatId && msgId) {
-      const [, dayStr, hourStr] = data.split(":");
+      const [, dayStr, fromStr, toStr] = data.split(":");
       const days = parseSelectedDayOffsets(dayStr || "").map((o) => pollDayFromOffset(o));
-      const hours = parseSelectedHours(hourStr || "", days.length);
+      const { from, to } = parseHourRange(fromStr, toStr, days.length);
       const ownerId = resolveDefaultOwnerId(cq.from.id);
-      if (days.length === 0 || hours.length === 0 || !ownerId) {
-        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Не удалось создать опрос" });
+      if (days.length === 0 || from === null || to === null || !ownerId) {
+        await tgApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Выберите дни, начало и конец диапазона времени",
+        });
         return NextResponse.json({ ok: true });
       }
 
+      const title = `Игротека ${days.length === 1 ? days[0].short : formatPollDays(days)}`;
       const slug = `night-${days[0].key}-${crypto.randomBytes(2).toString("hex")}`;
-      const opts = buildDayTimePollOptions(days, hours);
-      const pollRes = await tgApi<{ message_id: number; poll?: TgPoll }>("sendPoll", {
+      const opts = buildDayTimePollOptions(days, hoursInRange(from, to));
+      // Bots cannot edit a poll's text, so the live status is a message sent right before the poll
+      const status = await tgApi<{ message_id: number }>("sendMessage", {
+        chat_id: chatId,
+        text: `🎲 <b>${escapeHtml(title)}</b>`,
+        parse_mode: "HTML",
+      });
+      const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
         chat_id: chatId,
         question: formatDayPollQuestion(days),
         options: opts,
         is_anonymous: false,
         allows_multiple_answers: true,
         allows_revoting: true,
-        reply_markup: buildPollKeyboard(slug, isPrivate),
       });
       if (!pollRes.ok || !pollRes.result?.poll?.id) {
+        if (status.result) {
+          await tgApi("deleteMessage", { chat_id: chatId, message_id: status.result.message_id });
+        }
         await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Не удалось создать опрос" });
         return NextResponse.json({ ok: true });
       }
 
-      const dayTitle = days.length === 1 ? days[0].short : formatPollDays(days);
       const [created] = db
         .insert(events)
         .values({
           ownerId,
           slug,
-          title: `Игротека ${dayTitle}`,
-          scheduledAt: moscowDateTime(days[0].key, `${hours[0]}:00`),
+          title,
+          scheduledAt: moscowDateTime(days[0].key, `${from}:00`),
           targetPlayers: 2, // replaced by the voter count once 2+ people vote
           invitedPlayers: [formatTgHandle(cq.from)],
           telegramPollId: pollRes.result.poll.id,
           telegramChatId: String(chatId),
-          telegramMessageId: pollRes.result.message_id,
-          telegramCardOnPoll: true,
+          telegramMessageId: status.result?.message_id ?? null,
           telegramPollOptions: opts,
           telegramAnswers: {},
         })
         .returning()
         .all();
 
-      // The status lives on the poll's own buttons, so the wizard message is no longer needed
+      await syncTelegramCardMessage(created);
+      // The wizard may be far up the chat; the status message above the poll replaces it
       const removed = await tgApi("deleteMessage", { chat_id: chatId, message_id: msgId });
       if (!removed.ok) {
         await tgApi("editMessageText", { chat_id: chatId, message_id: msgId, text: "📊 Опрос создан" });
@@ -1229,7 +1251,13 @@ export async function POST(req: Request) {
         .split(",")
         .map(Number)
         .filter((n) => Number.isInteger(n) && n > 0);
-      const card = buildAdminGamePickerCard(ev, range, page, selIds);
+      const [updated] = db
+        .update(events)
+        .set({ telegramAdminPicks: { range, page, ids: selIds } })
+        .where(eq(events.id, ev.id))
+        .returning()
+        .all();
+      const card = buildAdminGamePickerCard(updated);
       await tgApi("editMessageText", {
         chat_id: chatId,
         message_id: msgId,
@@ -1253,7 +1281,7 @@ export async function POST(req: Request) {
         .split(",")
         .map(Number)
         .filter((n) => Number.isInteger(n) && n > 0);
-      const { candidates } = getPooledEligibleGames(ev);
+      const { candidates } = getPooledEligibleGames(ev, selIds);
       const chosen =
         selIds.length >= 2
           ? candidates.filter((c) => selIds.includes(c.game.id)).slice(0, 8)
@@ -1285,7 +1313,10 @@ export async function POST(req: Request) {
       });
       if (pollRes.ok && pollRes.result?.poll?.id) {
         db.update(events)
-          .set({ telegramGamePollId: pollRes.result.poll.id })
+          .set({
+            telegramGamePollId: pollRes.result.poll.id,
+            telegramGamePollGameIds: chosen.map((c) => c.game.id),
+          })
           .where(eq(events.id, ev.id))
           .run();
         await tgApi("answerCallbackQuery", {
@@ -1434,6 +1465,7 @@ export async function POST(req: Request) {
           .update(events)
           .set({
             telegramGamePollId: pollRes.result.poll.id,
+            telegramGamePollGameIds: top.map((m) => m.game.id),
             telegramChatId: String(chatId),
           })
           .where(eq(events.id, ev.id))
@@ -2055,8 +2087,13 @@ export async function POST(req: Request) {
       .get();
 
     if (gamePollEv) {
-      const { candidates } = getPooledEligibleGames(gamePollEv);
-      const top = candidates.slice(0, 6);
+      // Polls sent before the option order was stored fall back to the current ranking
+      const optionGameIds =
+        gamePollEv.telegramGamePollGameIds.length > 0
+          ? gamePollEv.telegramGamePollGameIds
+          : getPooledEligibleGames(gamePollEv)
+              .candidates.slice(0, 6)
+              .map((c) => c.game.id);
       const guestToken = `tg-user-${tgUser.id}`;
 
       db.delete(eventVotes)
@@ -2064,12 +2101,14 @@ export async function POST(req: Request) {
         .run();
 
       for (const optIdx of ans.option_ids) {
-        const picked = top[optIdx];
-        if (picked) {
+        const gameId = optionGameIds[optIdx];
+        const exists =
+          gameId && db.select({ id: games.id }).from(games).where(eq(games.id, gameId)).get();
+        if (exists) {
           db.insert(eventVotes)
             .values({
               eventId: gamePollEv.id,
-              gameId: picked.game.id,
+              gameId,
               guestName: handle,
               guestToken,
             })

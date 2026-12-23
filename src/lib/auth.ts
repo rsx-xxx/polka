@@ -34,7 +34,9 @@ export type PublicEvent = Omit<
   | "telegramMessageId"
   | "telegramCardOnPoll"
   | "telegramAdminDmMessageId"
+  | "telegramAdminPicks"
   | "telegramGamePollId"
+  | "telegramGamePollGameIds"
   | "googleEventId"
 > & {
   hasTelegramPoll: boolean;

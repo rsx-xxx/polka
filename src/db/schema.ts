@@ -292,6 +292,7 @@ export const events = sqliteTable("events", {
   telegramPollUrl: text("telegram_poll_url"),
   telegramPollId: text("telegram_poll_id"),
   telegramChatId: text("telegram_chat_id"),
+  telegramThreadId: integer("telegram_thread_id"),
   telegramMessageId: integer("telegram_message_id"),
   // Legacy polls whose status lives on the poll's own buttons; new polls have a message above
   telegramCardOnPoll: integer("telegram_card_on_poll", { mode: "boolean" }).notNull().default(false),

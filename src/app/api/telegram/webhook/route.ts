@@ -78,6 +78,8 @@ interface TgDocument {
 
 interface TgMessage {
   message_id: number;
+  message_thread_id?: number;
+  is_topic_message?: boolean;
   from?: TgUser;
   chat: { id: number; type: string; title?: string };
   text?: string;
@@ -95,9 +97,19 @@ interface TgCallbackQuery {
   from: TgUser;
   message?: {
     message_id: number;
+    message_thread_id?: number;
+    is_topic_message?: boolean;
     chat: { id: number; type: string };
   };
   data?: string;
+}
+
+function topicThreadId(msg?: { is_topic_message?: boolean; message_thread_id?: number }): number | undefined {
+  return msg?.is_topic_message && msg.message_thread_id ? msg.message_thread_id : undefined;
+}
+
+function threadParam(threadId?: number | null): { message_thread_id: number } | Record<string, never> {
+  return threadId ? { message_thread_id: threadId } : {};
 }
 
 interface TgInlineQuery {
@@ -897,6 +909,7 @@ export async function POST(req: Request) {
     const data = cq.data || "";
     const chatId = cq.message?.chat.id;
     const msgId = cq.message?.message_id;
+    const threadId = topicThreadId(cq.message);
     const isPrivate = cq.message?.chat.type === "private";
 
     if (data.startsWith("vote:")) {
@@ -1184,11 +1197,13 @@ export async function POST(req: Request) {
       // Bots cannot edit a poll's text, so the live status is a message sent right before the poll
       const status = await tgApi<{ message_id: number }>("sendMessage", {
         chat_id: chatId,
+        ...threadParam(threadId),
         text: `🎲 <b>${escapeHtml(title)}</b>`,
         parse_mode: "HTML",
       });
       const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
         chat_id: chatId,
+        ...threadParam(threadId),
         question: formatDayPollQuestion(days),
         options: opts,
         is_anonymous: false,
@@ -1214,6 +1229,7 @@ export async function POST(req: Request) {
           invitedPlayers: [formatTgHandle(cq.from)],
           telegramPollId: pollRes.result.poll.id,
           telegramChatId: String(chatId),
+          telegramThreadId: threadId ?? null,
           telegramMessageId: status.result?.message_id ?? null,
           telegramPollOptions: opts,
           telegramAnswers: {},
@@ -1306,6 +1322,7 @@ export async function POST(req: Request) {
       ];
       const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
         chat_id: ev.telegramChatId,
+        ...threadParam(ev.telegramThreadId),
         question: `🎲 Во что играем? (${ev.targetPlayers}P · ${ev.title})`.slice(0, 290),
         options: pollOptions,
         is_anonymous: false,
@@ -1699,6 +1716,7 @@ export async function POST(req: Request) {
     const msg = update.message;
     const raw = msg.text!.trim();
     const isPrivate = msg.chat.type === "private";
+    const msgThreadId = topicThreadId(msg);
     const [rawCmd, ...args] = raw.split(/\s+/);
     const cmd = rawCmd.toLowerCase().replace(/@[a-z0-9_]+$/i, "");
 
@@ -1749,6 +1767,7 @@ export async function POST(req: Request) {
       const menu = buildMainMenuCard(isPrivate);
       await tgApi("sendMessage", {
         chat_id: msg.chat.id,
+        ...threadParam(msgThreadId),
         text: menu.text,
         parse_mode: "HTML",
         reply_markup: menu.reply_markup,
@@ -1831,6 +1850,7 @@ export async function POST(req: Request) {
         const card = buildPollWizardDateCard();
         await tgApi("sendMessage", {
           chat_id: msg.chat.id,
+          ...threadParam(msgThreadId),
           text: card.text,
           parse_mode: "HTML",
           reply_markup: card.reply_markup,
@@ -1856,6 +1876,7 @@ export async function POST(req: Request) {
           if (!hasNa) opts.push("❌ N/A");
           await tgApi("sendPoll", {
             chat_id: msg.chat.id,
+            ...threadParam(msgThreadId),
             question: `🎲 ${question}`.slice(0, 290),
             options: opts,
             is_anonymous: false,
@@ -1874,6 +1895,7 @@ export async function POST(req: Request) {
         const opts = buildHourlyPollOptions(startH, endH);
         await tgApi("sendPoll", {
           chat_id: msg.chat.id,
+          ...threadParam(msgThreadId),
           question: `🎲 ${titlePart} — во сколько удобно?`.slice(0, 290),
           options: opts,
           is_anonymous: false,

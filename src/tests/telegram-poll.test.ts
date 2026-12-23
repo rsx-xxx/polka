@@ -129,7 +129,7 @@ describe("telegram webhook poll flow", () => {
       callback_query: {
         id: "cq",
         from: { id: 1, username: "ann" },
-        message: { message_id: 77, chat: { id: -100, type: "group" } },
+        message: { message_id: 77, message_thread_id: 42, is_topic_message: true, chat: { id: -100, type: "supergroup" } },
         data,
       },
     });
@@ -195,9 +195,9 @@ describe("telegram webhook poll flow", () => {
     expect(sent.options.slice(2)).toEqual(["🕕 18:00", "🕖 19:00", "🕗 20:00", "❌ N/A"]);
     const dms = () => calls.filter((c) => c.method === "sendMessage" && String(c.body.chat_id) === "1");
 
-    // The status message goes right above the poll, and the wizard message is removed
-    const order = calls.filter((c) => c.method.startsWith("send")).map((c) => [c.method, String(c.body.chat_id)]);
-    expect(order).toEqual([["sendMessage", "-100"], ["sendPoll", "-100"], ["sendMessage", "1"]]);
+    // The status message goes right above the poll, both in the same forum topic, and the wizard message is removed
+    const order = calls.filter((c) => c.method.startsWith("send")).map((c) => [c.method, String(c.body.chat_id), c.body.message_thread_id]);
+    expect(order).toEqual([["sendMessage", "-100", 42], ["sendPoll", "-100", 42], ["sendMessage", "1", undefined]]);
     expect(calls.find((c) => c.method === "deleteMessage")!.body.message_id).toBe(77);
     // The creator gets a DM right away, without an assumed player count
     expect(dms()).toHaveLength(1);
@@ -278,6 +278,7 @@ describe("telegram webhook poll flow", () => {
     await pressDm(`admpoll:${ev.id}:${base.id},${big.id}`);
     const gamePoll = calls.filter((c) => c.method === "sendPoll").at(-1)!.body;
     expect(gamePoll.chat_id).toBe("-100");
+    expect(gamePoll.message_thread_id).toBe(42);
     expect(gamePoll.options).toHaveLength(3);
 
     // Votes are credited to the games that were in the poll

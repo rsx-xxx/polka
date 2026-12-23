@@ -31,6 +31,7 @@ export type PublicEvent = Omit<
   | "telegramAnswers"
   | "telegramPollId"
   | "telegramChatId"
+  | "telegramThreadId"
   | "telegramMessageId"
   | "telegramCardOnPoll"
   | "telegramAdminDmMessageId"

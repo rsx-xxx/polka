@@ -86,8 +86,6 @@ export function GameDetailDrawer({
   const { lang, setLang, t, pick } = useUI();
   const router = useRouter();
 
-  // Active owned expansions toggled at the table to recalculate player count & duration
-  const [activeExpIds, setActiveExpIds] = useState<number[]>([]);
   const [ruleTab, setRuleTab] = useState<"base" | "expansion" | "cheatsheet">("cheatsheet");
   const [selectedRuleId, setSelectedRuleId] = useState<number | null>(null);
 
@@ -400,8 +398,6 @@ export function GameDetailDrawer({
 
   useEffect(() => {
     if (!game) return;
-    // Owned expansions are always included by default so table stats reflect the full box
-    setActiveExpIds(game.expansions.filter((e) => e.isOwned).map((e) => e.id));
     const hasCheat = game.rulebooks.some((r) => r.category === "cheatsheet");
     setRuleTab(hasCheat ? "cheatsheet" : "base");
     setSelectedRuleId(null);
@@ -459,14 +455,13 @@ export function GameDetailDrawer({
     [game]
   );
 
-  // Dynamic metadata calculation when expansions are toggled on!
+  // Dynamic metadata calculation including owned expansions
   const computedStats = useMemo(() => {
     if (!game) return { minP: 1, maxP: 4, playMin: 60 };
-    const activeExps = ownedExpansions.filter((e) => activeExpIds.includes(e.id));
-    const { minP, maxP } = computeEffectivePlayers(game, activeExps);
-    const playMin = Math.max(game.playTimeMin, ...activeExps.map((e) => e.playTimeMin));
+    const { minP, maxP } = computeEffectivePlayers(game, ownedExpansions);
+    const playMin = Math.max(game.playTimeMin, ...ownedExpansions.map((e) => e.playTimeMin));
     return { minP, maxP, playMin };
-  }, [game, ownedExpansions, activeExpIds]);
+  }, [game, ownedExpansions]);
 
   const allRulebooks = useMemo(() => {
     if (!game) return [];
@@ -528,12 +523,6 @@ export function GameDetailDrawer({
 
   const currentRule =
     filteredRules.find((r) => r.id === selectedRuleId) || filteredRules[0] || null;
-
-  const toggleExpansionInSession = (id: number) => {
-    setActiveExpIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
 
   const toggleExpansionOwned = async (expId: number, nextOwned: boolean) => {
     await fetch(`/api/games/${expId}`, {
@@ -1947,16 +1936,12 @@ export function GameDetailDrawer({
                         {t("expansionsOwned")} ({ownedExpansions.length})
                       </span>
                     </h3>
-                    <span className="text-[11px] text-fg-subtle">
-                      {t("toggleExpansionHint")}
-                    </span>
                   </div>
 
                   {ownedExpansions.length > 0 && (
                     <div className="space-y-3">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {ownedExpansions.map((exp) => {
-                          const active = activeExpIds.includes(exp.id);
                           const isInspected = inspectedExpId === exp.id;
                           return (
                             <div
@@ -1965,26 +1950,9 @@ export function GameDetailDrawer({
                                 "group relative flex items-center gap-2.5 rounded-xl border p-2.5 text-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-8px_rgba(229,169,76,0.3)]",
                                 isInspected
                                   ? "border-accent bg-accent-muted text-fg ring-1 ring-accent/70"
-                                  : active
-                                    ? "border-accent/65 bg-bg text-fg shadow-sm hover:border-accent"
-                                    : "border-border-strong bg-bg/70 text-fg-muted hover:border-accent/60 hover:bg-bg"
+                                  : "border-accent/65 bg-bg text-fg shadow-sm hover:border-accent"
                               )}
                             >
-                              {/* Checkbox toggles included/excluded in table stats */}
-                              <button
-                                type="button"
-                                onClick={() => toggleExpansionInSession(exp.id)}
-                                title={active ? (lang === "ru" ? "Исключить из партии" : "Exclude from play") : (lang === "ru" ? "Включить в партию" : "Include in play")}
-                                className={cn(
-                                  "flex h-4 w-4 shrink-0 items-center justify-center rounded border cursor-pointer transition-colors",
-                                  active
-                                    ? "border-accent bg-accent text-accent-fg"
-                                    : "border-border-strong hover:border-accent"
-                                )}
-                              >
-                                {active && <Check className="h-2.5 w-2.5" strokeWidth={2.75} />}
-                              </button>
-
                               {/* Clicking cover/title inspects the expansion */}
                               <button
                                 type="button"
@@ -2019,9 +1987,6 @@ export function GameDetailDrawer({
                                       </span>
                                     )}
                                     {exp.yearPublished && <span>· {exp.yearPublished}</span>}
-                                    <span className={active ? "text-accent" : "text-fg-subtle"}>
-                                      · {active ? (lang === "ru" ? "в игре" : "included") : (lang === "ru" ? "выкл." : "off")}
-                                    </span>
                                   </div>
                                 </div>
                               </button>
@@ -3031,18 +2996,14 @@ export function GameDetailDrawer({
                 const expSleeveRows = ownedExpansions.map((exp) => ({
                   exp,
                   sleeves: sleevesByGameId[exp.id] || [],
-                  isActive: activeExpIds.includes(exp.id),
                 }));
                 const expWithSleeves = expSleeveRows.filter((r) => r.sleeves.length > 0);
-                const activeExpWithSleeves = expSleeveRows.filter(
-                  (r) => r.isActive && r.sleeves.length > 0
-                );
                 const hasAnySleeves = baseSleeves.length > 0 || expWithSleeves.length > 0;
                 const combinedTotals =
-                  activeExpWithSleeves.length > 0
+                  expWithSleeves.length > 0
                     ? aggregateSleeves([
                         baseSleeves,
-                        ...activeExpWithSleeves.map((r) => r.sleeves),
+                        ...expWithSleeves.map((r) => r.sleeves),
                       ])
                     : [];
 
@@ -3109,8 +3070,8 @@ export function GameDetailDrawer({
                       <div className="rounded-lg border border-accent/40 bg-accent-muted/40 px-3 py-2 space-y-1.5">
                         <div className="font-mono text-[10px] uppercase tracking-wider text-accent">
                           {lang === "ru"
-                            ? `Итого (база + ${activeExpWithSleeves.length} доп.)`
-                            : `Total (base + ${activeExpWithSleeves.length} active exp.)`}
+                            ? `Итого (база + ${expWithSleeves.length} доп.)`
+                            : `Total (base + ${expWithSleeves.length} exp.)`}
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {combinedTotals.map((s) => {
@@ -3183,15 +3144,10 @@ export function GameDetailDrawer({
                         <div className="space-y-1.5">
                           {expSleeveRows
                             .filter((r) => r.sleeves.length > 0 || (isOwner && r.exp.isOwned && editingSleevesTargetId !== null))
-                            .map(({ exp, sleeves: eSleeves, isActive }) => (
+                            .map(({ exp, sleeves: eSleeves }) => (
                               <div
                                 key={`exp-slv-${exp.id}`}
-                                className={cn(
-                                  "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs",
-                                  isActive
-                                    ? "border-accent/40 bg-bg"
-                                    : "border-border bg-bg/50 opacity-80"
-                                )}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-accent/40 bg-bg px-2.5 py-1.5 text-xs"
                               >
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <span className="truncate font-medium text-fg">

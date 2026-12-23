@@ -2779,7 +2779,7 @@ private fun GameDetailScreen(
     val isOwner = viewer != null && viewer.id == game.ownerId
 
     val ownedExpansions = remember(game.expansions) { game.expansions.filter { it.isOwned } }
-    var activeExpIds by remember(game.id) { mutableStateOf(ownedExpansions.map { it.id }.toSet()) }
+    var inspectedExpId by remember(game.id) { mutableStateOf<Int?>(null) }
     var sleevesById by remember(game.id) {
         mutableStateOf(
             buildMap<Int, List<SleeveSpec>> {
@@ -2814,7 +2814,7 @@ private fun GameDetailScreen(
     val (effMinPlayers, effMaxPlayers, playersExpanded) = computeEffectivePlayers(
         game.minPlayers,
         game.maxPlayers,
-        ownedExpansions.filter { it.id in activeExpIds },
+        ownedExpansions,
     )
 
     Scaffold(
@@ -3037,18 +3037,18 @@ private fun GameDetailScreen(
                 SectionCard(title = "${tr("Owned Expansions", "Дополнения")} (${ownedExpansions.size})", icon = Icons.Default.Layers) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ownedExpansions.forEach { exp ->
-                            val isActive = exp.id in activeExpIds
+                            val isInspected = inspectedExpId == exp.id
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceVariant,
+                                color = if (isInspected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceVariant,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                    if (isInspected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        activeExpIds = if (isActive) activeExpIds - exp.id else activeExpIds + exp.id
+                                        inspectedExpId = if (isInspected) null else exp.id
                                     },
                             ) {
                                 Row(
@@ -3074,20 +3074,97 @@ private fun GameDetailScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
-                                        contentAlignment = Alignment.Center,
+                                }
+                            }
+                        }
+
+                        val inspected = ownedExpansions.firstOrNull { it.id == inspectedExpId }
+                        if (inspected != null) {
+                            val expSleeves = sleevesById[inspected.id].orEmpty()
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        if (isActive) {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(14.dp),
+                                        if (inspected.coverUrl != null) {
+                                            AsyncImage(
+                                                model = inspected.coverUrl,
+                                                contentDescription = inspected.displayTitle(),
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(64.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant),
                                             )
+                                        }
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                inspected.displayTitle(),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            val metaParts = buildList {
+                                                add("${inspected.minPlayers}–${inspected.maxPlayers}P")
+                                                add("${inspected.playTimeMin}m")
+                                                if (inspected.weight > 0.0) add("W ${"%.1f".format(inspected.weight)}")
+                                                inspected.yearPublished?.let { add(it.toString()) }
+                                            }
+                                            Text(
+                                                metaParts.joinToString(" · "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { inspectedExpId = null },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = tr("Close", "Закрыть"),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+
+                                    if (expSleeves.isNotEmpty()) {
+                                        SleevePillsRow(expSleeves)
+                                    }
+
+                                    if (inspected.rulebooks.isNotEmpty()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            inspected.rulebooks.forEach { rb ->
+                                                OutlinedButton(
+                                                    onClick = { openRulebook = rb },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) {
+                                                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(rb.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (inspected.bggId != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                openInCustomTab(context, "https://boardgamegeek.com/boardgameexpansion/${inspected.bggId}")
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        ) {
+                                            Text("BoardGameGeek", style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }
@@ -3324,7 +3401,6 @@ private fun GameDetailScreen(
             // Card Sleeves Section (lower part of card) — STRICTLY Base Game + OWNED Expansions ONLY
             val baseSleeves = sleevesById[game.id].orEmpty()
             val ownedExpSleeves = ownedExpansions.map { it to sleevesById[it.id].orEmpty() }.filter { it.second.isNotEmpty() }
-            val activeExpSleeves = ownedExpSleeves.filter { it.first.id in activeExpIds }
             if (baseSleeves.isNotEmpty() || ownedExpSleeves.isNotEmpty() || loadingSleeves) {
                 SectionCard(title = tr("Card Sleeves", "Протекторы"), icon = Icons.Default.Style) {
                     if (loadingSleeves && baseSleeves.isEmpty() && ownedExpSleeves.isEmpty()) {
@@ -3335,8 +3411,8 @@ private fun GameDetailScreen(
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (activeExpSleeves.isNotEmpty()) {
-                                val combined = aggregateSleeves(listOf(baseSleeves) + activeExpSleeves.map { it.second })
+                            if (ownedExpSleeves.isNotEmpty()) {
+                                val combined = aggregateSleeves(listOf(baseSleeves) + ownedExpSleeves.map { it.second })
                                 Surface(
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                                     shape = RoundedCornerShape(10.dp),
@@ -3344,7 +3420,7 @@ private fun GameDetailScreen(
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
-                                            "TOTAL (BASE + ${activeExpSleeves.size} ACTIVE EXP.)",
+                                            "TOTAL (BASE + ${ownedExpSleeves.size} EXP.)",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontFamily = FontFamily.Monospace,
                                             color = MaterialTheme.colorScheme.primary,

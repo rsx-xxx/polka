@@ -290,6 +290,7 @@ export async function getShelfDataByUsername(
     .map((g) => ({
       ...g,
       coverUrl: proxyCover(g.coverUrl),
+      galleryUrls: (g.galleryUrls || []).map((u) => proxyCover(u) || u),
       expansions: expansionsByParent.get(g.id) || [],
       rulebooks: rulebooksByGame.get(g.id) || [],
       playsCount: Math.max(g.playCount ?? 0, playCounts.get(g.id) || 0),
@@ -301,6 +302,7 @@ export async function getShelfDataByUsername(
     .map((g) => ({
       ...g,
       coverUrl: proxyCover(g.coverUrl),
+      galleryUrls: (g.galleryUrls || []).map((u) => proxyCover(u) || u),
       expansions: expansionsByParent.get(g.id) || [],
       rulebooks: rulebooksByGame.get(g.id) || [],
       playsCount: Math.max(g.playCount ?? 0, playCounts.get(g.id) || 0),

@@ -15,10 +15,12 @@ import {
   buildMainMenuCard,
   buildYouTubeRulesUrl,
   escapeHtml,
+  formatTelegramLinkLabel,
   formatTelegramPlayers,
   getAppBaseUrl,
   getPooledEligibleGames,
   getTelegramBotUsername,
+  isTelegramPostUrl,
   resolvePublicCoverUrl,
   syncAdminGamePickerDm,
   syncTelegramCardMessage,
@@ -482,10 +484,14 @@ function buildPickForPlayersResult(
     const tEm = timeEmojiFor(m.game.playTimeMin);
     const wEm = weightEmojiFor(m.game.weight);
     const pitch = shortGamePitch(m.game);
+    const tgLinkLine = m.game.telegramUrl
+      ? `✈️ <a href="${escapeHtml(m.game.telegramUrl)}">${escapeHtml(formatTelegramLinkLabel(m.game.telegramUrl))}</a>`
+      : null;
     const block = [
       `<b>${num}. ${check}${escapeHtml(title)}</b>${best}`,
       `<code>${formatTelegramPlayers(m.minP, m.maxP)}</code> · <code>${tEm} ${m.game.playTimeMin}м</code> · <code>${wEm} ${m.game.weight.toFixed(1)}</code>`,
       ...(pitch ? [`<i>${escapeHtml(pitch)}</i>`] : []),
+      ...(tgLinkLine ? [tgLinkLine] : []),
     ].join("\n");
     lines.push(`<blockquote>${block}</blockquote>`);
     const cov = resolvePublicCoverUrl(m.game.coverUrl);
@@ -806,6 +812,13 @@ export async function POST(req: Request) {
       if (pitch) {
         msgLines.push(``, `<i>${escapeHtml(pitch)}</i>`);
       }
+      const hasTgPost = isTelegramPostUrl(game.telegramUrl);
+      if (game.telegramUrl) {
+        msgLines.push(
+          ``,
+          `✈️ Telegram: <a href="${escapeHtml(game.telegramUrl)}">${escapeHtml(formatTelegramLinkLabel(game.telegramUrl))}</a>`
+        );
+      }
       msgLines.push(``, `▶️ Видеоправила: ${ytUrl}`);
 
       const row1: Array<Record<string, unknown>> = [
@@ -814,7 +827,18 @@ export async function POST(req: Request) {
       ];
       const row2: Array<Record<string, unknown>> = [
         { text: "🎲 Polka", url: gamePageUrl },
+        ...(game.telegramUrl
+          ? [{ text: hasTgPost ? "✈️ Пост в TG" : "✈️ Канал TG", url: game.telegramUrl }]
+          : []),
       ];
+
+      // For Telegram-sourced games, use the attached Telegram post as the native link preview
+      // (shows Telegram's rich post card & photo above the message even without external media).
+      const previewUrl = hasTgPost
+        ? game.telegramUrl!
+        : game.telegramUrl && !youtubeUrl
+          ? game.telegramUrl
+          : ytUrl;
 
       results.push({
         type: "article",
@@ -827,8 +851,8 @@ export async function POST(req: Request) {
           parse_mode: "HTML",
           link_preview_options: {
             is_disabled: false,
-            url: ytUrl,
-            show_above_text: false,
+            url: previewUrl,
+            show_above_text: hasTgPost,
           },
         },
         reply_markup: { inline_keyboard: [row1, row2] },
@@ -1985,20 +2009,34 @@ export async function POST(req: Request) {
                 .map((e) => `<a href="${escapeHtml(e.ruleUrl)}">${escapeHtml(e.title)}</a>`)
                 .join(", ")}`
             : "";
-        lines.push(`${idx + 1}. <b>${escapeHtml(title)}</b>${expLine}\n   ▶️ ${ytUrl}`);
-        return [{ text: `📖 ${title.slice(0, 32)}`, url: absRule }];
+        const tgLine = game.telegramUrl
+          ? `\n   ✈️ <a href="${escapeHtml(game.telegramUrl)}">${escapeHtml(formatTelegramLinkLabel(game.telegramUrl))}</a>`
+          : "";
+        lines.push(`${idx + 1}. <b>${escapeHtml(title)}</b>${expLine}${tgLine}\n   ▶️ ${ytUrl}`);
+        const row: Array<Record<string, unknown>> = [{ text: `📖 ${title.slice(0, 32)}`, url: absRule }];
+        if (game.telegramUrl && game.telegramUrl !== absRule) {
+          row.push({
+            text: isTelegramPostUrl(game.telegramUrl) ? "✈️ Пост TG" : "✈️ TG",
+            url: game.telegramUrl,
+          });
+        }
+        return row;
       });
 
-      const firstYt =
-        matches[0].youtubeUrl || buildYouTubeRulesUrl(matches[0].game.titleRu || matches[0].game.titleEn);
+      const firstMatch = matches[0];
+      const firstHasTgPost = isTelegramPostUrl(firstMatch.game.telegramUrl);
+      const firstPreviewUrl =
+        firstHasTgPost && !firstMatch.youtubeUrl
+          ? firstMatch.game.telegramUrl!
+          : firstMatch.youtubeUrl || buildYouTubeRulesUrl(firstMatch.game.titleRu || firstMatch.game.titleEn);
       await tgApi("sendMessage", {
         chat_id: msg.chat.id,
         text: lines.join("\n"),
         parse_mode: "HTML",
         link_preview_options: {
           is_disabled: false,
-          url: firstYt,
-          show_above_text: false,
+          url: firstPreviewUrl,
+          show_above_text: firstHasTgPost && !firstMatch.youtubeUrl,
         },
         reply_markup: { inline_keyboard: rows },
       });

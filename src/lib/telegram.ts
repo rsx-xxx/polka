@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { events, eventVotes, games, rulebooks, users, type Game, type GameNightEvent } from "@/db/schema";
+import { proxyCover } from "@/lib/covers";
 import { clockEmoji, summarizeGatheringPoll, type PollSummary } from "@/lib/telegram-poll";
 import { computeEffectivePlayers } from "@/lib/utils";
 
@@ -54,9 +55,21 @@ export function getAppBaseUrl(): string {
 
 export function resolvePublicCoverUrl(coverUrl: string | null | undefined): string | null {
   if (!coverUrl) return null;
-  if (coverUrl.startsWith("https://") || coverUrl.startsWith("http://")) return coverUrl;
-  if (coverUrl.startsWith("/")) return `${getAppBaseUrl()}${coverUrl}`;
+  const proxied = proxyCover(coverUrl);
+  if (!proxied) return null;
+  if (proxied.startsWith("https://") || proxied.startsWith("http://")) return proxied;
+  if (proxied.startsWith("/")) return `${getAppBaseUrl()}${proxied}`;
   return null;
+}
+
+export function isTelegramPostUrl(url: string | null | undefined): boolean {
+  return Boolean(url && /^https?:\/\/(t\.me|telegram\.me)\/[a-z0-9_]+\/\d+/i.test(url.trim()));
+}
+
+export function formatTelegramLinkLabel(url: string): string {
+  const cleaned = url.trim().replace(/^https?:\/\/(t\.me|telegram\.me)\//i, "").replace(/\/+$/, "");
+  if (!cleaned) return "Telegram";
+  return cleaned.includes("/") ? `t.me/${cleaned}` : `@${cleaned}`;
 }
 
 export function buildYouTubeRulesUrl(title: string): string {

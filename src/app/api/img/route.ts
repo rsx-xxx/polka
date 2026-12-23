@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { COVER_HOSTS, parseCoverSize } from "@/lib/covers";
+import { isAllowedCoverHost, parseCoverSize } from "@/lib/covers";
 import { coverSources } from "@/lib/cover-variants";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -43,7 +43,7 @@ export async function GET(req: Request) {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     return NextResponse.json({ error: "Unsupported protocol" }, { status: 400 });
   }
-  if (!COVER_HOSTS.has(parsed.hostname.toLowerCase())) {
+  if (!isAllowedCoverHost(parsed.hostname)) {
     return NextResponse.json({ error: "Host not allowed" }, { status: 403 });
   }
 

@@ -8,6 +8,20 @@ export const COVER_HOSTS = new Set([
   "images.unsplash.com",
 ]);
 
+export function isAllowedCoverHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (COVER_HOSTS.has(host)) return true;
+  return (
+    host === "t.me" ||
+    host === "telegram.org" ||
+    host.endsWith(".telegram.org") ||
+    host === "telesco.pe" ||
+    host.endsWith(".telesco.pe") ||
+    host === "cdn-telegram.org" ||
+    host.endsWith(".cdn-telegram.org")
+  );
+}
+
 export function parseCoverSize(raw: string | null | undefined): CoverSize {
   return raw === "thumb" || raw === "full" ? raw : "card";
 }
@@ -37,7 +51,7 @@ export function proxyCover(url: string | null | undefined, size: CoverSize = "ca
   } catch {
     return url;
   }
-  if (!COVER_HOSTS.has(host)) return url;
+  if (!isAllowedCoverHost(host)) return url;
   return `/api/img?u=${encodeURIComponent(url)}&s=${size}`;
 }
 

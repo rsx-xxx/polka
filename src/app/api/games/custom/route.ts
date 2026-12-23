@@ -65,7 +65,14 @@ async function persistTelegramCdnImage(url: string, userId: number, idx: number)
     return url;
   }
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",
+        Accept: "image/webp,image/jpeg,image/png,image/*;q=0.5",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok) return url;
     const ct = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
     const ext = ALLOWED_TYPES[ct] || "jpg";

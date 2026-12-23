@@ -173,7 +173,10 @@ describe("Polka core modules", () => {
     expect(thumb.get("s")).toBe("thumb");
     expect(thumb.get("u")).toBe(bgg);
     expect(proxyCover("/api/covers/c-1-2.png")).toBe("/api/covers/c-1-2.png");
+    const tgCdn = "https://cdn4.telesco.pe/file/abc123.jpg";
+    expect(proxyCover(tgCdn)).toBe(`/api/img?u=${encodeURIComponent(tgCdn)}&s=card`);
     expect(proxyCover("https://evil.example/cf.geekdo-images.com/a.jpg")).not.toContain("/api/img");
+    expect(proxyCover("https://evil.telesco.pe.example/a.jpg")).not.toContain("/api/img");
     expect(bggImageId(bgg)).toBe("4254509");
     expect(bestCoverSource("https://s.tesera.ru/images/items/1,3/200x200xpa/photo1.jpg")).toBe(
       "https://s.tesera.ru/images/items/1,3/photo1.jpg"

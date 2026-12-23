@@ -31,6 +31,7 @@ import {
   buildDayTimePollOptions,
   clockEmoji,
   formatDayPollQuestion,
+  formatPollDays,
   moscowDateTime,
   parseSelectedDayOffsets,
   pollDayFromOffset,
@@ -262,40 +263,7 @@ function buildHourlyPollOptions(startHour: number, endHour: number): string[] {
   return opts;
 }
 
-function buildPollWizardPlayersCard(): {
-  text: string;
-  reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
-} {
-  return {
-    text: [
-      `📊 <b>Быстрый опрос на игротеку</b>`,
-      ``,
-      `<b>Шаг 1/3</b> — сколько игроков планируете?`,
-      `<i>Можно пропустить — тогда число игроков определится автоматически по голосам в опросе.</i>`,
-      `<i>Также работает: <code>/poll Пт 18-22</code> или <code>/poll Вопрос | Вар 1 | Вар 2</code></i>`,
-    ].join("\n"),
-    reply_markup: {
-      inline_keyboard: [
-        [
-          { text: "👥 2P", callback_data: "pollwiz:p:2" },
-          { text: "👥 3P", callback_data: "pollwiz:p:3" },
-          { text: "👥 4P", callback_data: "pollwiz:p:4" },
-          { text: "👥 5P", callback_data: "pollwiz:p:5" },
-          { text: "👥 6+P", callback_data: "pollwiz:p:6" },
-        ],
-        [{ text: "⏭ Пропустить (определится по опросу)", callback_data: "pollwiz:p:0" }],
-        [{ text: "← Меню", callback_data: "menu:home" }],
-      ],
-    },
-  };
-}
-
-function pollPlayersLabel(players: number): string {
-  return players > 0 ? ` · ${players >= 6 ? "6+" : players}P` : " · по опросу";
-}
-
 function buildPollWizardDateCard(
-  players = 0,
   weekOffset = 0,
   selected: number[] = []
 ): {
@@ -304,8 +272,7 @@ function buildPollWizardDateCard(
 } {
   const safeWeek = Math.max(0, Math.min(52, Math.trunc(weekOffset) || 0));
   const weekLabel = safeWeek === 0 ? "" : ` · +${safeWeek} нед.`;
-  const cb = (week: number, offsets: number[]) =>
-    `pollwiz:m:${players}:${week}:${offsets.join(",")}`;
+  const cb = (week: number, offsets: number[]) => `pollday:${week}:${offsets.join(",")}`;
 
   const weekOffsets = Array.from({ length: 7 }, (_, i) => safeWeek * 7 + i);
   const dayButtons = weekOffsets.map((offset) => {
@@ -340,40 +307,39 @@ function buildPollWizardDateCard(
     rows.push([
       {
         text: `🕐 Далее: время (${selected.length} дн.)`,
-        callback_data: `pollwiz:ms:${players}:${selected.join(",")}`,
+        callback_data: `polltime:${selected.join(",")}`,
       },
     ]);
   }
-  rows.push([{ text: "← Число игроков", callback_data: "menu:poll" }]);
+  rows.push([{ text: "← Меню", callback_data: "menu:home" }]);
 
   return {
     text: [
-      `📊 <b>Быстрый опрос на игротеку${pollPlayersLabel(players)}${weekLabel}</b>`,
+      `📊 <b>Быстрый опрос на игротеку${weekLabel}</b>`,
       ``,
-      `<b>Шаг 2/3</b> — отметьте один или несколько дней (до ${MAX_POLL_DAYS}, можно листать недели).`,
+      `<b>Шаг 1/2</b> — отметьте один или несколько дней (до ${MAX_POLL_DAYS}, можно листать недели).`,
       ...(selected.length > 0
         ? [`✅ Выбрано: ${selected.map((o) => pollDayFromOffset(o).label).join(", ")}`]
-        : []),
+        : [
+            `<i>Также работает: <code>/poll Пт 18-22</code> или <code>/poll Вопрос | Вар 1 | Вар 2</code></i>`,
+          ]),
     ].join("\n"),
     reply_markup: { inline_keyboard: rows },
   };
 }
 
-function buildPollWizardTimeCard(
-  players: number,
-  selected: number[]
-): {
+function buildPollWizardTimeCard(selected: number[]): {
   text: string;
   reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
 } {
   const selStr = selected.join(",");
   const range = (emoji: string, from: number, to: number) => ({
     text: `${emoji} ${from}:00 – ${to}:00`,
-    callback_data: `pollwiz:mt:${players}:${selStr}:${from}:${to}`,
+    callback_data: `pollgo:${selStr}:${from}:${to}`,
   });
   return {
     text: [
-      `🕐 <b>Шаг 3/3 — время${pollPlayersLabel(players)}</b>`,
+      `🕐 <b>Шаг 2/2 — время</b>`,
       `📅 ${selected.map((o) => pollDayFromOffset(o).label).join(", ")}`,
       ``,
       `<i>Слоты времени попадут в тот же опрос.</i>`,
@@ -385,7 +351,7 @@ function buildPollWizardTimeCard(
         [
           {
             text: "← Дни",
-            callback_data: `pollwiz:m:${players}:${Math.floor(selected[0] / 7)}:${selStr}`,
+            callback_data: `pollday:${Math.floor(selected[0] / 7)}:${selStr}`,
           },
         ],
       ],
@@ -1117,8 +1083,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    if (data === "menu:poll" && chatId && msgId) {
-      const card = buildPollWizardPlayersCard();
+    // "pollwiz:" buttons only exist on wizard messages sent by older versions: restart those
+    if ((data === "menu:poll" || data.startsWith("pollwiz:")) && chatId && msgId) {
+      const card = buildPollWizardDateCard();
       await tgApi("editMessageText", {
         chat_id: chatId,
         message_id: msgId,
@@ -1130,14 +1097,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    if ((data.startsWith("pollwiz:p:") || data.startsWith("pollwiz:m:")) && chatId && msgId) {
-      const parts = data.split(":");
-      const players = Math.max(0, Number(parts[2]) || 0);
-      const card = buildPollWizardDateCard(
-        players,
-        Number(parts[3]) || 0,
-        parseSelectedDayOffsets(parts[4] || "")
-      );
+    if (data.startsWith("pollday:") && chatId && msgId) {
+      const [, week, days] = data.split(":");
+      const card = buildPollWizardDateCard(Number(week) || 0, parseSelectedDayOffsets(days || ""));
       await tgApi("editMessageText", {
         chat_id: chatId,
         message_id: msgId,
@@ -1149,15 +1111,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    if (data.startsWith("pollwiz:ms:") && chatId && msgId) {
-      const parts = data.split(":");
-      const players = Math.max(0, Number(parts[2]) || 0);
-      const selected = parseSelectedDayOffsets(parts[3] || "");
+    if (data.startsWith("polltime:") && chatId && msgId) {
+      const selected = parseSelectedDayOffsets(data.split(":")[1] || "");
       if (selected.length === 0) {
         await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Выберите хотя бы один день" });
         return NextResponse.json({ ok: true });
       }
-      const card = buildPollWizardTimeCard(players, selected);
+      const card = buildPollWizardTimeCard(selected);
       await tgApi("editMessageText", {
         chat_id: chatId,
         message_id: msgId,
@@ -1169,12 +1129,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    if (data.startsWith("pollwiz:mt:") && chatId && msgId) {
+    if (data.startsWith("pollgo:") && chatId && msgId) {
       const parts = data.split(":");
-      const players = Math.max(0, Number(parts[2]) || 0);
-      const days = parseSelectedDayOffsets(parts[3] || "").map((o) => pollDayFromOffset(o));
-      const startH = Number(parts[4]);
-      const endH = Number(parts[5]);
+      const days = parseSelectedDayOffsets(parts[1] || "").map((o) => pollDayFromOffset(o));
+      const startH = Number(parts[2]);
+      const endH = Number(parts[3]);
       const ownerId = resolveDefaultOwnerId(cq.from.id);
       const validHours =
         Number.isInteger(startH) && Number.isInteger(endH) && startH >= 0 && startH < endH && endH <= 23;
@@ -1183,11 +1142,10 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true });
       }
 
-      const pSuffix = players > 0 ? ` (${players >= 6 ? "6+" : players}P)` : "";
       const opts = buildDayTimePollOptions(days, startH, endH);
       const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
         chat_id: chatId,
-        question: formatDayPollQuestion(days, pSuffix),
+        question: formatDayPollQuestion(days),
         options: opts,
         is_anonymous: false,
         allows_multiple_answers: true,
@@ -1198,15 +1156,15 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true });
       }
 
-      const dayTitle = days.length === 1 ? days[0].short : days.map((d) => d.ddmm).join("/");
+      const dayTitle = days.length === 1 ? days[0].short : formatPollDays(days);
       const [created] = db
         .insert(events)
         .values({
           ownerId,
           slug: `night-${days[0].key}-${crypto.randomBytes(2).toString("hex")}`,
-          title: `Игротека ${dayTitle}${pSuffix}`,
+          title: `Игротека ${dayTitle}`,
           scheduledAt: moscowDateTime(days[0].key, `${String(startH).padStart(2, "0")}:00`),
-          targetPlayers: players > 0 ? players : 2,
+          targetPlayers: 2, // replaced by the voter count once 2+ people vote
           invitedPlayers: [formatTgHandle(cq.from)],
           telegramPollId: pollRes.result.poll.id,
           telegramChatId: String(chatId),
@@ -1219,7 +1177,6 @@ export async function POST(req: Request) {
 
       // The wizard message itself becomes the live card
       await syncTelegramCardMessage(created);
-      await syncAdminGamePickerDm(created);
       await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "📊 Опрос и игротека созданы!" });
       return NextResponse.json({ ok: true });
     }
@@ -1580,13 +1537,10 @@ export async function POST(req: Request) {
         });
 
         if (sent.ok && sent.result?.message_id) {
-          const [withMsg] = db
-            .update(events)
+          db.update(events)
             .set({ telegramMessageId: sent.result.message_id })
             .where(eq(events.id, created.id))
-            .returning()
-            .all();
-          await syncAdminGamePickerDm(withMsg);
+            .run();
         }
       }
     }
@@ -1861,8 +1815,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true });
       }
 
-      // Fallback: open interactive poll wizard (Step 1: player count with Skip)
-      const card = buildPollWizardPlayersCard();
+      // Fallback: open interactive poll wizard
+      const card = buildPollWizardDateCard();
       await tgApi("sendMessage", {
         chat_id: msg.chat.id,
         text: card.text,

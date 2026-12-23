@@ -415,6 +415,14 @@ export function buildAdminGamePickerCard(
   candidates: PooledCandidateGame[];
   reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
 } {
+  if (event.telegramPollId && summarizeGatheringPoll(event).going.length < 2) {
+    return {
+      text: [`🎲 <b>${escapeHtml(event.title)}</b>`, ...buildPollStatusLines(event)].join("\n"),
+      candidates: [],
+      reply_markup: { inline_keyboard: [] },
+    };
+  }
+
   const { candidates, pooledOwners } = getPooledEligibleGames(event);
   const filtered = candidates
     .filter((c) => matchesTimeRange(c.game.playTimeMin, range))
@@ -480,21 +488,19 @@ export function buildAdminGamePickerCard(
     ],
   ];
 
-  if (pageItems.length > 0) {
-    keyboard.push(
-      pageItems.map((c, idx) => {
-        const num = start + idx + 1;
-        const isSel = selSet.has(c.game.id);
-        const nextIds = isSel
-          ? selectedIds.filter((id) => id !== c.game.id)
-          : [...selectedIds, c.game.id].slice(0, 8);
-        return {
-          text: isSel ? `✅ ${num}` : `${num}`,
-          callback_data: `admg:${event.id}:${range}:${safePage}:${encodeSel(nextIds)}`,
-        };
-      })
-    );
-  }
+  // Named buttons: bare numbers read as player counts
+  const gameButtons = pageItems.map((c, idx) => {
+    const isSel = selSet.has(c.game.id);
+    const nextIds = isSel
+      ? selectedIds.filter((id) => id !== c.game.id)
+      : [...selectedIds, c.game.id].slice(0, 8);
+    const name = c.game.titleEn || c.game.titleRu || "Untitled";
+    return {
+      text: `${isSel ? "✅" : `${start + idx + 1}.`} ${name.length > 24 ? `${name.slice(0, 23)}…` : name}`,
+      callback_data: `admg:${event.id}:${range}:${safePage}:${encodeSel(nextIds)}`,
+    };
+  });
+  for (let i = 0; i < gameButtons.length; i += 2) keyboard.push(gameButtons.slice(i, i + 2));
 
   if (totalPages > 1) {
     const navRow: Array<Record<string, unknown>> = [];
@@ -552,6 +558,8 @@ function resolveAdminTelegramId(event: GameNightEvent): string | null {
 }
 
 export async function syncAdminGamePickerDm(event: GameNightEvent): Promise<void> {
+  // The player count comes from the poll, so there is nothing to pick until 2+ people vote
+  if (!event.telegramAdminDmMessageId && summarizeGatheringPoll(event).going.length < 2) return;
   const adminChatId = resolveAdminTelegramId(event);
   if (!adminChatId) return;
   const card = buildAdminGamePickerCard(event);

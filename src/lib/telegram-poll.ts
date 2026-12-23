@@ -39,7 +39,7 @@ export interface PollDay {
 function dayFromKey(key: string): PollDay {
   const [, mm, dd] = key.split("-");
   const dow = new Date(`${key}T00:00:00Z`).getUTCDay();
-  const ddmm = `${dd}.${mm}`;
+  const ddmm = `${Number(dd)}.${mm}`;
   const short = `${DOW_SHORT[dow]} ${ddmm}`;
   return { key, dow, ddmm, short, label: short };
 }
@@ -63,12 +63,28 @@ export function parseSelectedDayOffsets(raw: string): number[] {
     .slice(0, MAX_POLL_DAYS);
 }
 
-export function formatDayPollQuestion(days: PollDay[], suffix = ""): string {
+/** "25.12/27.12", or with consecutive days collapsed: "31.12 - 2.01", "1 - 2.01, 5.01". */
+export function formatPollDays(days: PollDay[]): string {
+  const runs: PollDay[][] = [];
+  for (const d of days) {
+    const run = runs.at(-1);
+    if (run && Date.parse(d.key) - Date.parse(run[run.length - 1].key) === DAY_MS) run.push(d);
+    else runs.push([d]);
+  }
+  const parts = runs.map((run) => {
+    const first = run[0];
+    const last = run[run.length - 1];
+    if (first === last) return first.ddmm;
+    const sameMonth = first.key.slice(0, 7) === last.key.slice(0, 7);
+    return `${sameMonth ? first.ddmm.split(".")[0] : first.ddmm} - ${last.ddmm}`;
+  });
+  return parts.join(runs.some((run) => run.length > 1) ? ", " : "/");
+}
+
+export function formatDayPollQuestion(days: PollDay[]): string {
   const when =
-    days.length === 1
-      ? `${DOW_ACCUSATIVE[days[0].dow]}, ${days[0].ddmm}`
-      : days.map((d) => d.ddmm).join("/");
-  return `🎲 Настолки ${when}${suffix}?`;
+    days.length === 1 ? `${DOW_ACCUSATIVE[days[0].dow]}, ${days[0].ddmm}` : formatPollDays(days);
+  return `🎲 Настолки ${when}?`;
 }
 
 /** Day options (only when there is a choice of days), then hourly slots, then N/A. */

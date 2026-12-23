@@ -356,9 +356,8 @@ export function getPooledEligibleGames(
 function buildPollStatusLines(event: GameNightEvent): string[] {
   const { going, dateLabel, time } = summarizeGatheringPoll(event);
   if (going.length < 2) return ["⏳ <i>Ждём голоса в опросе</i>"];
-  const names = going.slice(0, 10).map((v) => v.username).join(", ");
   return [
-    `👥 Количество игроков: <b>${going.length}</b> · ${escapeHtml(names)}`,
+    `👥 Количество игроков: <b>${going.length}</b>`,
     ...(dateLabel ? [`📅 Дата: <b>${dateLabel}</b>`] : []),
     ...(time ? [`${clockEmoji(Number(time.slice(0, 2)))} Время: <b>${time}</b>`] : []),
   ];

@@ -211,7 +211,8 @@ describe("telegram webhook poll flow", () => {
     expect(status()).not.toContain("Количество игроков");
     await vote(2, [0, 3]);
     await vote(3, [5]);
-    expect(status()).toContain("👥 Количество игроков: <b>2</b>");
+    expect(status()).toContain("👥 Количество игроков: <b>2</b>\n");
+    expect(status()).not.toContain("@");
     expect(status()).toContain(`📅 Дата: <b>${pollDayFromOffset(2).short}</b>`);
     expect(status()).toContain("🕖 Время: <b>19:00</b>");
     expect(status()).not.toContain("Подходят на");

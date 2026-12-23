@@ -356,6 +356,20 @@ function buildPollStatusLines(event: GameNightEvent): string[] {
   ];
 }
 
+export function formatTelegramPlayers(minP: number, maxP: number): string {
+  if (maxP <= 2) return "⚔️ Дуэль";
+  return minP === maxP ? `👥 ${minP}P` : `👥 ${minP}–${maxP}P`;
+}
+
+export type AdminTimeRange = "a" | "s" | "m" | "l";
+
+function matchesTimeRange(playTimeMin: number, range: AdminTimeRange): boolean {
+  if (range === "s") return playTimeMin <= 30;
+  if (range === "m") return playTimeMin > 30 && playTimeMin <= 90;
+  if (range === "l") return playTimeMin > 90;
+  return true;
+}
+
 export function buildGameNightCard(
   event: GameNightEvent,
   isPrivateChat = false
@@ -364,16 +378,7 @@ export function buildGameNightCard(
   reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
 } {
   const appUrl = getAppBaseUrl();
-  const botUsername = getTelegramBotUsername();
-  const { candidates, pooledOwners } = getPooledEligibleGames(event);
-
-  const chosenSet = new Set<number>(
-    Array.isArray(event.gameIds) && event.gameIds.length > 0
-      ? event.gameIds
-      : event.gameId
-        ? [event.gameId]
-        : []
-  );
+  const { pooledOwners } = getPooledEligibleGames(event);
 
   const lines: string[] = [`🎲 <b>${escapeHtml(event.title)}</b>`];
   if (event.telegramPollId) {
@@ -389,65 +394,191 @@ export function buildGameNightCard(
     lines.push(`📚 Полки: ${escapeHtml(pooledOwners.join(" + "))}`);
   }
 
-  const top = candidates.slice(0, 5);
-  if (top.length > 0) {
-    lines.push(``);
-    lines.push(`<b>Подходят на ${event.targetPlayers}P (${candidates.length}):</b>`);
-    top.forEach((c, idx) => {
-      const title = escapeHtml(c.game.titleEn || c.game.titleRu || "Untitled");
-      const picked = chosenSet.has(c.game.id) ? "✅ " : "";
-      const best = c.isBest ? " 🏆" : "";
-      const timeEmoji = c.game.playTimeMin <= 30 ? "⚡" : c.game.playTimeMin <= 90 ? "⏱" : "🕰";
-      const weightEmoji = c.game.weight < 2.0 ? "🪶" : c.game.weight < 3.2 ? "⚖️" : "🧠";
-      const voteBadge = c.votes > 0 ? ` · 👍 ${c.votes}` : "";
-      lines.push(
-        `${idx + 1}. ${picked}<b>${title}</b>${best} — 👥 ${c.effMin}–${c.effMax}P · ${timeEmoji} ${c.game.playTimeMin}м · ${weightEmoji} ${c.game.weight.toFixed(1)}${voteBadge}`
-      );
-    });
-  } else {
-    lines.push(``);
-    lines.push(`<i>На ${event.targetPlayers} игроков пока нет подходящих игр на полке.</i>`);
-  }
-
   const nightUrl = `${appUrl}/night/${event.slug}`;
   const openButton: Record<string, unknown> = isPrivateChat
     ? { text: "🎲 Polka", web_app: { url: nightUrl } }
     : { text: "🎲 Polka", url: buildMiniAppUrl(`night_${event.slug}`, nightUrl) };
 
-  const keyboard: Array<Array<Record<string, unknown>>> = [[openButton]];
+  return {
+    text: lines.join("\n"),
+    reply_markup: { inline_keyboard: [[openButton]] },
+  };
+}
 
-  // Quick-vote buttons for top 3 candidate games
-  const quickVoteGames = top.slice(0, 3);
-  if (quickVoteGames.length > 0) {
-    const row: Array<Record<string, unknown>> = quickVoteGames.map((c) => {
-      const rawName = c.game.titleEn || c.game.titleRu || "Untitled";
-      const shortName = rawName.length > 16 ? `${rawName.slice(0, 15)}…` : rawName;
-      return {
-        text: `👍 ${shortName}${c.votes > 0 ? ` (${c.votes})` : ""}`,
-        callback_data: `vote:${event.id}:${c.game.id}`,
-      };
+export function buildAdminGamePickerCard(
+  event: GameNightEvent,
+  range: AdminTimeRange = "a",
+  page = 0,
+  selectedIds: number[] = []
+): {
+  text: string;
+  candidates: PooledCandidateGame[];
+  reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
+} {
+  const { candidates, pooledOwners } = getPooledEligibleGames(event);
+  const filtered = candidates
+    .filter((c) => matchesTimeRange(c.game.playTimeMin, range))
+    .sort((a, b) => {
+      if (a.game.playTimeMin !== b.game.playTimeMin) {
+        return a.game.playTimeMin - b.game.playTimeMin;
+      }
+      if (a.isBest !== b.isBest) return a.isBest ? -1 : 1;
+      return (b.game.bggRating || 0) - (a.game.bggRating || 0);
     });
-    keyboard.push(row);
+
+  const PAGE_SIZE = 6;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.max(0, Math.min(totalPages - 1, page));
+  const start = safePage * PAGE_SIZE;
+  const pageItems = filtered.slice(start, start + PAGE_SIZE);
+  const selSet = new Set(selectedIds);
+  const encodeSel = (ids: number[]) => ids.slice(0, 8).join(",");
+  const selCsv = encodeSel(selectedIds);
+
+  const rangeLabel =
+    range === "s" ? "⚡ ≤30м" : range === "m" ? "⏱ 31–90м" : range === "l" ? "🕰 >90м" : "Все";
+
+  const lines: string[] = [
+    `🎲 <b>${escapeHtml(event.title)}</b>`,
+    ...(event.telegramPollId
+      ? buildPollStatusLines(event)
+      : [`👥 <b>${event.targetPlayers}P</b>`]),
+    ...(pooledOwners.length > 1 ? [`📚 Полки: ${escapeHtml(pooledOwners.join(" + "))}`] : []),
+    ``,
+    `<b>Подходят на ${event.targetPlayers}P (${filtered.length}) · ${rangeLabel}${
+      totalPages > 1 ? ` · стр. ${safePage + 1}/${totalPages}` : ""
+    }:</b>`,
+  ];
+
+  if (pageItems.length > 0) {
+    pageItems.forEach((c, idx) => {
+      const num = start + idx + 1;
+      const title = escapeHtml(c.game.titleEn || c.game.titleRu || "Untitled");
+      const check = selSet.has(c.game.id) ? "✅ " : "";
+      const best = c.isBest ? " 🏆" : "";
+      const timeEmoji = c.game.playTimeMin <= 30 ? "⚡" : c.game.playTimeMin <= 90 ? "⏱" : "🕰";
+      const weightEmoji = c.game.weight < 2.0 ? "🪶" : c.game.weight < 3.2 ? "⚖️" : "🧠";
+      lines.push(
+        `${num}. ${check}<b>${title}</b>${best} — ${formatTelegramPlayers(c.effMin, c.effMax)} · ${timeEmoji} ${c.game.playTimeMin}м · ${weightEmoji} ${c.game.weight.toFixed(1)}`
+      );
+    });
+  } else {
+    lines.push(`<i>В этом диапазоне времени подходящих игр нет.</i>`);
   }
 
-  // Action row: launch native Telegram game poll + refresh
-  const actionRow: Array<Record<string, unknown>> = [];
-  if (candidates.length >= 2) {
-    actionRow.push({
-      text: "📊 Опрос по играм",
-      callback_data: `gamepoll:${event.id}`,
-    });
-  }
-  actionRow.push({
-    text: "🔄 Обновить",
-    callback_data: `refresh:${event.id}`,
+  const rangeBtn = (r: AdminTimeRange, label: string) => ({
+    text: range === r ? `• ${label} •` : label,
+    callback_data: `admg:${event.id}:${r}:0:${selCsv}`,
   });
-  keyboard.push(actionRow);
+
+  const keyboard: Array<Array<Record<string, unknown>>> = [
+    [
+      rangeBtn("a", "Все"),
+      rangeBtn("s", "⚡ ≤30м"),
+      rangeBtn("m", "⏱ 31–90м"),
+      rangeBtn("l", "🕰 >90м"),
+    ],
+  ];
+
+  if (pageItems.length > 0) {
+    keyboard.push(
+      pageItems.map((c, idx) => {
+        const num = start + idx + 1;
+        const isSel = selSet.has(c.game.id);
+        const nextIds = isSel
+          ? selectedIds.filter((id) => id !== c.game.id)
+          : [...selectedIds, c.game.id].slice(0, 8);
+        return {
+          text: isSel ? `✅ ${num}` : `${num}`,
+          callback_data: `admg:${event.id}:${range}:${safePage}:${encodeSel(nextIds)}`,
+        };
+      })
+    );
+  }
+
+  if (totalPages > 1) {
+    const navRow: Array<Record<string, unknown>> = [];
+    if (safePage > 0) {
+      navRow.push({
+        text: "◀️",
+        callback_data: `admg:${event.id}:${range}:${safePage - 1}:${selCsv}`,
+      });
+    }
+    navRow.push({
+      text: `${safePage + 1}/${totalPages}`,
+      callback_data: `admg:${event.id}:${range}:${safePage}:${selCsv}`,
+    });
+    if (safePage < totalPages - 1) {
+      navRow.push({
+        text: "▶️",
+        callback_data: `admg:${event.id}:${range}:${safePage + 1}:${selCsv}`,
+      });
+    }
+    keyboard.push(navRow);
+  }
+
+  if (candidates.length >= 2 && event.telegramChatId) {
+    keyboard.push([
+      {
+        text:
+          selectedIds.length >= 2
+            ? `📊 Отправить опрос в чат (${selectedIds.length})`
+            : `📊 Отправить опрос в чат (топ-6)`,
+        callback_data: `admpoll:${event.id}:${selCsv}`,
+      },
+    ]);
+  }
 
   return {
     text: lines.join("\n"),
+    candidates,
     reply_markup: { inline_keyboard: keyboard },
   };
+}
+
+function resolveAdminTelegramId(event: GameNightEvent): string | null {
+  const owner = db
+    .select({ telegramId: users.telegramId })
+    .from(users)
+    .where(eq(users.id, event.ownerId))
+    .get();
+  if (owner?.telegramId) return owner.telegramId;
+  const admin = db
+    .select({ telegramId: users.telegramId })
+    .from(users)
+    .where(eq(users.isAdmin, true))
+    .get();
+  return admin?.telegramId || null;
+}
+
+export async function syncAdminGamePickerDm(event: GameNightEvent): Promise<void> {
+  const adminChatId = resolveAdminTelegramId(event);
+  if (!adminChatId) return;
+  const card = buildAdminGamePickerCard(event);
+  if (event.telegramAdminDmMessageId) {
+    await tgApi("editMessageText", {
+      chat_id: adminChatId,
+      message_id: event.telegramAdminDmMessageId,
+      text: card.text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      reply_markup: card.reply_markup,
+    });
+    return;
+  }
+  const sent = await tgApi<{ message_id: number }>("sendMessage", {
+    chat_id: adminChatId,
+    text: card.text,
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+    reply_markup: card.reply_markup,
+  });
+  if (sent.ok && sent.result?.message_id) {
+    db.update(events)
+      .set({ telegramAdminDmMessageId: sent.result.message_id })
+      .where(eq(events.id, event.id))
+      .run();
+  }
 }
 
 export async function syncTelegramCardMessage(event: GameNightEvent): Promise<void> {

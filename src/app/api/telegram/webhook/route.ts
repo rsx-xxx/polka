@@ -9,18 +9,22 @@ import { computeEffectivePlayers, slugify, sanitizeEnRuText } from "@/lib/utils"
 import { createMobileConnectToken } from "@/lib/mobile-connect";
 import { searchGamesCombined } from "@/lib/importers";
 import {
+  buildAdminGamePickerCard,
   buildGameNightCard,
   buildMiniAppUrl,
   buildMainMenuCard,
   buildYouTubeRulesUrl,
   escapeHtml,
+  formatTelegramPlayers,
   getAppBaseUrl,
   getPooledEligibleGames,
   getTelegramBotUsername,
   resolvePublicCoverUrl,
+  syncAdminGamePickerDm,
   syncTelegramCardMessage,
   tgApi,
   timingSafeSecretEqual,
+  type AdminTimeRange,
 } from "@/lib/telegram";
 import {
   MAX_POLL_DAYS,
@@ -331,7 +335,6 @@ function buildPollWizardDateCard(
     dayButtons.slice(4, 6),
     dayButtons.slice(6),
     navRow,
-    [{ text: "🗓 Вся эта неделя", callback_data: cb(safeWeek, weekOffsets) }],
   ];
   if (selected.length > 0) {
     rows.push([
@@ -482,7 +485,7 @@ function buildPickForPlayersResult(
     const pitch = shortGamePitch(m.game);
     const block = [
       `<b>${num}. ${check}${escapeHtml(title)}</b>${best}`,
-      `<code>👥 ${m.minP}–${m.maxP}P</code> · <code>${tEm} ${m.game.playTimeMin}м</code> · <code>${wEm} ${m.game.weight.toFixed(1)}</code>`,
+      `<code>${formatTelegramPlayers(m.minP, m.maxP)}</code> · <code>${tEm} ${m.game.playTimeMin}м</code> · <code>${wEm} ${m.game.weight.toFixed(1)}</code>`,
       ...(pitch ? [`<i>${escapeHtml(pitch)}</i>`] : []),
     ].join("\n");
     lines.push(`<blockquote>${block}</blockquote>`);
@@ -490,7 +493,7 @@ function buildPickForPlayersResult(
     if (cov && safePage === 0) {
       covers.push({
         media: cov,
-        caption: `${num}. ${title}${best} · 👥 ${m.minP}–${m.maxP}P · ${tEm} ${m.game.playTimeMin}м`,
+        caption: `${num}. ${title}${best} · ${formatTelegramPlayers(m.minP, m.maxP)} · ${tEm} ${m.game.playTimeMin}м`,
       });
     }
   });
@@ -789,7 +792,7 @@ export async function POST(req: Request) {
             ? ` <i>(${escapeHtml(sanitizeEnRuText(game.titleEn))})</i>`
             : ""
         }`,
-        `👥 ${minP}–${maxP}P · ${tEm} ${game.playTimeMin}м · ${wEm} ${game.weight.toFixed(1)}${
+        `${formatTelegramPlayers(minP, maxP)} · ${tEm} ${game.playTimeMin}м · ${wEm} ${game.weight.toFixed(1)}${
           game.bggRating ? ` · ⭐ ${game.bggRating.toFixed(1)}` : ""
         }`,
       ];
@@ -818,7 +821,7 @@ export async function POST(req: Request) {
         type: "article",
         id: `shelf-${game.id}`,
         title,
-        description: `${isCallerShelf ? "★ Моя полка · " : `@${ownerUsername} · `}👥 ${minP}–${maxP}P · ${tEm} ${game.playTimeMin}м`,
+        description: `${isCallerShelf ? "★ Моя полка · " : `@${ownerUsername} · `}${formatTelegramPlayers(minP, maxP)} · ${tEm} ${game.playTimeMin}м`,
         ...(coverUrl ? { thumbnail_url: coverUrl } : {}),
         input_message_content: {
           message_text: msgLines.join("\n"),
@@ -982,7 +985,7 @@ export async function POST(req: Request) {
           const em = gamePollOptionEmoji(c);
           const tEm = timeEmojiFor(c.game.playTimeMin);
           const pRange =
-            c.effMin === c.effMax ? `${c.effMin}P` : `${c.effMin}–${c.effMax}P`;
+            c.effMax <= 2 ? "⚔️ Дуэль" : c.effMin === c.effMax ? `${c.effMin}P` : `${c.effMin}–${c.effMax}P`;
           return `${em} ${name} (${pRange} · ${tEm} ${c.game.playTimeMin}м)`.slice(0, 100);
         }),
         "🤷 Без разницы / N/A",
@@ -1216,7 +1219,94 @@ export async function POST(req: Request) {
 
       // The wizard message itself becomes the live card
       await syncTelegramCardMessage(created);
+      await syncAdminGamePickerDm(created);
       await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "📊 Опрос и игротека созданы!" });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (data.startsWith("admg:") && chatId && msgId) {
+      const [, evIdStr, rawRange, pageStr, selRaw] = data.split(":");
+      const ev = db.select().from(events).where(eq(events.id, Number(evIdStr))).get();
+      if (!ev) {
+        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Игротека не найдена" });
+        return NextResponse.json({ ok: true });
+      }
+      const range: AdminTimeRange =
+        rawRange === "s" || rawRange === "m" || rawRange === "l" ? rawRange : "a";
+      const page = Math.max(0, Number(pageStr) || 0);
+      const selIds = (selRaw || "")
+        .split(",")
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0);
+      const card = buildAdminGamePickerCard(ev, range, page, selIds);
+      await tgApi("editMessageText", {
+        chat_id: chatId,
+        message_id: msgId,
+        text: card.text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        reply_markup: card.reply_markup,
+      });
+      await tgApi("answerCallbackQuery", { callback_query_id: cq.id });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (data.startsWith("admpoll:")) {
+      const [, evIdStr, selRaw] = data.split(":");
+      const ev = db.select().from(events).where(eq(events.id, Number(evIdStr))).get();
+      if (!ev || !ev.telegramChatId) {
+        await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Игротека не найдена" });
+        return NextResponse.json({ ok: true });
+      }
+      const selIds = (selRaw || "")
+        .split(",")
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0);
+      const { candidates } = getPooledEligibleGames(ev);
+      const chosen =
+        selIds.length >= 2
+          ? candidates.filter((c) => selIds.includes(c.game.id)).slice(0, 8)
+          : candidates.slice(0, 6);
+      if (chosen.length < 2) {
+        await tgApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Нужно минимум 2 подходящие игры",
+        });
+        return NextResponse.json({ ok: true });
+      }
+      const pollOptions = [
+        ...chosen.map((c) => {
+          const name = c.game.titleEn || c.game.titleRu;
+          const em = gamePollOptionEmoji(c);
+          const tEm = timeEmojiFor(c.game.playTimeMin);
+          const pRange =
+            c.effMax <= 2 ? "⚔️ Дуэль" : c.effMin === c.effMax ? `${c.effMin}P` : `${c.effMin}–${c.effMax}P`;
+          return `${em} ${name} (${pRange} · ${tEm} ${c.game.playTimeMin}м)`.slice(0, 100);
+        }),
+        "🤷 Без разницы / N/A",
+      ];
+      const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
+        chat_id: ev.telegramChatId,
+        question: `🎲 Во что играем? (${ev.targetPlayers}P · ${ev.title})`.slice(0, 290),
+        options: pollOptions,
+        is_anonymous: false,
+        allows_multiple_answers: true,
+      });
+      if (pollRes.ok && pollRes.result?.poll?.id) {
+        db.update(events)
+          .set({ telegramGamePollId: pollRes.result.poll.id })
+          .where(eq(events.id, ev.id))
+          .run();
+        await tgApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "📊 Опрос по играм отправлен в чат!",
+        });
+      } else {
+        await tgApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "Не удалось отправить опрос",
+        });
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -1330,9 +1420,11 @@ export async function POST(req: Request) {
           const em = gamePollOptionEmoji(m);
           const tEm = timeEmojiFor(m.game.playTimeMin);
           const pRange =
-            m.minP === m.maxP
-              ? `${m.minP}P`
-              : `${m.minP}–${m.maxP}P`;
+            m.maxP <= 2
+              ? "⚔️ Дуэль"
+              : m.minP === m.maxP
+                ? `${m.minP}P`
+                : `${m.minP}–${m.maxP}P`;
           return `${em} ${name} (${pRange} · ${tEm} ${m.game.playTimeMin}м)`.slice(0, 100);
         }),
         "🤷 Без разницы / N/A",
@@ -1488,10 +1580,13 @@ export async function POST(req: Request) {
         });
 
         if (sent.ok && sent.result?.message_id) {
-          db.update(events)
+          const [withMsg] = db
+            .update(events)
             .set({ telegramMessageId: sent.result.message_id })
             .where(eq(events.id, created.id))
-            .run();
+            .returning()
+            .all();
+          await syncAdminGamePickerDm(withMsg);
         }
       }
     }
@@ -1959,6 +2054,7 @@ export async function POST(req: Request) {
       }
 
       await syncTelegramCardMessage(updated);
+      await syncAdminGamePickerDm(updated);
       return NextResponse.json({ ok: true });
     }
 

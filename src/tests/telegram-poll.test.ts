@@ -131,28 +131,68 @@ describe("telegram webhook poll flow", () => {
         .run();
     }
 
+    const [duel] = db
+      .insert(games)
+      .values({ ownerId: owner.id, slug: "duel", titleEn: "7 Wonders Duel", minPlayers: 1, maxPlayers: 2, playTimeMin: 30 })
+      .returning()
+      .all();
+
     await press("pollwiz:p:0");
     expect(JSON.stringify(lastEdit())).not.toContain("✅");
+    expect(JSON.stringify(lastEdit())).not.toContain("Вся эта неделя");
 
     await press("pollwiz:mt:0:2,3:18:20");
     const sent = calls.find((c) => c.method === "sendPoll")!.body;
     expect(sent.allows_multiple_answers).toBe(true);
     expect(sent.options).toHaveLength(6);
-    expect(calls.some((c) => c.method === "sendMessage")).toBe(false);
-    expect(lastEdit().message_id).toBe(77);
+    // Group card edits the wizard message (77) and sends the admin DM to owner's telegramId ("1")
+    const dmSend = calls.find((c) => c.method === "sendMessage" && String(c.body.chat_id) === "1")!.body;
+    expect(dmSend.text).toContain("Подходят на 2P");
+    expect(dmSend.text).toContain("⚔️ Дуэль");
+    expect(dmSend.text).toContain("2–7P");
+    expect(JSON.stringify(dmSend.reply_markup)).toContain("⚡ ≤30м");
+
+    const groupEdit = () =>
+      calls.filter((c) => c.method === "editMessageText" && c.body.message_id === 77).at(-1)!.body;
+    expect(groupEdit().text).not.toContain("Подходят на");
+    expect(JSON.stringify(groupEdit().reply_markup)).not.toContain("Обновить");
+    expect(JSON.stringify(groupEdit().reply_markup)).not.toContain("Опрос по играм");
 
     await vote(1, [0, 3]);
-    expect(lastEdit().text).not.toContain("Количество игроков");
+    expect(groupEdit().text).not.toContain("Количество игроков");
     await vote(2, [0, 3]);
     await vote(3, [5]);
-    expect(lastEdit().message_id).toBe(77);
-    expect(lastEdit().text).toContain("👥 Количество игроков: <b>2</b>");
-    expect(lastEdit().text).toContain(`📅 Дата: <b>${pollDayFromOffset(2).short}</b>`);
-    expect(lastEdit().text).toContain("🕖 Время: <b>19:00</b>");
-    expect(lastEdit().text).toContain("2–7P");
+    expect(groupEdit().text).toContain("👥 Количество игроков: <b>2</b>");
+    expect(groupEdit().text).toContain(`📅 Дата: <b>${pollDayFromOffset(2).short}</b>`);
+    expect(groupEdit().text).toContain("🕖 Время: <b>19:00</b>");
+    expect(groupEdit().text).not.toContain("Подходят на");
 
+    // Admin filters by time range in DM and sends game poll to group chat
     const ev = db.select().from(events).where(eq(events.telegramPollId, "poll-1")).get()!;
     expect(ev.scheduledAt.toISOString()).toBe(`${pollDayFromOffset(2).key}T16:00:00.000Z`);
+    await send({
+      callback_query: {
+        id: "cq-dm",
+        from: { id: 1, username: "ann" },
+        message: { message_id: 79, chat: { id: 1, type: "private" } },
+        data: `admg:${ev.id}:s:0:${duel.id},${base.id}`,
+      },
+    });
+    const dmEdit = calls.filter((c) => c.method === "editMessageText" && c.body.message_id === 79).at(-1)!.body;
+    expect(dmEdit.text).toContain("7 Wonders Duel");
+    expect(dmEdit.text).not.toContain("Cosmic");
+
+    await send({
+      callback_query: {
+        id: "cq-send",
+        from: { id: 1, username: "ann" },
+        message: { message_id: 79, chat: { id: 1, type: "private" } },
+        data: `admpoll:${ev.id}:${duel.id},${base.id}`,
+      },
+    });
+    const gamePoll = calls.filter((c) => c.method === "sendPoll").at(-1)!.body;
+    expect(gamePoll.chat_id).toBe("-100");
+    expect(gamePoll.options.some((o: string) => o.includes("⚔️ Дуэль"))).toBe(true);
 
     for (const c of calls) {
       for (const b of (c.body.reply_markup?.inline_keyboard || []).flat()) {

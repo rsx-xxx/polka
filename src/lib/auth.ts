@@ -32,6 +32,7 @@ export type PublicEvent = Omit<
   | "telegramPollId"
   | "telegramChatId"
   | "telegramMessageId"
+  | "telegramAdminDmMessageId"
   | "telegramGamePollId"
   | "googleEventId"
 > & {

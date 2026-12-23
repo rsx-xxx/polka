@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { events, eventVotes, games, rulebooks, users, type Game, type GameNightEvent } from "@/db/schema";
+import { clockEmoji, summarizeGatheringPoll } from "@/lib/telegram-poll";
+import { computeEffectivePlayers } from "@/lib/utils";
 
 export interface TelegramAuthPayload {
   id: number | string;
@@ -224,7 +226,7 @@ export function getPooledEligibleGames(event: GameNightEvent): {
   candidates: PooledCandidateGame[];
   pooledOwners: string[];
 } {
-  const tgIds = Object.keys(event.telegramAnswers || {});
+  const tgIds = summarizeGatheringPoll(event).going.map((v) => v.id);
   const ownerIds = new Set<number>([event.ownerId]);
 
   if (tgIds.length > 0) {
@@ -290,18 +292,29 @@ export function getPooledEligibleGames(event: GameNightEvent): {
     return aHost - bHost;
   });
 
+  const gameKey = (g: Game) => (g.bggId ? `bgg:${g.bggId}` : `t:${normTitle(g.titleEn)}`);
+
+  // Pool expansions from every attendee's copy of a game, counting each expansion once
+  const expsByGameKey = new Map<string, Map<string, Game>>();
+  for (const g of baseGames) {
+    const pooled = expsByGameKey.get(gameKey(g)) || new Map<string, Game>();
+    for (const e of expByParent.get(g.id) || []) {
+      if (!pooled.has(gameKey(e))) pooled.set(gameKey(e), e);
+    }
+    expsByGameKey.set(gameKey(g), pooled);
+  }
+
   const seen = new Set<string>();
   const count = event.targetPlayers;
   const candidates: PooledCandidateGame[] = [];
 
   for (const g of baseGames) {
-    const dedupeKey = g.bggId ? `bgg:${g.bggId}` : `t:${normTitle(g.titleEn)}`;
+    const dedupeKey = gameKey(g);
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
-    const exps = expByParent.get(g.id) || [];
-    const effMin = Math.min(g.minPlayers, ...exps.map((e) => e.minPlayers));
-    const effMax = Math.max(g.maxPlayers, ...exps.map((e) => e.maxPlayers));
+    const exps = Array.from(expsByGameKey.get(dedupeKey)?.values() || []);
+    const { minP: effMin, maxP: effMax } = computeEffectivePlayers(g, exps);
     const fitsPlayers = count >= effMin && count <= effMax;
     const fitsTime = !event.maxDurationMin || g.minPlayTime <= event.maxDurationMin;
     const isFeatured = Boolean(event.gameId && g.id === event.gameId);
@@ -332,6 +345,17 @@ export function getPooledEligibleGames(event: GameNightEvent): {
   return { candidates, pooledOwners };
 }
 
+function buildPollStatusLines(event: GameNightEvent): string[] {
+  const { going, dateLabel, time } = summarizeGatheringPoll(event);
+  if (going.length < 2) return ["⏳ <i>Ждём голоса в опросе</i>"];
+  const names = going.slice(0, 10).map((v) => v.username).join(", ");
+  return [
+    `👥 Количество игроков: <b>${going.length}</b> · ${escapeHtml(names)}`,
+    ...(dateLabel ? [`📅 Дата: <b>${dateLabel}</b>`] : []),
+    ...(time ? [`${clockEmoji(Number(time.slice(0, 2)))} Время: <b>${time}</b>`] : []),
+  ];
+}
+
 export function buildGameNightCard(
   event: GameNightEvent,
   isPrivateChat = false
@@ -343,9 +367,6 @@ export function buildGameNightCard(
   const botUsername = getTelegramBotUsername();
   const { candidates, pooledOwners } = getPooledEligibleGames(event);
 
-  const attendees = Object.values(event.telegramAnswers || {}).map((a) => a.username);
-  const displayPlayers =
-    attendees.length > 0 ? attendees : event.invitedPlayers || [];
   const chosenSet = new Set<number>(
     Array.isArray(event.gameIds) && event.gameIds.length > 0
       ? event.gameIds
@@ -353,17 +374,16 @@ export function buildGameNightCard(
         ? [event.gameId]
         : []
   );
-  const whenStr = formatEventDateTimeRu(event.scheduledAt);
 
-  const lines: string[] = [
-    `🎲 <b>${escapeHtml(event.title)}</b>`,
-    ...(whenStr ? [`🗓 <b>${escapeHtml(whenStr)}</b>`] : []),
-    `👥 <b>${event.targetPlayers}P</b>${
-      displayPlayers.length > 0
-        ? ` · ${escapeHtml(displayPlayers.slice(0, 10).join(", "))}`
-        : " · ждём голоса в опросе"
-    }`,
-  ];
+  const lines: string[] = [`🎲 <b>${escapeHtml(event.title)}</b>`];
+  if (event.telegramPollId) {
+    lines.push(...buildPollStatusLines(event));
+  } else {
+    const whenStr = formatEventDateTimeRu(event.scheduledAt);
+    const invited = (event.invitedPlayers || []).slice(0, 10).join(", ");
+    if (whenStr) lines.push(`🗓 <b>${escapeHtml(whenStr)}</b>`);
+    lines.push(`👥 <b>${event.targetPlayers}P</b>${invited ? ` · ${escapeHtml(invited)}` : ""}`);
+  }
 
   if (pooledOwners.length > 1) {
     lines.push(`📚 Полки: ${escapeHtml(pooledOwners.join(" + "))}`);

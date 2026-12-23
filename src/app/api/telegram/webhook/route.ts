@@ -13,6 +13,7 @@ import {
   buildGameNightCard,
   buildMiniAppUrl,
   buildMainMenuCard,
+  buildPollKeyboard,
   buildYouTubeRulesUrl,
   escapeHtml,
   formatTelegramPlayers,
@@ -28,12 +29,15 @@ import {
 } from "@/lib/telegram";
 import {
   MAX_POLL_DAYS,
+  POLL_HOURS,
   buildDayTimePollOptions,
   clockEmoji,
   formatDayPollQuestion,
   formatPollDays,
+  maxPollHours,
   moscowDateTime,
   parseSelectedDayOffsets,
+  parseSelectedHours,
   pollDayFromOffset,
   resolveScheduledAt,
   summarizeGatheringPoll,
@@ -328,34 +332,43 @@ function buildPollWizardDateCard(
   };
 }
 
-function buildPollWizardTimeCard(selected: number[]): {
+function buildPollWizardTimeCard(
+  selected: number[],
+  hours: number[] = []
+): {
   text: string;
   reply_markup: { inline_keyboard: Array<Array<Record<string, unknown>>> };
 } {
   const selStr = selected.join(",");
-  const range = (emoji: string, from: number, to: number) => ({
-    text: `${emoji} ${from}:00 – ${to}:00`,
-    callback_data: `pollgo:${selStr}:${from}:${to}`,
+  const max = maxPollHours(selected.length);
+  const hourButtons = POLL_HOURS.map((h) => {
+    const isSelected = hours.includes(h);
+    const next = isSelected ? hours.filter((x) => x !== h) : [...hours, h].sort((a, b) => a - b);
+    return {
+      text: `${isSelected ? "✅" : clockEmoji(h)} ${h}:00`,
+      callback_data: next.length > max ? `pollfull:${max}` : `polltime:${selStr}:${next.join(",")}`,
+    };
   });
+
+  const rows: Array<Array<Record<string, unknown>>> = [];
+  for (let i = 0; i < hourButtons.length; i += 4) rows.push(hourButtons.slice(i, i + 4));
+  if (hours.length > 0) {
+    rows.push([
+      { text: `📊 Создать опрос (${hours.length} вр.)`, callback_data: `pollmake:${selStr}:${hours.join(",")}` },
+    ]);
+  }
+  rows.push([
+    { text: "← Дни", callback_data: `pollday:${Math.floor(selected[0] / 7)}:${selStr}` },
+  ]);
+
   return {
     text: [
       `🕐 <b>Шаг 2/2 — время</b>`,
       `📅 ${selected.map((o) => pollDayFromOffset(o).label).join(", ")}`,
       ``,
-      `<i>Слоты времени попадут в тот же опрос.</i>`,
+      `Отметьте один или несколько вариантов времени (до ${max}).`,
     ].join("\n"),
-    reply_markup: {
-      inline_keyboard: [
-        [range("☀️", 12, 16), range("🌆", 15, 20)],
-        [range("🌙", 18, 23), range("🕛", 11, 18)],
-        [
-          {
-            text: "← Дни",
-            callback_data: `pollday:${Math.floor(selected[0] / 7)}:${selStr}`,
-          },
-        ],
-      ],
-    },
+    reply_markup: { inline_keyboard: rows },
   };
 }
 
@@ -1045,7 +1058,7 @@ export async function POST(req: Request) {
       }
       const [updated] = db
         .update(events)
-        .set({ telegramChatId: String(chatId), telegramMessageId: msgId })
+        .set({ telegramChatId: String(chatId), telegramMessageId: msgId, telegramCardOnPoll: false })
         .where(eq(events.id, ev.id))
         .returning()
         .all();
@@ -1083,8 +1096,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    // "pollwiz:" buttons only exist on wizard messages sent by older versions: restart those
-    if ((data === "menu:poll" || data.startsWith("pollwiz:")) && chatId && msgId) {
+    // "pollwiz:" and "pollgo:" only exist on wizard messages sent by older versions: restart those
+    if (/^(menu:poll$|pollwiz:|pollgo:)/.test(data) && chatId && msgId) {
       const card = buildPollWizardDateCard();
       await tgApi("editMessageText", {
         chat_id: chatId,
@@ -1111,13 +1124,25 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    if (data.startsWith("pollfull:")) {
+      await tgApi("answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: `Для этих дней помещается не больше ${Number(data.split(":")[1])} вариантов времени`,
+      });
+      return NextResponse.json({ ok: true });
+    }
+
     if (data.startsWith("polltime:") && chatId && msgId) {
-      const selected = parseSelectedDayOffsets(data.split(":")[1] || "");
+      const [, dayStr, hourStr] = data.split(":");
+      const selected = parseSelectedDayOffsets(dayStr || "");
       if (selected.length === 0) {
         await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Выберите хотя бы один день" });
         return NextResponse.json({ ok: true });
       }
-      const card = buildPollWizardTimeCard(selected);
+      const card = buildPollWizardTimeCard(
+        selected,
+        parseSelectedHours(hourStr || "", selected.length)
+      );
       await tgApi("editMessageText", {
         chat_id: chatId,
         message_id: msgId,
@@ -1129,27 +1154,26 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    if (data.startsWith("pollgo:") && chatId && msgId) {
-      const parts = data.split(":");
-      const days = parseSelectedDayOffsets(parts[1] || "").map((o) => pollDayFromOffset(o));
-      const startH = Number(parts[2]);
-      const endH = Number(parts[3]);
+    if (data.startsWith("pollmake:") && chatId && msgId) {
+      const [, dayStr, hourStr] = data.split(":");
+      const days = parseSelectedDayOffsets(dayStr || "").map((o) => pollDayFromOffset(o));
+      const hours = parseSelectedHours(hourStr || "", days.length);
       const ownerId = resolveDefaultOwnerId(cq.from.id);
-      const validHours =
-        Number.isInteger(startH) && Number.isInteger(endH) && startH >= 0 && startH < endH && endH <= 23;
-      if (days.length === 0 || !validHours || !ownerId) {
+      if (days.length === 0 || hours.length === 0 || !ownerId) {
         await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Не удалось создать опрос" });
         return NextResponse.json({ ok: true });
       }
 
-      const opts = buildDayTimePollOptions(days, startH, endH);
-      const pollRes = await tgApi<{ poll?: TgPoll }>("sendPoll", {
+      const slug = `night-${days[0].key}-${crypto.randomBytes(2).toString("hex")}`;
+      const opts = buildDayTimePollOptions(days, hours);
+      const pollRes = await tgApi<{ message_id: number; poll?: TgPoll }>("sendPoll", {
         chat_id: chatId,
         question: formatDayPollQuestion(days),
         options: opts,
         is_anonymous: false,
         allows_multiple_answers: true,
         allows_revoting: true,
+        reply_markup: buildPollKeyboard(slug, isPrivate),
       });
       if (!pollRes.ok || !pollRes.result?.poll?.id) {
         await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "Не удалось создать опрос" });
@@ -1161,23 +1185,33 @@ export async function POST(req: Request) {
         .insert(events)
         .values({
           ownerId,
-          slug: `night-${days[0].key}-${crypto.randomBytes(2).toString("hex")}`,
+          slug,
           title: `Игротека ${dayTitle}`,
-          scheduledAt: moscowDateTime(days[0].key, `${String(startH).padStart(2, "0")}:00`),
+          scheduledAt: moscowDateTime(days[0].key, `${hours[0]}:00`),
           targetPlayers: 2, // replaced by the voter count once 2+ people vote
           invitedPlayers: [formatTgHandle(cq.from)],
           telegramPollId: pollRes.result.poll.id,
           telegramChatId: String(chatId),
-          telegramMessageId: msgId,
+          telegramMessageId: pollRes.result.message_id,
+          telegramCardOnPoll: true,
           telegramPollOptions: opts,
           telegramAnswers: {},
         })
         .returning()
         .all();
 
-      // The wizard message itself becomes the live card
-      await syncTelegramCardMessage(created);
-      await tgApi("answerCallbackQuery", { callback_query_id: cq.id, text: "📊 Опрос и игротека созданы!" });
+      // The status lives on the poll's own buttons, so the wizard message is no longer needed
+      const removed = await tgApi("deleteMessage", { chat_id: chatId, message_id: msgId });
+      if (!removed.ok) {
+        await tgApi("editMessageText", { chat_id: chatId, message_id: msgId, text: "📊 Опрос создан" });
+      }
+      const dmSent = await syncAdminGamePickerDm(created);
+      await tgApi("answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: dmSent
+          ? "📊 Опрос создан! Подбор игр — в личке с ботом"
+          : "📊 Опрос создан! Напишите боту /start, чтобы получать подбор игр в личку",
+      });
       return NextResponse.json({ ok: true });
     }
 
@@ -1417,7 +1451,7 @@ export async function POST(req: Request) {
           });
           if (sent.ok && sent.result?.message_id) {
             db.update(events)
-              .set({ telegramMessageId: sent.result.message_id })
+              .set({ telegramMessageId: sent.result.message_id, telegramCardOnPoll: false })
               .where(eq(events.id, updated.id))
               .run();
           }
@@ -1538,10 +1572,11 @@ export async function POST(req: Request) {
 
         if (sent.ok && sent.result?.message_id) {
           db.update(events)
-            .set({ telegramMessageId: sent.result.message_id })
+            .set({ telegramMessageId: sent.result.message_id, telegramCardOnPoll: false })
             .where(eq(events.id, created.id))
             .run();
         }
+        await syncAdminGamePickerDm(created);
       }
     }
     return NextResponse.json({ ok: true });
@@ -1663,7 +1698,7 @@ export async function POST(req: Request) {
           });
           if (sent.ok && sent.result?.message_id) {
             db.update(events)
-              .set({ telegramMessageId: sent.result.message_id })
+              .set({ telegramMessageId: sent.result.message_id, telegramCardOnPoll: false })
               .where(eq(events.id, updated.id))
               .run();
           }

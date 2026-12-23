@@ -316,6 +316,9 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   if (!eventCols.includes("telegram_message_id")) {
     sqlite.exec("ALTER TABLE events ADD COLUMN telegram_message_id INTEGER;");
   }
+  if (!eventCols.includes("telegram_card_on_poll")) {
+    sqlite.exec("ALTER TABLE events ADD COLUMN telegram_card_on_poll INTEGER NOT NULL DEFAULT 0;");
+  }
   if (!eventCols.includes("telegram_admin_dm_message_id")) {
     sqlite.exec("ALTER TABLE events ADD COLUMN telegram_admin_dm_message_id INTEGER;");
   }

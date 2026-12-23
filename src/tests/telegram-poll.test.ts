@@ -8,6 +8,7 @@ import {
   formatDayPollQuestion,
   formatPollDays,
   parseSelectedDayOffsets,
+  parseSelectedHours,
   pollDayFromOffset,
   resolveScheduledAt,
   summarizeGatheringPoll,
@@ -34,13 +35,15 @@ describe("gathering poll logic", () => {
   });
 
   it("puts days and time slots in one poll within Telegram's 12-option limit", () => {
-    const two = buildDayTimePollOptions([day(2), day(3)], 18, 20);
-    expect(two).toEqual(["📅 Пт 25.12", "📅 Сб 26.12", "🕕 18:00", "🕖 19:00", "🕗 20:00", "❌ N/A"]);
-    const week = buildDayTimePollOptions([0, 1, 2, 3, 4, 5, 6].map(day), 11, 18);
-    expect(week).toHaveLength(12);
-    expect(week[7]).toContain("11:00");
-    expect(week[10]).toContain("18:00");
-    expect(buildDayTimePollOptions([day(2)], 18, 20)[0]).toBe("🕕 18:00");
+    expect(buildDayTimePollOptions([day(2), day(3)], [15, 18, 20])).toEqual([
+      "📅 Пт 25.12", "📅 Сб 26.12", "🕒 15:00", "🕕 18:00", "🕗 20:00", "❌ N/A",
+    ]);
+    expect(buildDayTimePollOptions([day(2)], [18])).toEqual(["🕕 18:00", "❌ N/A"]);
+    const week = [0, 1, 2, 3, 4, 5, 6].map(day);
+    const hours = parseSelectedHours("10,11,12,13,14,15", week.length);
+    expect(hours).toHaveLength(4);
+    expect(buildDayTimePollOptions(week, hours)).toHaveLength(12);
+    expect(parseSelectedHours("", 1)).toEqual([]);
   });
 
   it("collapses consecutive days into ranges", () => {
@@ -122,7 +125,7 @@ describe("telegram webhook poll flow", () => {
     send({ poll_answer: { poll_id: "poll-1", user: { id, username: `u${id}` }, option_ids } });
   const lastEdit = () => calls.filter((c) => c.method === "editMessageText").at(-1)!.body;
 
-  it("turns the wizard message into a live card with cumulative expansion player counts", async () => {
+  it("keeps live status on the poll itself and DMs the creator, with cumulative expansion player counts", async () => {
     const db = globalThis.__polkaDb!;
     const [owner] = db.insert(users).values({ username: "ann", displayName: "Ann", telegramId: "1" }).returning().all();
     const [base] = db
@@ -155,38 +158,54 @@ describe("telegram webhook poll flow", () => {
     expect(JSON.stringify(lastEdit())).not.toContain("✅");
     expect(JSON.stringify(lastEdit())).not.toContain("Вся эта неделя");
 
-    await press("pollgo:2,3:18:20");
+    await press("polltime:2,3");
+    expect(JSON.stringify(lastEdit())).not.toContain("pollmake");
+    await press("polltime:2,3:18,19");
+    expect(JSON.stringify(lastEdit())).toContain("pollmake:2,3:18,19");
+    // Longest possible selections must stay within Telegram's 64-byte callback limit
+    await press("polltime:364,365,366,367,368,369,370:10,11,12,13");
+    await press("polltime:369,370:10,11,12,13,14,15,16,17,18");
+    await press("pollmake:2,3:18,19,20");
     const sent = calls.find((c) => c.method === "sendPoll")!.body;
     expect(sent.allows_multiple_answers).toBe(true);
     expect(sent.options).toHaveLength(6);
     const dms = () => calls.filter((c) => c.method === "sendMessage" && String(c.body.chat_id) === "1");
 
-    const groupEdit = () =>
-      calls.filter((c) => c.method === "editMessageText" && c.body.message_id === 77).at(-1)!.body;
-    expect(groupEdit().text).not.toContain("Подходят на");
-    expect(JSON.stringify(groupEdit().reply_markup)).not.toContain("Обновить");
-    expect(JSON.stringify(groupEdit().reply_markup)).not.toContain("Опрос по играм");
+    expect(sent.reply_markup.inline_keyboard.flat().map((b: { text: string }) => b.text)).toEqual(["🎲 Polka"]);
+    // The wizard message is removed and no separate card is posted to the group
+    expect(calls.find((c) => c.method === "deleteMessage")!.body.message_id).toBe(77);
+    expect(calls.some((c) => c.method === "sendMessage" && c.body.chat_id === -100)).toBe(false);
+    // The creator gets a DM right away, without an assumed player count
+    expect(dms()).toHaveLength(1);
+    expect(dms()[0].body.text).toContain("Ждём голоса");
+    expect(dms()[0].body.text).not.toContain("2P");
 
+    const pollButtons = () => {
+      const edit = calls.filter((c) => c.method === "editMessageReplyMarkup").at(-1)!.body;
+      expect(edit).toMatchObject({ chat_id: "-100", message_id: 78 });
+      return edit.reply_markup.inline_keyboard.flat().map((b: { text: string }) => b.text);
+    };
     await vote(1, [0, 3]);
-    expect(groupEdit().text).not.toContain("Количество игроков");
-    expect(dms()).toHaveLength(0);
+    expect(pollButtons()).toEqual(["🎲 Polka"]);
     await vote(2, [0, 3]);
     await vote(3, [5]);
+    expect(pollButtons()).toEqual([
+      "👥 Количество игроков: 2",
+      `📅 ${pollDayFromOffset(2).short}`,
+      "🕖 19:00",
+      "🎲 Polka",
+    ]);
 
-    // The admin DM goes out once, when the poll gives a player count
+    // The same DM is then updated with games for the voted player count
     expect(dms()).toHaveLength(1);
-    const dm = dms()[0].body;
+    const dm = lastEdit();
+    expect(dm).toMatchObject({ chat_id: "1", message_id: 79 });
     expect(dm.text).toContain("Подходят на 2P");
     expect(dm.text).toContain("⚔️ Дуэль");
     expect(dm.text).toContain("2–7P");
     const dmButtons = dm.reply_markup.inline_keyboard.flat().map((b: { text: string }) => b.text);
     expect(dmButtons).toContain("1. 7 Wonders Duel");
     expect(dmButtons.some((b: string) => /^\d+$/.test(b))).toBe(false);
-    expect(groupEdit().text).toContain("👥 Количество игроков: <b>2</b>");
-    expect(groupEdit().text).toContain(`📅 Дата: <b>${pollDayFromOffset(2).short}</b>`);
-    expect(groupEdit().text).toContain("🕖 Время: <b>19:00</b>");
-    expect(groupEdit().text).not.toContain("Подходят на");
-
     // Admin filters by time range in DM and sends game poll to group chat
     const ev = db.select().from(events).where(eq(events.telegramPollId, "poll-1")).get()!;
     expect(ev.scheduledAt.toISOString()).toBe(`${pollDayFromOffset(2).key}T16:00:00.000Z`);

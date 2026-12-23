@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { events, eventVotes, games, rulebooks, users, type Game, type GameNightEvent } from "@/db/schema";
-import { clockEmoji, summarizeGatheringPoll } from "@/lib/telegram-poll";
+import { clockEmoji, summarizeGatheringPoll, type PollSummary } from "@/lib/telegram-poll";
 import { computeEffectivePlayers } from "@/lib/utils";
 
 export interface TelegramAuthPayload {
@@ -356,6 +356,32 @@ function buildPollStatusLines(event: GameNightEvent): string[] {
   ];
 }
 
+/** Live status as buttons, because Telegram does not let bots edit a poll's text. */
+export function buildPollKeyboard(
+  slug: string,
+  isPrivateChat: boolean,
+  summary?: PollSummary
+): { inline_keyboard: Array<Array<Record<string, unknown>>> } {
+  const nightUrl = `${getAppBaseUrl()}/night/${slug}`;
+  const button = (text: string): Record<string, unknown> =>
+    isPrivateChat
+      ? { text, web_app: { url: nightUrl } }
+      : { text, url: buildMiniAppUrl(`night_${slug}`, nightUrl) };
+
+  const rows: Array<Array<Record<string, unknown>>> = [];
+  if (summary && summary.going.length > 1) {
+    rows.push([button(`👥 Количество игроков: ${summary.going.length}`)]);
+    const when: Array<Record<string, unknown>> = [];
+    if (summary.dateLabel) when.push(button(`📅 ${summary.dateLabel}`));
+    if (summary.time) {
+      when.push(button(`${clockEmoji(Number(summary.time.slice(0, 2)))} ${summary.time}`));
+    }
+    if (when.length > 0) rows.push(when);
+  }
+  rows.push([button("🎲 Polka")]);
+  return { inline_keyboard: rows };
+}
+
 export function formatTelegramPlayers(minP: number, maxP: number): string {
   if (maxP <= 2) return "⚔️ Дуэль";
   return minP === maxP ? `👥 ${minP}P` : `👥 ${minP}–${maxP}P`;
@@ -417,7 +443,11 @@ export function buildAdminGamePickerCard(
 } {
   if (event.telegramPollId && summarizeGatheringPoll(event).going.length < 2) {
     return {
-      text: [`🎲 <b>${escapeHtml(event.title)}</b>`, ...buildPollStatusLines(event)].join("\n"),
+      text: [
+        `🎲 <b>${escapeHtml(event.title)}</b>`,
+        ...buildPollStatusLines(event),
+        `🎯 <i>Игры для выбора появятся здесь, когда проголосуют хотя бы двое.</i>`,
+      ].join("\n"),
       candidates: [],
       reply_markup: { inline_keyboard: [] },
     };
@@ -557,11 +587,9 @@ function resolveAdminTelegramId(event: GameNightEvent): string | null {
   return admin?.telegramId || null;
 }
 
-export async function syncAdminGamePickerDm(event: GameNightEvent): Promise<void> {
-  // The player count comes from the poll, so there is nothing to pick until 2+ people vote
-  if (!event.telegramAdminDmMessageId && summarizeGatheringPoll(event).going.length < 2) return;
+export async function syncAdminGamePickerDm(event: GameNightEvent): Promise<boolean> {
   const adminChatId = resolveAdminTelegramId(event);
-  if (!adminChatId) return;
+  if (!adminChatId) return false;
   const card = buildAdminGamePickerCard(event);
   if (event.telegramAdminDmMessageId) {
     await tgApi("editMessageText", {
@@ -572,7 +600,7 @@ export async function syncAdminGamePickerDm(event: GameNightEvent): Promise<void
       disable_web_page_preview: true,
       reply_markup: card.reply_markup,
     });
-    return;
+    return true;
   }
   const sent = await tgApi<{ message_id: number }>("sendMessage", {
     chat_id: adminChatId,
@@ -587,11 +615,20 @@ export async function syncAdminGamePickerDm(event: GameNightEvent): Promise<void
       .where(eq(events.id, event.id))
       .run();
   }
+  return sent.ok;
 }
 
 export async function syncTelegramCardMessage(event: GameNightEvent): Promise<void> {
   if (!event.telegramChatId || !event.telegramMessageId) return;
   const isPrivate = !event.telegramChatId.startsWith("-");
+  if (event.telegramCardOnPoll) {
+    await tgApi("editMessageReplyMarkup", {
+      chat_id: event.telegramChatId,
+      message_id: event.telegramMessageId,
+      reply_markup: buildPollKeyboard(event.slug, isPrivate, summarizeGatheringPoll(event)),
+    });
+    return;
+  }
   const card = buildGameNightCard(event, isPrivate);
   await tgApi("editMessageText", {
     chat_id: event.telegramChatId,

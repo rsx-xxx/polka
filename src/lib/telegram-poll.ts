@@ -87,24 +87,31 @@ export function formatDayPollQuestion(days: PollDay[]): string {
   return `🎲 Настолки ${when}?`;
 }
 
-/** Day options (only when there is a choice of days), then hourly slots, then N/A. */
-export function buildDayTimePollOptions(
-  days: PollDay[],
-  startHour: number,
-  endHour: number
-): string[] {
-  const dayOptions = days.length > 1 ? days.map((d) => `📅 ${d.short}`) : [];
-  const hours = Array.from({ length: endHour - startHour + 1 }, (_, i) => startHour + i);
-  const room = MAX_POLL_OPTIONS - 1 - dayOptions.length;
-  // Too many hours to fit: spread the slots evenly, keeping both ends of the range
-  const slots =
-    hours.length <= room
-      ? hours
-      : Array.from(
-          { length: room },
-          (_, i) => hours[Math.round((i * (hours.length - 1)) / (room - 1))]
-        );
-  return [...dayOptions, ...slots.map((h) => `${clockEmoji(h)} ${pad(h)}:00`), NA_OPTION];
+export const POLL_HOURS = Array.from({ length: 14 }, (_, i) => 10 + i); // 10:00-23:00
+
+/** How many time slots fit next to the day options and N/A. */
+export function maxPollHours(dayCount: number): number {
+  return MAX_POLL_OPTIONS - 1 - (dayCount > 1 ? dayCount : 0);
+}
+
+export function parseSelectedHours(raw: string, dayCount: number): number[] {
+  const hours = (raw || "")
+    .split(",")
+    .filter((part) => /^\d+$/.test(part))
+    .map(Number)
+    .filter((h) => POLL_HOURS.includes(h));
+  return Array.from(new Set(hours))
+    .sort((a, b) => a - b)
+    .slice(0, maxPollHours(dayCount));
+}
+
+/** Day options (only when there is a choice of days), then the chosen time slots, then N/A. */
+export function buildDayTimePollOptions(days: PollDay[], hours: number[]): string[] {
+  return [
+    ...(days.length > 1 ? days.map((d) => `📅 ${d.short}`) : []),
+    ...hours.map((h) => `${clockEmoji(h)} ${pad(h)}:00`),
+    NA_OPTION,
+  ];
 }
 
 export function moscowDateTime(dateKey: string, time: string): Date {

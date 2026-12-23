@@ -293,6 +293,8 @@ export const events = sqliteTable("events", {
   telegramPollId: text("telegram_poll_id"),
   telegramChatId: text("telegram_chat_id"),
   telegramMessageId: integer("telegram_message_id"),
+  // True when telegramMessageId is the poll itself: only its buttons can be edited
+  telegramCardOnPoll: integer("telegram_card_on_poll", { mode: "boolean" }).notNull().default(false),
   telegramAdminDmMessageId: integer("telegram_admin_dm_message_id"),
   telegramGamePollId: text("telegram_game_poll_id"),
   telegramPollOptions: text("telegram_poll_options", { mode: "json" })

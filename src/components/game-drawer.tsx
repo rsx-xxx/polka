@@ -30,7 +30,7 @@ import {
   RectangleVertical,
   RefreshCw,
 } from "lucide-react";
-import { sizedCover } from "@/lib/covers";
+import { proxyCover, sizedCover } from "@/lib/covers";
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
 import { aggregateSleeves, formatMm, labelSleeveSize, type SleeveSpec } from "@/lib/sleeves";
@@ -137,6 +137,8 @@ export function GameDetailDrawer({
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [playInlineVideo, setPlayInlineVideo] = useState(false);
   const [autoGallery, setAutoGallery] = useState<string[] | null>(null);
+  // Photos hidden right after deletion, keyed by game and proxied URL
+  const [removedPhotos, setRemovedPhotos] = useState<Set<string>>(() => new Set());
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [pullingTgPhotos, setPullingTgPhotos] = useState(false);
   const [bggSyncInput, setBggSyncInput] = useState("");
@@ -1905,10 +1907,12 @@ export function GameDetailDrawer({
 
               {/* Photo Gallery (auto-fetched from BGG/Tesera/Telegram + owner uploads) */}
               {(() => {
-                const effectiveGallery =
+                const photoKey = (u: string) => `${game.id}:${proxyCover(u)}`;
+                const effectiveGallery = (
                   Array.isArray(game.galleryUrls) && game.galleryUrls.length > 0
                     ? game.galleryUrls
-                    : autoGallery || [];
+                    : autoGallery || []
+                ).filter((u) => !removedPhotos.has(photoKey(u)));
                 if (effectiveGallery.length === 0 && !isOwner) return null;
                 return (
                 <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5">
@@ -1945,6 +1949,8 @@ export function GameDetailDrawer({
                                       ...data.suggestedImages.filter((u: string) => u !== game.coverUrl),
                                     ])
                                   ).slice(0, 16);
+                                  // An explicit re-import may bring deleted photos back
+                                  setRemovedPhotos(new Set());
                                   await fetch(`/api/games/${game.id}`, {
                                     method: "PATCH",
                                     headers: { "Content-Type": "application/json" },
@@ -2028,14 +2034,22 @@ export function GameDetailDrawer({
                               title={lang === "ru" ? "Удалить фото" : "Remove photo"}
                               onClick={async (e) => {
                                 e.stopPropagation();
-                                const next = effectiveGallery.filter((u) => u !== url);
-                                setAutoGallery(next);
-                                await fetch(`/api/games/${game.id}`, {
-                                  method: "PATCH",
+                                const key = photoKey(url);
+                                setRemovedPhotos((prev) => new Set(prev).add(key));
+                                const res = await fetch(`/api/games/${game.id}/photos`, {
+                                  method: "DELETE",
                                   headers: { "Content-Type": "application/json" },
-                                  body: JSON.stringify({ galleryUrls: next }),
-                                });
-                                router.refresh();
+                                  body: JSON.stringify({ url }),
+                                }).catch(() => null);
+                                if (res?.ok) {
+                                  router.refresh();
+                                } else {
+                                  setRemovedPhotos((prev) => {
+                                    const next = new Set(prev);
+                                    next.delete(key);
+                                    return next;
+                                  });
+                                }
                               }}
                               className="absolute top-1 right-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-white opacity-0 group-hover:opacity-100 hover:bg-danger transition-opacity cursor-pointer"
                             >

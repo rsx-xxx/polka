@@ -20,16 +20,17 @@ export default async function GameScorePage({
   const { slug } = await params;
   const { u, playId, night } = await searchParams;
 
-  const [currentUser, shelves, shelfData, nightData] = await Promise.all([
-    getCurrentUser(),
-    getAllPublicShelves(),
-    getShelfDataByUsername(u),
+  const currentUser = await getCurrentUser();
+  const [shelves, shelfData, nightData] = await Promise.all([
+    getAllPublicShelves(currentUser?.id ?? null),
+    getShelfDataByUsername(u, currentUser?.id ?? null),
     night ? getGameNightBySlug(night) : Promise.resolve(null),
   ]);
 
   if (!shelfData) notFound();
 
-  const game = shelfData.games.find((g) => g.slug === slug);
+  // Wishlist games and games no longer owned still have score links and logged plays
+  const game = [...shelfData.games, ...shelfData.wishlist].find((g) => g.slug === slug);
   if (!game) notFound();
 
   const canSaveToLog = currentUser?.id === shelfData.owner.id;

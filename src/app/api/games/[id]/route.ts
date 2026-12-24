@@ -233,7 +233,7 @@ export async function PATCH(
     }
     const [row] = db
       .update(games)
-      .set(finalPatch)
+      .set({ ...finalPatch, ...(finalPatch.galleryUrls ? { galleryInitialized: true } : {}) })
       .where(eq(games.id, gameId))
       .returning()
       .all();

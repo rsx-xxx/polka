@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { games } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { proxyCover } from "@/lib/covers";
 
 const ALLOWED_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -95,13 +96,47 @@ export async function POST(
   fs.writeFileSync(/*turbopackIgnore: true*/ path.join(coversDir(), filename), bytes);
   const url = `/api/covers/${filename}`;
 
-  const current = Array.isArray(existing.galleryUrls) ? existing.galleryUrls : [];
-  const nextGallery = [...current, url].slice(0, 20);
+  // Re-read: the gallery may have changed while the upload was streaming in
+  const fresh = db.select().from(games).where(eq(games.id, gameId)).get() ?? existing;
+  const nextGallery = [...(fresh.galleryUrls || []), url].slice(0, 20);
 
   db.update(games)
-    .set({ galleryUrls: nextGallery })
+    .set({ galleryUrls: nextGallery, galleryInitialized: true })
     .where(eq(games.id, gameId))
     .run();
 
   return NextResponse.json({ url, galleryUrls: nextGallery }, { status: 201 });
+}
+
+/** Removes one photo from the current gallery, so quick successive deletes cannot undo each other. */
+export async function DELETE(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const gameId = Number((await context.params).id);
+  if (!Number.isInteger(gameId)) {
+    return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
+  }
+  const body = (await req.json().catch(() => null)) as { url?: unknown } | null;
+  if (typeof body?.url !== "string" || !body.url) {
+    return NextResponse.json({ error: "Photo URL is required" }, { status: 400 });
+  }
+
+  const existing = db.select().from(games).where(eq(games.id, gameId)).get();
+  if (!existing || existing.ownerId !== user.id) {
+    return NextResponse.json({ error: "Game not found on your shelf" }, { status: 404 });
+  }
+
+  // Clients see proxied URLs while the database may hold the original ones
+  const target = proxyCover(body.url);
+  const galleryUrls = (existing.galleryUrls || []).filter((u) => proxyCover(u) !== target);
+  db.update(games)
+    .set({ galleryUrls, galleryInitialized: true })
+    .where(eq(games.id, gameId))
+    .run();
+
+  return NextResponse.json({ galleryUrls });
 }

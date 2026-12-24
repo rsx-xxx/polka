@@ -38,6 +38,7 @@ export function FriendsHub({
   const [incoming, setIncoming] = useState<FriendUser[]>([]);
   const [outgoing, setOutgoing] = useState<FriendUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [addUsername, setAddUsername] = useState("");
   const [addBusy, setAddBusy] = useState(false);
@@ -56,6 +57,9 @@ export function FriendsHub({
         setIncoming(data.incoming || []);
         setOutgoing(data.outgoing || []);
       }
+      setLoadFailed(!res.ok);
+    } catch {
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -148,7 +152,9 @@ export function FriendsHub({
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-fg">
             {lang === "ru" ? "Друзья" : "Friends"}{" "}
-            <span className="font-mono text-lg font-normal text-fg-subtle">({friends.length})</span>
+            {!loading && (!loadFailed || friends.length > 0) && (
+              <span className="font-mono text-lg font-normal text-fg-subtle">({friends.length})</span>
+            )}
           </h1>
           <p className="text-xs text-fg-muted">
             {lang === "ru"
@@ -283,6 +289,13 @@ export function FriendsHub({
         {loading ? (
           <div className="py-12 text-center text-xs text-fg-subtle">
             {lang === "ru" ? "Загрузка…" : "Loading…"}
+          </div>
+        ) : loadFailed && friends.length === 0 ? (
+          <div className="py-12 text-center text-xs text-fg-muted">
+            {lang === "ru" ? "Не удалось загрузить друзей." : "Could not load friends."}{" "}
+            <button type="button" onClick={load} className="text-accent hover:underline cursor-pointer">
+              {lang === "ru" ? "Повторить" : "Retry"}
+            </button>
           </div>
         ) : friends.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border bg-surface/50 px-6 py-12 text-center space-y-2">

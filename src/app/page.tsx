@@ -7,10 +7,8 @@ import { LandingPage } from "@/components/landing-page";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [currentUser, shelves] = await Promise.all([
-    getCurrentUser(),
-    getAllPublicShelves(),
-  ]);
+  const currentUser = await getCurrentUser();
+  const shelves = await getAllPublicShelves(currentUser?.id ?? null);
 
   if (!currentUser) {
     return (

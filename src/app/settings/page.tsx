@@ -7,14 +7,11 @@ import { AccountSettings } from "@/components/account-settings";
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
-  const [currentUser, shelves] = await Promise.all([
-    getCurrentUser(),
-    getAllPublicShelves(),
-  ]);
-
+  const currentUser = await getCurrentUser();
   if (!currentUser) {
     redirect("/login");
   }
+  const shelves = await getAllPublicShelves(currentUser.id);
 
   return (
     <main className="min-h-screen">

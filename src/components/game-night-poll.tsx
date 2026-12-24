@@ -295,7 +295,7 @@ export function GameNightPoll({
             )}
             {isOwner && featuredGame && (
               <Link
-                href={`/games/${featuredGame.slug}/score?u=${owner.username}&night=${event.slug}`}
+                href={`/games/${featuredGame.slug}/score?u=${featuredGame.shelfOwnerUsername || owner.username}&night=${event.slug}`}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 transition-opacity"
               >
                 <Calculator className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -464,7 +464,7 @@ export function GameNightPoll({
                     )}
                     {isOwner && (
                       <Link
-                        href={`/games/${game.slug}/score?u=${owner.username}&night=${event.slug}`}
+                        href={`/games/${game.slug}/score?u=${game.shelfOwnerUsername || owner.username}&night=${event.slug}`}
                         title={lang === "ru" ? "Записать счёт" : "Record Scores"}
                         className="inline-flex items-center gap-1 rounded-lg border border-border-strong bg-bg px-2.5 py-1 text-xs font-medium text-fg-muted hover:border-accent hover:text-accent transition-colors"
                       >
@@ -498,7 +498,7 @@ export function GameNightPoll({
       {/* Guests can tap any box on the Game Night page to inspect rules & expansions without leaving! */}
       <GameDetailDrawer
         game={drawerGame}
-        ownerUsername={owner.username}
+        ownerUsername={drawerGame?.shelfOwnerUsername || owner.username}
         isOwner={false}
         onClose={() => setDrawerGame(null)}
       />

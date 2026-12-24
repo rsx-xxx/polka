@@ -23,6 +23,7 @@ export function FriendsSettingsSection({ initialIsPublic }: { initialIsPublic: b
   const [incoming, setIncoming] = useState<FriendUser[]>([]);
   const [outgoing, setOutgoing] = useState<FriendUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [addUsername, setAddUsername] = useState("");
   const [addBusy, setAddBusy] = useState(false);
   const [addMsg, setAddMsg] = useState<string | null>(null);
@@ -36,6 +37,9 @@ export function FriendsSettingsSection({ initialIsPublic }: { initialIsPublic: b
         setIncoming(data.incoming || []);
         setOutgoing(data.outgoing || []);
       }
+      setLoadFailed(!res.ok);
+    } catch {
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -161,7 +165,8 @@ export function FriendsSettingsSection({ initialIsPublic }: { initialIsPublic: b
           <h2 className="flex items-center gap-2 text-sm font-semibold text-fg">
             <Users className="h-4 w-4 text-fg-muted" />
             <span>
-              {lang === "ru" ? "Друзья" : "Friends"} ({friends.length})
+              {lang === "ru" ? "Друзья" : "Friends"}
+              {!loading && (!loadFailed || friends.length > 0) && ` (${friends.length})`}
             </span>
           </h2>
           <p className="text-xs text-fg-muted">

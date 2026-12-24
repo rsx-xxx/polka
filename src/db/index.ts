@@ -277,6 +277,10 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
   if (!gameCols.includes("gallery_urls")) {
     sqlite.exec("ALTER TABLE games ADD COLUMN gallery_urls TEXT NOT NULL DEFAULT '[]';");
   }
+  if (!gameCols.includes("gallery_initialized")) {
+    sqlite.exec("ALTER TABLE games ADD COLUMN gallery_initialized INTEGER NOT NULL DEFAULT 0;");
+    sqlite.exec("UPDATE games SET gallery_initialized = 1 WHERE gallery_urls != '[]';");
+  }
   if (!gameCols.includes("external_links")) {
     sqlite.exec("ALTER TABLE games ADD COLUMN external_links TEXT NOT NULL DEFAULT '[]';");
   }

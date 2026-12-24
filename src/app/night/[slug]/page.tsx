@@ -95,7 +95,7 @@ export default async function GameNightPage({
   const { slug } = await params;
   const currentUser = await getCurrentUser();
   const [shelves, nightData] = await Promise.all([
-    getAllPublicShelves(),
+    getAllPublicShelves(currentUser?.id ?? null),
     getGameNightBySlug(slug, currentUser?.id ?? null),
   ]);
 

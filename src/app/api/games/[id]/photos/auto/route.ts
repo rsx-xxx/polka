@@ -17,7 +17,7 @@ export async function POST(
   const game = db.select().from(games).where(eq(games.id, gameId)).get();
   if (!game) return NextResponse.json({ error: "Game not found" }, { status: 404 });
 
-  if (Array.isArray(game.galleryUrls) && game.galleryUrls.length > 0) {
+  if (game.galleryInitialized || game.galleryUrls.length > 0) {
     return NextResponse.json({ galleryUrls: game.galleryUrls });
   }
 
@@ -99,8 +99,13 @@ export async function POST(
   }
 
   if (found.length > 0) {
+    // The owner may have edited the gallery while the sources were loading
+    const fresh = db.select().from(games).where(eq(games.id, gameId)).get();
+    if (!fresh || fresh.galleryInitialized) {
+      return NextResponse.json({ galleryUrls: fresh?.galleryUrls ?? [] });
+    }
     db.update(games)
-      .set({ galleryUrls: found })
+      .set({ galleryUrls: found, galleryInitialized: true })
       .where(eq(games.id, gameId))
       .run();
   }

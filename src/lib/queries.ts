@@ -68,7 +68,8 @@ export async function ensureInitialized() {
   autoSeeded = true;
 }
 
-export async function getAllPublicShelves(viewerUserId?: number | null) {
+/** The viewer is required: without it, friends with private shelves are left out. */
+export async function getAllPublicShelves(viewerUserId: number | null) {
   await ensureInitialized();
   const allUsers = db.select().from(users).orderBy(asc(users.id)).all();
   const friendIds = viewerUserId ? getFriendIds(viewerUserId) : new Set<number>();

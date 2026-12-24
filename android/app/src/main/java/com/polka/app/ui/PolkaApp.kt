@@ -594,7 +594,7 @@ fun PolkaApp(
                                                 color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                             )
                                             Text(
-                                                text = "@${sh.username} · ${sh.gameCount} games",
+                                                text = "@${sh.username} · ${sh.gameCount} ${tr("games", "игр")}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -826,11 +826,8 @@ fun PolkaApp(
                 when (activeTab) {
                     BottomTab.Shelf -> ShelfTab(
                         games = payload!!.games,
-                        shelves = payload!!.shelves,
-                        currentUsername = payload!!.owner.username,
                         isOwnShelf = payload!!.viewer?.username == payload!!.owner.username,
                         appLang = appLang,
-                        onSelectShelf = { selectedUsername = it },
                         onOpenGame = { selectedGame = it },
                         onRemoveGame = { gameToRemove = it },
                     )
@@ -1637,11 +1634,8 @@ private fun SearchResultRow(
 @Composable
 private fun ShelfTab(
     games: List<GameItem>,
-    shelves: List<ShelfSummary>,
-    currentUsername: String,
     isOwnShelf: Boolean,
     appLang: String,
-    onSelectShelf: (String) -> Unit,
     onOpenGame: (GameItem) -> Unit,
     onRemoveGame: (GameItem) -> Unit,
 ) {
@@ -1665,57 +1659,6 @@ private fun ShelfTab(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Friends Avatar Strip — 1-tap switching with real avatars
-        if (shelves.size > 1) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(shelves, key = { it.id }) { friend ->
-                    val active = friend.username == currentUsername
-                    Surface(
-                        onClick = { onSelectShelf(friend.username) },
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (active) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            UserAvatar(
-                                avatarUrl = friend.avatarUrl,
-                                displayName = friend.displayName,
-                                avatarColor = friend.avatarColor,
-                                size = 26.dp,
-                                active = active,
-                            )
-                            Text(
-                                text = friend.displayName,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = "${friend.gameCount}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
 
         // Sleek inset pill Search Bar
         Surface(

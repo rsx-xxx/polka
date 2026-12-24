@@ -28,7 +28,12 @@ export interface TelegramWebAppUser {
 const MAX_AUTH_AGE_SEC = 3600; // 1 hour freshness window
 
 export function getTelegramBotToken(): string | null {
-  return process.env.TELEGRAM_BOT_TOKEN || process.env.TG_BOT_TOKEN || null;
+  return (
+    process.env.TELEGRAM_POLKA_AUTOBOT_API_KEY ||
+    process.env.TELEGRAM_BOT_TOKEN ||
+    process.env.TG_BOT_TOKEN ||
+    null
+  );
 }
 
 export function getTelegramBotUsername(): string {

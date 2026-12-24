@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
-    "build": "next build && cp -r .next/static .next/standalone/.next/static",
+    "build": "next build && cp -r .next/static .next/standalone/.next/static && rm -f .next/standalone/.env*",
     "start": "node .next/standalone/server.js",
     "db:push": "drizzle-kit push",
     "db:seed": "tsx src/db/seed.ts",

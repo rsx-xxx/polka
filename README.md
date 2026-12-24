@@ -56,7 +56,7 @@ NEXT_PUBLIC_APP_URL=https://polka.example.com
 AUTH_SECRET=replace-with-a-random-32-char-secret
 ```
 
-Optional integrations: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` (for Telegram login & notifications).
+Optional integrations: `TELEGRAM_POLKA_AUTOBOT_API_KEY` (or `TELEGRAM_BOT_TOKEN`), `TG_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` (for Telegram login & notifications).
 
 ### 2. Run with Docker (Recommended)
 

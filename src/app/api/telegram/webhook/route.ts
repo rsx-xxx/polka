@@ -26,6 +26,7 @@ import {
   formatTelegramPlayers,
   getAppBaseUrl,
   getPooledEligibleGames,
+  getTelegramBotToken,
   getTelegramBotUsername,
   isTelegramPostUrl,
   resolvePublicCoverUrl,
@@ -850,7 +851,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  // 1. Inline mode: `@rsx_tg_bot <game>` in any chat — deduplicated, caller's shelf first + BGG/Tesera catalog!
+  // 1. Inline mode: `@<bot> <game>` in any chat — deduplicated, caller's shelf first + BGG/Tesera catalog!
   if (update.inline_query) {
     const iq = update.inline_query;
     const appUrl = getAppBaseUrl();
@@ -1760,7 +1761,7 @@ export async function POST(req: Request) {
       (doc.file_name || "").toLowerCase().endsWith(".pdf");
     if (isPdf && (!doc.file_size || doc.file_size <= 20 * 1024 * 1024)) {
       const ownerId = resolveDefaultOwnerId(update.message.from?.id);
-      const token = process.env.TELEGRAM_BOT_TOKEN || process.env.TG_BOT_TOKEN || "";
+      const token = getTelegramBotToken() || "";
       if (ownerId && token) {
         const fileRes = await tgApi<{ file_path?: string }>("getFile", { file_id: doc.file_id });
         const filePath = fileRes.result?.file_path;

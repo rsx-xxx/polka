@@ -11,12 +11,13 @@ import {
   verifyTelegramLoginHash,
   type TelegramAuthPayload,
 } from "@/lib/telegram";
+import { isTelegramOidcConfigured } from "@/lib/telegram-oidc";
 
 const AVATAR_COLORS = ["#E5A94C", "#60A5FA", "#4ADE80", "#F472B6", "#FB923C", "#A78BFA", "#2DD4BF"];
 
 export async function GET() {
   return NextResponse.json(
-    { botUsername: getTelegramBotUsername() },
+    { botUsername: getTelegramBotUsername(), oidcEnabled: isTelegramOidcConfigured() },
     { headers: { "Cache-Control": "no-store" } }
   );
 }

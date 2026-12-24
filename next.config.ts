@@ -52,7 +52,9 @@ const nextConfig: NextConfig = {
             key: "Content-Security-Policy",
             value: [
               "default-src 'self'",
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://telegram.org",
+              process.env.NODE_ENV === "production"
+                ? "script-src 'self' 'unsafe-inline' https://telegram.org"
+                : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://telegram.org",
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob: https://api.qrserver.com https://t.me https://*.telegram.org https://*.telesco.pe https://*.cdn-telegram.org https://cf.geekdo-images.com https://s.tesera.ru https://teseraru.com https://images.unsplash.com https://i.ytimg.com https://img.youtube.com",
               "font-src 'self' data:",

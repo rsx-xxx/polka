@@ -435,12 +435,10 @@ function buildPollWizardDateCard(
     text: [
       `📊 <b>Быстрый опрос на игротеку${weekLabel}</b>`,
       ``,
-      `<b>Шаг 1/2</b> — отметьте один или несколько дней (до ${MAX_POLL_DAYS}, можно листать недели).`,
+      `<b>🗓 Выбери дни</b>`,
       ...(selected.length > 0
         ? [`✅ Выбрано: ${selected.map((o) => pollDayFromOffset(o).label).join(", ")}`]
-        : [
-            `<i>Также работает: <code>/poll Пт 18-22</code> или <code>/poll Вопрос | Вар 1 | Вар 2</code></i>`,
-          ]),
+        : []),
     ].join("\n"),
     reply_markup: { inline_keyboard: rows },
   };

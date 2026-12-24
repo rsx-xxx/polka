@@ -169,6 +169,8 @@ data class GameItem(
     val likedByMe: Boolean,
     val isOwned: Boolean,
     val isWishlisted: Boolean,
+    /** An expansion linked to its base game */
+    val isExpansion: Boolean,
     val hostNotesEn: String?,
     val hostNotesRu: String?,
     val sleeves: List<SleeveSpec>,
@@ -452,6 +454,7 @@ object PolkaJsonParser {
         likedByMe = obj.optBoolean("likedByMe", false),
         isOwned = obj.optBoolean("isOwned", true),
         isWishlisted = obj.optBoolean("isWishlisted", false),
+        isExpansion = obj.optBoolean("isExpansion", false) && obj.optInt("parentGameId", 0) > 0,
         hostNotesEn = obj.optStringOrNull("hostNotesEn"),
         hostNotesRu = obj.optStringOrNull("hostNotesRu"),
         sleeves = parseSleeves(obj.optJSONArray("sleeves")),

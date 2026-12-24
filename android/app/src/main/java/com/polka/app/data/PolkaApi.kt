@@ -441,6 +441,15 @@ class PolkaApi(context: Context) {
             }
         }
 
+    suspend fun deleteGame(gameId: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder().url("$baseUrl/api/games/$gameId").delete().build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("Could not delete game (${res.code})")
+            }
+        }
+    }
+
     suspend fun fetchSleeves(gameId: Int, refresh: Boolean = false): Result<Map<Int, List<SleeveSpec>>> =
         withContext(Dispatchers.IO) {
             runCatching {

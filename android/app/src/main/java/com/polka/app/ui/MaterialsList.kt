@@ -142,8 +142,9 @@ private fun MaterialRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val lang = material.rulebook.effectiveLanguage()
                 Text(
-                    "$kindLabel · ${material.rulebook.effectiveLanguage().uppercase()}",
+                    "$kindLabel · ${langFlag(lang)} ${lang.uppercase()}",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceVariant,
                 )

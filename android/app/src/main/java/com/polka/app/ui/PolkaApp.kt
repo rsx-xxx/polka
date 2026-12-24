@@ -23,7 +23,9 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -162,6 +164,7 @@ import coil.compose.AsyncImage
 import com.polka.app.BuildConfig
 import com.polka.app.data.CommentItem
 import com.polka.app.data.EventItem
+import com.polka.app.data.ExpansionItem
 import com.polka.app.data.GameItem
 import com.polka.app.data.PolkaApi
 import com.polka.app.data.PolkaUser
@@ -361,6 +364,7 @@ fun PolkaApp(
     var loading by remember { mutableStateOf(payload == null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var selectedGame by remember { mutableStateOf<GameItem?>(null) }
+    var gameToRemove by remember { mutableStateOf<GameItem?>(null) }
     var selectedEvent by remember { mutableStateOf<EventItem?>(null) }
     var showAddGameDialog by remember { mutableStateOf(false) }
     var showCreateNightDialog by remember { mutableStateOf(false) }
@@ -451,6 +455,16 @@ fun PolkaApp(
                     }
                 },
                 onRefreshNeeded = { refreshShelf() },
+                onRemoved = {
+                    payload = payload?.let { p ->
+                        p.copy(
+                            games = p.games.filterNot { it.id == openGame.id },
+                            wishlist = p.wishlist.filterNot { it.id == openGame.id },
+                        )
+                    }
+                    selectedGame = null
+                    refreshShelf()
+                },
             )
         }
         return
@@ -818,11 +832,13 @@ fun PolkaApp(
                         appLang = appLang,
                         onSelectShelf = { selectedUsername = it },
                         onOpenGame = { selectedGame = it },
+                        onRemoveGame = { gameToRemove = it },
                     )
                     BottomTab.Wishlist -> WishlistTab(
                         wishlist = payload!!.wishlist,
                         onAdd = if (viewer != null) ({ showAddGameDialog = true }) else null,
                         onOpenGame = { selectedGame = it },
+                        onRemoveGame = if (viewer != null && viewer.id == payload!!.owner.id) ({ gameToRemove = it }) else null,
                     )
                     BottomTab.Nights -> NightsTab(
                         events = payload!!.events,
@@ -903,6 +919,27 @@ fun PolkaApp(
         )
     }
 
+    gameToRemove?.let { game ->
+        RemoveGameDialog(
+            title = game.displayTitle(),
+            kind = game.removalKind(),
+            expansions = game.expansions.count { it.isOwned },
+            ru = appLang == "ru",
+            remove = { api.removeGame(game) },
+            onRemoved = {
+                payload = payload?.let { p ->
+                    p.copy(
+                        games = p.games.filterNot { it.id == game.id },
+                        wishlist = p.wishlist.filterNot { it.id == game.id },
+                    )
+                }
+                gameToRemove = null
+                refreshShelf()
+            },
+            onDismiss = { gameToRemove = null },
+        )
+    }
+
     if (showCreateNightDialog && viewer != null) {
         CreateNightDialog(
             api = api,
@@ -921,6 +958,16 @@ fun PolkaApp(
     }
     }
 }
+
+private fun GameItem.removalKind(): RemovalKind = when {
+    !isOwned -> RemovalKind.WISHLIST
+    isExpansion -> RemovalKind.EXPANSION
+    else -> RemovalKind.GAME
+}
+
+/** Expansions stay linked to their base game, so they are only taken off the shelf. */
+private suspend fun PolkaApi.removeGame(game: GameItem): Result<Unit> =
+    if (game.isExpansion) setGameOwnership(game.id, isOwned = false, isWishlisted = false) else deleteGame(game.id)
 
 @Composable
 private fun CreateNightDialog(
@@ -1542,6 +1589,7 @@ private fun ShelfTab(
     appLang: String,
     onSelectShelf: (String) -> Unit,
     onOpenGame: (GameItem) -> Unit,
+    onRemoveGame: (GameItem) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var playerFilter by remember { mutableStateOf<Int?>(null) }
@@ -1737,7 +1785,11 @@ private fun ShelfTab(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(filtered, key = { it.id }) { game ->
-                    GameGridCard(game = game, onClick = { onOpenGame(game) })
+                    GameGridCard(
+                        game = game,
+                        onClick = { onOpenGame(game) },
+                        onLongClick = if (isOwnShelf) ({ onRemoveGame(game) }) else null,
+                    )
                 }
             }
         }
@@ -1768,8 +1820,9 @@ private fun CompactFilterPill(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
+private fun GameGridCard(game: GameItem, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
     val ownedExpansions = game.expansions.filter { it.isOwned }
     val ownedExpCount = ownedExpansions.size
     val (effMin, effMax, playersExpanded) = computeEffectivePlayers(game.minPlayers, game.maxPlayers, ownedExpansions)
@@ -1777,11 +1830,17 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
     val wColor = weightColor(game.weight)
 
     Card(
-        onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null) tr("Delete", "Удалить") else null,
+            ),
     ) {
         Column {
             Box(
@@ -1891,11 +1950,13 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WishlistTab(
     wishlist: List<GameItem>,
     onAdd: (() -> Unit)?,
     onOpenGame: (GameItem) -> Unit,
+    onRemoveGame: ((GameItem) -> Unit)?,
 ) {
     if (wishlist.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1917,11 +1978,17 @@ private fun WishlistTab(
     ) {
         items(wishlist, key = { it.id }) { game ->
             Card(
-                onClick = { onOpenGame(game) },
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .combinedClickable(
+                        onClick = { onOpenGame(game) },
+                        onLongClick = onRemoveGame?.let { remove -> { remove(game) } },
+                        onLongClickLabel = if (onRemoveGame != null) tr("Delete", "Удалить") else null,
+                    ),
             ) {
                 Row(
                     modifier = Modifier.padding(10.dp),
@@ -2727,7 +2794,7 @@ private fun AccountTab(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                listOf("en" to "English", "ru" to "Русский").forEach { (code, label) ->
+                listOf("en" to "${langFlag("en")} English", "ru" to "${langFlag("ru")} Русский").forEach { (code, label) ->
                     val active = appLang == code
                     Surface(
                         onClick = { onLanguageChange(code) },
@@ -2876,7 +2943,7 @@ private fun AccountTab(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun GameDetailScreen(
     game: GameItem,
@@ -2887,6 +2954,7 @@ private fun GameDetailScreen(
     onBack: () -> Unit,
     onGameUpdated: (GameItem) -> Unit,
     onRefreshNeeded: () -> Unit,
+    onRemoved: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -2894,6 +2962,38 @@ private fun GameDetailScreen(
 
     val ownedExpansions = remember(game.expansions) { game.expansions.filter { it.isOwned } }
     var inspectedExpId by remember(game.id) { mutableStateOf<Int?>(null) }
+    var confirmRemove by remember(game.id) { mutableStateOf(false) }
+    var expToRemove by remember(game.id) { mutableStateOf<ExpansionItem?>(null) }
+
+    if (confirmRemove) {
+        RemoveGameDialog(
+            title = game.displayTitle(),
+            kind = game.removalKind(),
+            expansions = ownedExpansions.size,
+            ru = appLang == "ru",
+            remove = { api.removeGame(game) },
+            onRemoved = onRemoved,
+            onDismiss = { confirmRemove = false },
+        )
+    }
+    expToRemove?.let { exp ->
+        RemoveGameDialog(
+            title = expansionTitle(exp.displayTitle(), listOf(game.titleEn, game.titleRu)),
+            kind = RemovalKind.EXPANSION,
+            expansions = 0,
+            ru = appLang == "ru",
+            remove = { api.setGameOwnership(exp.id, isOwned = false, isWishlisted = false) },
+            onRemoved = {
+                expToRemove = null
+                inspectedExpId = null
+                onGameUpdated(
+                    game.copy(expansions = game.expansions.map { if (it.id == exp.id) it.copy(isOwned = false) else it })
+                )
+                onRefreshNeeded()
+            },
+            onDismiss = { expToRemove = null },
+        )
+    }
     var sleevesById by remember(game.id) {
         mutableStateOf(
             buildMap<Int, List<SleeveSpec>> {
@@ -2970,6 +3070,11 @@ private fun GameDetailScreen(
                         }
                     ) {
                         Icon(Icons.Default.Share, contentDescription = "Share")
+                    }
+                    if (isOwner) {
+                        IconButton(onClick = { confirmRemove = true }) {
+                            Icon(Icons.Default.Delete, contentDescription = tr("Delete game", "Удалить игру"))
+                        }
                     }
                 },
             )
@@ -3185,9 +3290,12 @@ private fun GameDetailScreen(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        inspectedExpId = if (isInspected) null else exp.id
-                                    },
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .combinedClickable(
+                                        onClick = { inspectedExpId = if (isInspected) null else exp.id },
+                                        onLongClick = if (isOwner) ({ expToRemove = exp }) else null,
+                                        onLongClickLabel = if (isOwner) tr("Delete", "Удалить") else null,
+                                    ),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(10.dp),
@@ -3249,6 +3357,18 @@ private fun GameDetailScreen(
                                                     exp.yearPublished?.let { add(it.toString()) }
                                                 }
                                                 PlayersMeta(exp.minPlayers, exp.maxPlayers, appLang == "ru", metaParts)
+                                            }
+                                            if (isOwner) {
+                                                IconButton(
+                                                    onClick = { expToRemove = exp },
+                                                    modifier = Modifier.size(28.dp),
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Delete,
+                                                        contentDescription = tr("Delete expansion", "Удалить дополнение"),
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
                                             }
                                             IconButton(
                                                 onClick = { inspectedExpId = null },
@@ -3323,12 +3443,12 @@ private fun GameDetailScreen(
                                 FilterChip(
                                     selected = selectedRuleLang == "ru",
                                     onClick = { selectedRuleLang = "ru" },
-                                    label = { Text("RU") },
+                                    label = { Text("${langFlag("ru")} RU") },
                                 )
                                 FilterChip(
                                     selected = selectedRuleLang == "en",
                                     onClick = { selectedRuleLang = "en" },
-                                    label = { Text("EN") },
+                                    label = { Text("${langFlag("en")} EN") },
                                 )
                             }
                         }

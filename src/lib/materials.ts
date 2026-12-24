@@ -209,6 +209,20 @@ interface Titled {
   titleRu?: string | null;
 }
 
+/** "The Riverfolk Expansion" -> "The Riverfolk": these names only appear among expansions. */
+function dropExpansionWord(title: string): string {
+  const short = title
+    .replace(/\s*\(fan[\s-]*(?:made\s+)?expansion for [^)]*\)/i, " (fan)")
+    .replace(/(^|[:–—]\s*)expansion\s*#?\d*\s*[:–—-]\s*(?=\S)/i, "$1")
+    .replace(/(\S)[\s-]+mini[\s-]*expansions?(?:\s+packs?)?(?=\s*(?:\(|$))/i, "$1")
+    .replace(/[\s-]*\bexpansions?\b(?!\s+(?:for|to|of)\s)(?:\s+packs?\b)?/gi, "")
+    .replace(/(?<!\p{L})(?:мини[\s-]*)?дополнени[ея](?!\p{L}|\s+(?:к|для)\s)/giu, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s:.–—-]+|[\s:–—-]+$/g, "");
+  const name = /^(?:the|a|mini|\(?fan\)?|#?\d*)$/i.test(short) ? title : short;
+  return name[0].toUpperCase() + name.slice(1);
+}
+
 /** "Avalon: The Riven Veil – Fey 5th Player Expansion" -> "Fey 5th Player Expansion" */
 export function expansionTitle(exp: Titled, base: Titled): string {
   const full = displayGameTitle(exp.titleEn, exp.titleRu);
@@ -223,9 +237,9 @@ export function expansionTitle(exp: Titled, base: Titled): string {
   for (const prefix of Array.from(prefixes).sort((a, b) => b.length - a.length)) {
     const p = titlePattern(prefix);
     const m = p && full.match(new RegExp(`^${p}[)!?\\s]*[:.!?–—-]+\\s*([\\p{L}\\p{N}(\\[«"“„].*)$`, "iu"));
-    if (m) return m[1][0].toUpperCase() + m[1].slice(1);
+    if (m) return dropExpansionWord(m[1]);
   }
-  return full;
+  return dropExpansionWord(full);
 }
 
 function fallbackTitle(kind: MaterialKind, ru: boolean): string {

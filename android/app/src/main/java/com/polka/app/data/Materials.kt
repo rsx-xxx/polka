@@ -229,6 +229,30 @@ fun splitMaterials(
     return SplitMaterials(base + promoted, byExpansion)
 }
 
+private val FAN_EXPANSION = Regex("""\s*\(fan[\s-]*(?:made\s+)?expansion for [^)]*\)""", RegexOption.IGNORE_CASE)
+private val EXPANSION_NUMBER = Regex("""(^|[:–—]\s*)expansion\s*#?\d*\s*[:–—-]\s*(?=\S)""", RegexOption.IGNORE_CASE)
+private val MINI_EXPANSION_END =
+    Regex("""(\S)[\s-]+mini[\s-]*expansions?(?:\s+packs?)?(?=\s*(?:\(|$))""", RegexOption.IGNORE_CASE)
+private val EXPANSION_WORD =
+    Regex("""[\s-]*\bexpansions?\b(?!\s+(?:for|to|of)\s)(?:\s+packs?\b)?""", RegexOption.IGNORE_CASE)
+private val EXPANSION_WORD_RU =
+    Regex("""(?<!\p{L})(?:мини[\s-]*)?дополнени[ея](?!\p{L}|\s+(?:к|для)\s)""", RegexOption.IGNORE_CASE)
+private val BARE_NAME = Regex("""(?:the|a|mini|\(?fan\)?|#?\d*)""", RegexOption.IGNORE_CASE)
+
+/** "The Riverfolk Expansion" -> "The Riverfolk": these names only appear among expansions. */
+private fun dropExpansionWord(title: String): String {
+    val short = title
+        .replaceFirst(FAN_EXPANSION, " (fan)")
+        .replaceFirst(EXPANSION_NUMBER, "$1")
+        .replaceFirst(MINI_EXPANSION_END, "$1")
+        .replace(EXPANSION_WORD, "")
+        .replace(EXPANSION_WORD_RU, "")
+        .replace(Regex("""\s+"""), " ")
+        .replace(Regex("""^[\s:.–—-]+|[\s:–—-]+$"""), "")
+    val name = if (BARE_NAME.matches(short)) title else short
+    return name.replaceFirstChar { it.uppercase() }
+}
+
 /** "Avalon: The Riven Veil – Fey 5th Player Expansion" -> "Fey 5th Player Expansion" */
 fun expansionTitle(fullTitle: String, baseTitles: List<String?>): String {
     val prefixes = LinkedHashSet<String>()
@@ -243,10 +267,10 @@ fun expansionTitle(fullTitle: String, baseTitles: List<String?>): String {
         val p = titlePattern(prefix)
         if (p.isEmpty()) continue
         Regex("^$p" + """[)!?\s]*[:.!?–—-]+\s*([\p{L}\p{N}(\[«"“„].*)$""", RegexOption.IGNORE_CASE).find(fullTitle)?.let { m ->
-            return m.groupValues[1].replaceFirstChar { it.uppercase() }
+            return dropExpansionWord(m.groupValues[1])
         }
     }
-    return fullTitle
+    return dropExpansionWord(fullTitle)
 }
 
 /**

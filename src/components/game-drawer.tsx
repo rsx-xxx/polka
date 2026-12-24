@@ -43,6 +43,7 @@ import {
   formatWeight,
   weightLabel,
 } from "@/lib/utils";
+import { LangFlag } from "@/components/lang-flag";
 import { PlayersLabel } from "@/components/players-label";
 import { curateMaterials, expansionTitle, splitMaterials, youTubeVideoId, type Material } from "@/lib/materials";
 import { MarkdownView } from "./markdown-view";
@@ -2504,7 +2505,7 @@ export function GameDetailDrawer({
                   <div className="flex items-center gap-2">
                     {/* Only show EN | RU toggle when this game actually has materials in BOTH languages */}
                     {hasEnRules && hasRuRules && (
-                      <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 font-mono text-[11px]">
+                      <div className="inline-flex shrink-0 whitespace-nowrap rounded-lg border border-border bg-surface p-0.5 font-mono text-[11px]">
                         <button
                           type="button"
                           onClick={() => setLang("en")}
@@ -2515,6 +2516,7 @@ export function GameDetailDrawer({
                               : "text-fg-subtle"
                           )}
                         >
+                          <LangFlag lang="en" className="mr-1" />
                           EN
                         </button>
                         <button
@@ -2527,6 +2529,7 @@ export function GameDetailDrawer({
                               : "text-fg-subtle"
                           )}
                         >
+                          <LangFlag lang="ru" className="mr-1" />
                           RU
                         </button>
                       </div>

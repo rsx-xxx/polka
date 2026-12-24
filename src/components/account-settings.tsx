@@ -21,6 +21,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
+import { LangFlag } from "@/components/lang-flag";
 import { FriendsSettingsSection } from "@/components/friends-settings-section";
 import { AndroidConnectCard } from "@/components/android-connect-card";
 import type { PublicUser } from "@/lib/auth";
@@ -375,6 +376,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
                 : "rounded-md px-3 py-1.5 text-fg-muted hover:text-fg cursor-pointer"
             }
           >
+            <LangFlag lang="en" className="mr-1.5" />
             EN
           </button>
           <button
@@ -386,6 +388,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
                 : "rounded-md px-3 py-1.5 text-fg-muted hover:text-fg cursor-pointer"
             }
           >
+            <LangFlag lang="ru" className="mr-1.5" />
             RU
           </button>
         </div>

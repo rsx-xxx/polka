@@ -59,6 +59,7 @@ interface TgUser {
   is_bot?: boolean;
   username?: string;
   first_name?: string;
+  last_name?: string;
 }
 
 interface TgPollOption {
@@ -222,13 +223,17 @@ function resolveDefaultOwnerId(tgUserId?: number): number | null {
 
 function formatTgHandle(u: TgUser): string {
   const linked = db
-    .select({ username: users.username })
+    .select({ username: users.username, displayName: users.displayName })
     .from(users)
     .where(eq(users.telegramId, String(u.id)))
     .get();
-  if (linked) return `@${linked.username}`;
+  if (linked) {
+    if (!/^tg_\d+$/.test(linked.username)) return `@${linked.username}`;
+    if (linked.displayName && !/^tg_\d+$/.test(linked.displayName)) return linked.displayName;
+  }
   if (u.username) return `@${u.username}`;
-  return u.first_name || `tg_${u.id}`;
+  const fullName = [u.first_name, u.last_name].filter(Boolean).join(" ").trim();
+  return fullName || `tg_${u.id}`;
 }
 
 /** The game night, but only when this Telegram user is its host. */
@@ -682,7 +687,8 @@ function buildPickForPlayersResult(
 
 function searchShelfGames(
   query: string,
-  callerTgUserId?: number
+  callerTgUserId?: number,
+  callerTgUsername?: string
 ): Array<{
   game: Game;
   minP: number;
@@ -694,13 +700,22 @@ function searchShelfGames(
   ownedExpansions: Array<{ title: string; ruleUrl: string }>;
 }> {
   const q = query.trim().toLowerCase();
-  const callerUser = callerTgUserId
+  let callerUser = callerTgUserId
     ? db
         .select({ id: users.id })
         .from(users)
         .where(eq(users.telegramId, String(callerTgUserId)))
         .get()
     : null;
+  if (!callerUser && callerTgUsername) {
+    const cleanU = callerTgUsername.replace(/^@/, "").toLowerCase();
+    callerUser =
+      db
+        .select({ id: users.id, username: users.username })
+        .from(users)
+        .all()
+        .find((u) => u.username.toLowerCase() === cleanU) ?? null;
+  }
   const callerId = callerUser?.id ?? null;
 
   const baseGames = db
@@ -725,7 +740,9 @@ function searchShelfGames(
         (g) =>
           g.titleEn.toLowerCase().includes(q) ||
           (g.titleRu || "").toLowerCase().includes(q) ||
-          g.slug.toLowerCase().includes(q)
+          g.slug.toLowerCase().includes(q) ||
+          (g.taglineRu || "").toLowerCase().includes(q) ||
+          (g.descRu || "").toLowerCase().includes(q)
       )
     : baseGames;
 
@@ -742,7 +759,7 @@ function searchShelfGames(
     if (keys.some((k) => seen.has(k))) continue;
     for (const k of keys) seen.add(k);
     deduped.push(g);
-    if (deduped.length >= 12) break;
+    if (deduped.length >= 25) break;
   }
 
   const ownerMap = new Map(
@@ -855,7 +872,7 @@ export async function POST(req: Request) {
   if (update.inline_query) {
     const iq = update.inline_query;
     const appUrl = getAppBaseUrl();
-    const matches = searchShelfGames(iq.query, iq.from.id);
+    const matches = searchShelfGames(iq.query, iq.from.id, iq.from.username);
 
     const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, " ").trim();
     const seenInline = new Set<string>();
@@ -913,7 +930,7 @@ export async function POST(req: Request) {
           `✈️ Telegram: <a href="${escapeHtml(game.telegramUrl)}">${escapeHtml(formatTelegramLinkLabel(game.telegramUrl))}</a>`
         );
       }
-      msgLines.push(``, `▶️ Видеоправила: ${ytUrl}`);
+      msgLines.push(``, `▶️ <a href="${escapeHtml(ytUrl)}">Видеоправила на YouTube</a>`);
 
       const row1: Array<Record<string, unknown>> = [
         { text: "📖 Правила", url: absRuleUrl },
@@ -982,7 +999,7 @@ export async function POST(req: Request) {
             `🎲 <b>${escapeHtml(title)}</b>${ext.yearPublished ? ` (${ext.yearPublished})` : ""}`,
             `🌐 ${ext.source.toUpperCase()}`,
             ``,
-            `▶️ Видеоправила: ${ytUrl}`,
+            `▶️ <a href="${escapeHtml(ytUrl)}">Видеоправила на YouTube</a>`,
           ];
 
           results.push({
@@ -995,14 +1012,15 @@ export async function POST(req: Request) {
               message_text: msgLines.join("\n"),
               parse_mode: "HTML",
               link_preview_options: {
-                is_disabled: false,
-                url: ytUrl,
-                show_above_text: false,
+                is_disabled: true,
               },
             },
             reply_markup: {
               inline_keyboard: [
-                [{ text: "📖 Правила / Страница игры", url: extPage }],
+                [
+                  { text: "📖 Страница игры", url: extPage },
+                  { text: "▶️ Видеоправила", url: ytUrl },
+                ],
               ],
             },
           });
@@ -2064,7 +2082,7 @@ export async function POST(req: Request) {
         });
         return NextResponse.json({ ok: true });
       }
-      const matches = searchShelfGames(query, msg.from?.id).slice(0, 4);
+      const matches = searchShelfGames(query, msg.from?.id, msg.from?.username).slice(0, 4);
       if (matches.length === 0) {
         await tgApi("sendMessage", {
           chat_id: msg.chat.id,

@@ -61,13 +61,14 @@ export async function POST(req: Request) {
     const usernameOwner = db.select().from(users).where(eq(users.username, desiredUsername)).get();
     const nextUsername =
       !usernameOwner || usernameOwner.id === current.id ? desiredUsername : current.username;
+    const tgDisplayName = [payload.first_name, payload.last_name].filter(Boolean).join(" ").trim().slice(0, 40);
 
     const [updated] = db
       .update(users)
       .set({
         telegramId: tgId,
         username: nextUsername,
-        displayName: nextUsername,
+        displayName: tgDisplayName || nextUsername,
         ...(!current.avatarUrl && photoUrl ? { avatarUrl: photoUrl } : {}),
       })
       .where(eq(users.id, current.id))
@@ -84,14 +85,8 @@ export async function POST(req: Request) {
     const existingCount = db.select({ id: users.id }).from(users).limit(1).all().length;
     let matchedInviteId: number | null = null;
     let inviterId: number | null = null;
-    if (existingCount > 0) {
-      const code = typeof inviteCode === "string" ? inviteCode.trim() : "";
-      if (!code) {
-        return NextResponse.json(
-          { error: "No shelf is linked to this Telegram account. Sign in another way, or register with an invite link." },
-          { status: 403 }
-        );
-      }
+    const code = typeof inviteCode === "string" ? inviteCode.trim() : "";
+    if (code) {
       const invite = db
         .select()
         .from(invites)
@@ -118,11 +113,12 @@ export async function POST(req: Request) {
     while (db.select({ id: users.id }).from(users).where(eq(users.username, candidate)).get()) {
       candidate = `${desiredUsername}_${suffix++}`;
     }
+    const tgDisplayName = [payload.first_name, payload.last_name].filter(Boolean).join(" ").trim().slice(0, 40);
     const [created] = db
       .insert(users)
       .values({
         username: candidate,
-        displayName: candidate,
+        displayName: tgDisplayName || candidate,
         telegramId: tgId,
         avatarUrl: photoUrl,
         avatarColor: AVATAR_COLORS[Number(tgId.slice(-2)) % AVATAR_COLORS.length] || "#E5A94C",

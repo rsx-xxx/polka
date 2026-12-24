@@ -59,16 +59,10 @@ export async function POST(req: Request) {
   if (!user) {
     const existingCount = db.select({ id: users.id }).from(users).limit(1).all().length;
     let matchedInviteId: number | null = null;
-    if (existingCount > 0) {
-      const code = verified.startParam?.startsWith("invite_")
-        ? verified.startParam.slice("invite_".length).trim()
-        : "";
-      if (!code) {
-        return NextResponse.json(
-          { error: "Registration is invite-only. Ask a friend for an invite link." },
-          { status: 403 }
-        );
-      }
+    const code = verified.startParam?.startsWith("invite_")
+      ? verified.startParam.slice("invite_".length).trim()
+      : "";
+    if (code) {
       const invite = db
         .select()
         .from(invites)
@@ -94,11 +88,12 @@ export async function POST(req: Request) {
     while (db.select({ id: users.id }).from(users).where(eq(users.username, candidate)).get()) {
       candidate = `${desiredUsername}_${suffix++}`;
     }
+    const tgDisplayName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(" ").trim().slice(0, 40);
     const [created] = db
       .insert(users)
       .values({
         username: candidate,
-        displayName: candidate,
+        displayName: tgDisplayName || candidate,
         telegramId: tgId,
         avatarUrl: photoUrl,
         avatarColor: AVATAR_COLORS[Number(tgId.slice(-2)) % AVATAR_COLORS.length] || "#E5A94C",

@@ -80,6 +80,7 @@ export async function GET(req: Request) {
 
   const tgId = String(claims.sub);
   const desiredUsername = sanitizeTelegramUsername(claims.preferred_username || claims.name, tgId);
+  const desiredDisplayName = (claims.name || claims.preferred_username || "").trim().slice(0, 40);
   const photoUrl = isSafeTelegramPhotoUrl(claims.picture);
 
   const current = await getCurrentUser();
@@ -97,7 +98,7 @@ export async function GET(req: Request) {
       .set({
         telegramId: tgId,
         username: nextUsername,
-        displayName: nextUsername,
+        displayName: desiredDisplayName || nextUsername,
         ...(!current.avatarUrl && photoUrl ? { avatarUrl: photoUrl } : {}),
       })
       .where(eq(users.id, current.id))
@@ -112,11 +113,8 @@ export async function GET(req: Request) {
     const existingCount = db.select({ id: users.id }).from(users).limit(1).all().length;
     let matchedInviteId: number | null = null;
     let inviterId: number | null = null;
-    if (existingCount > 0) {
-      const inviteCode = (saved.inviteCode || "").trim();
-      if (!inviteCode) {
-        return redirectWithClear("/login?tg_error=not_linked");
-      }
+    const inviteCode = (saved.inviteCode || "").trim();
+    if (inviteCode) {
       const invite = db
         .select()
         .from(invites)
@@ -144,7 +142,7 @@ export async function GET(req: Request) {
       .insert(users)
       .values({
         username: candidate,
-        displayName: candidate,
+        displayName: desiredDisplayName || candidate,
         telegramId: tgId,
         avatarUrl: photoUrl,
         avatarColor: AVATAR_COLORS[Number(tgId.slice(-2)) % AVATAR_COLORS.length] || "#E5A94C",

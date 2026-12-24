@@ -168,6 +168,8 @@ import com.polka.app.data.Material
 import com.polka.app.data.MaterialKind
 import com.polka.app.data.RulebookItem
 import com.polka.app.data.curateMaterials
+import com.polka.app.data.expansionTitle
+import com.polka.app.data.splitMaterials
 import com.polka.app.data.youTubeVideoId
 import com.polka.app.data.SearchCandidate
 import com.polka.app.data.ShelfPayload
@@ -3044,12 +3046,25 @@ private fun GameDetailScreen(
                 }
             }
 
+            // Expansions keep only their own materials; shared ones belong to the base game
+            val splitRules = remember(game) {
+                splitMaterials(game.rulebooks, game.expansions.map { it.id to it.rulebooks })
+            }
+
             // Owned Expansions Section
             if (ownedExpansions.isNotEmpty()) {
                 SectionCard(title = "${tr("Owned Expansions", "Дополнения")} (${ownedExpansions.size})", icon = Icons.Default.Layers) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ownedExpansions.forEach { exp ->
                             val isInspected = inspectedExpId == exp.id
+                            val expName = expansionTitle(exp.displayTitle(), listOf(game.titleEn, game.titleRu))
+                            val expMaterials = remember(game, exp.id, appLang) {
+                                curateMaterials(
+                                    splitRules.byExpansion[exp.id].orEmpty(),
+                                    listOf(exp.titleEn, exp.titleRu, game.titleEn, game.titleRu),
+                                    appLang,
+                                )
+                            }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (isInspected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceVariant,
@@ -3078,7 +3093,7 @@ private fun GameDetailScreen(
                                             .background(MaterialTheme.colorScheme.surface),
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(exp.displayTitle(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        Text(expName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                         Text(
                                             "${exp.minPlayers}–${exp.maxPlayers}P · ${exp.playTimeMin}m",
                                             style = MaterialTheme.typography.labelSmall,
@@ -3118,7 +3133,7 @@ private fun GameDetailScreen(
                                             }
                                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 Text(
-                                                    exp.displayTitle(),
+                                                    expName,
                                                     style = MaterialTheme.typography.titleSmall,
                                                     fontWeight = FontWeight.SemiBold,
                                                 )
@@ -3151,15 +3166,9 @@ private fun GameDetailScreen(
                                             SleevePillsRow(expSleeves)
                                         }
 
-                                        if (exp.rulebooks.isNotEmpty()) {
+                                        if (expMaterials.size > 0) {
                                             MaterialsList(
-                                                materials = remember(exp, appLang) {
-                                                    curateMaterials(
-                                                        exp.rulebooks,
-                                                        listOf(exp.titleEn, exp.titleRu, game.titleEn, game.titleRu),
-                                                        appLang,
-                                                    )
-                                                },
+                                                materials = expMaterials,
                                                 ru = appLang == "ru",
                                                 onOpen = openMaterial,
                                             )
@@ -3184,7 +3193,7 @@ private fun GameDetailScreen(
             }
 
             // Rulebooks & Native YouTube Video Rules Section
-            val allRulebooks = game.rulebooks + ownedExpansions.flatMap { it.rulebooks }
+            val allRulebooks = splitRules.base
             val hasEnRules = allRulebooks.any { it.effectiveLanguage() == "en" }
             val hasRuRules = allRulebooks.any { it.effectiveLanguage() == "ru" }
             var selectedRuleLang by remember(game.id, appLang) {
@@ -3200,24 +3209,14 @@ private fun GameDetailScreen(
             val activeRuleLang = if (hasEnRules && hasRuRules) selectedRuleLang else if (hasRuRules) "ru" else "en"
             val baseMaterials = remember(game, activeRuleLang) {
                 curateMaterials(
-                    game.rulebooks.filter { it.effectiveLanguage() == activeRuleLang },
+                    allRulebooks.filter { it.effectiveLanguage() == activeRuleLang },
                     listOf(game.titleEn, game.titleRu),
                     activeRuleLang,
                 )
             }
-            val expMaterials = remember(game, activeRuleLang) {
-                ownedExpansions.map { exp ->
-                    exp to curateMaterials(
-                        exp.rulebooks.filter { it.effectiveLanguage() == activeRuleLang },
-                        listOf(exp.titleEn, exp.titleRu, game.titleEn, game.titleRu),
-                        activeRuleLang,
-                    )
-                }.filter { it.second.size > 0 }
-            }
-            val materialsCount = baseMaterials.size + expMaterials.sumOf { it.second.size }
 
             if (allRulebooks.isNotEmpty()) {
-                SectionCard(title = "${tr("Rules & Reference", "Правила и памятки")} ($materialsCount)", icon = Icons.AutoMirrored.Filled.MenuBook) {
+                SectionCard(title = "${tr("Rules & Reference", "Правила и памятки")} (${baseMaterials.size})", icon = Icons.AutoMirrored.Filled.MenuBook) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (hasEnRules && hasRuRules) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3246,16 +3245,7 @@ private fun GameDetailScreen(
 
                         val baseRows = baseMaterials.copy(featured = baseMaterials.featured.filter { it != bestVideo })
                         if (baseRows.size > 0) {
-                            if (expMaterials.isNotEmpty()) {
-                                MaterialsGroupHeader(game.coverUrl, tr("Base game", "Базовая игра"))
-                            }
                             MaterialsList(baseRows, ru = appLang == "ru", onOpen = openMaterial)
-                        }
-
-                        expMaterials.forEach { (exp, materials) ->
-                            HorizontalDivider()
-                            MaterialsGroupHeader(exp.coverUrl, exp.displayTitle())
-                            MaterialsList(materials, ru = appLang == "ru", onOpen = openMaterial)
                         }
                     }
                 }
@@ -3370,7 +3360,7 @@ private fun GameDetailScreen(
                                                     .background(MaterialTheme.colorScheme.surfaceVariant),
                                             )
                                             Text(
-                                                exp.displayTitle(),
+                                                expansionTitle(exp.displayTitle(), listOf(game.titleEn, game.titleRu)),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.weight(1f),
@@ -3454,30 +3444,6 @@ private fun GameDetailScreen(
             api = api,
             onDismiss = { openRulebook = null },
             onOpenExternal = { url -> openInCustomTab(context, url) },
-        )
-    }
-}
-
-@Composable
-private fun MaterialsGroupHeader(coverUrl: String?, title: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        AsyncImage(
-            model = coverThumb(coverUrl),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
-        Text(
-            title,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f),
         )
     }
 }

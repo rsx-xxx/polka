@@ -482,7 +482,11 @@ async function probeOfficialRulebookSearch(
 }
 
 /** 11. YouTube "How to Play" video rules (EN + RU, Cyrillic-verified for RU) */
-async function probeYouTubeVideo(query: string, requireCyrillic = false): Promise<string | null> {
+async function probeYouTubeVideo(
+  query: string,
+  requireCyrillic = false,
+  accepts?: (videoTitle: string) => boolean
+): Promise<string | null> {
   const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
   try {
     const res = await fetch(searchUrl, {
@@ -502,9 +506,10 @@ async function probeYouTubeVideo(query: string, requireCyrillic = false): Promis
       const videoId = m[1];
       const title = m[2] || "";
       if (requireCyrillic && !hasCyrillic(title)) continue;
+      if (accepts && !accepts(title)) continue;
       return `https://www.youtube.com/watch?v=${videoId}`;
     }
-    if (!requireCyrillic) {
+    if (!requireCyrillic && !accepts) {
       const fallback = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
       return fallback?.[1] ? `https://www.youtube.com/watch?v=${fallback[1]}` : null;
     }
@@ -512,6 +517,24 @@ async function probeYouTubeVideo(query: string, requireCyrillic = false): Promis
   } catch {
     return null;
   }
+}
+
+/**
+ * Matches video titles that name the expansion itself, e.g. "Fey" or "Mistwalkers".
+ * YouTube otherwise answers expansion queries with base game videos.
+ */
+export function mentionsExpansion(titles: Array<string | null | undefined>) {
+  const generic = /^(?:the|and|for|expansion|promo|cards?|pack|mini|player|дополнение|промо|набор|карты)$/i;
+  const nameWords = titles.filter(Boolean).map((t) => {
+    const name = t!.split(/:\s|\s[–—-]\s|\.\s/).pop() || "";
+    return (name.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter((w) => !generic.test(w));
+  });
+  return (videoTitle: string) => {
+    const words = new Set(videoTitle.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+    return nameWords.some(
+      (name) => name.length > 0 && name.filter((w) => words.has(w)).length >= Math.ceil(name.length / 2)
+    );
+  };
 }
 
 async function probeYouTubeRules(
@@ -524,12 +547,15 @@ async function probeYouTubeRules(
   const ruBase = titleRu && hasCyrillic(titleRu) ? titleRu : titleEn;
   const ruQuery = `${ruBase} правила настольной игры как играть`;
 
+  const accepts = isExpansion ? mentionsExpansion([titleEn, titleRu]) : undefined;
+
   const [enVideo, ruVideo] = await Promise.all([
-    probeYouTubeVideo(enQuery, false),
-    probeYouTubeVideo(ruQuery, true),
+    probeYouTubeVideo(enQuery, false, accepts),
+    probeYouTubeVideo(ruQuery, true, accepts),
   ]);
 
-  out.push({
+  // A search results page says nothing about an expansion, so it is only a fallback for base games
+  if (enVideo || !isExpansion) out.push({
     language: "en",
     category: isExpansion ? "expansion" : "base",
     title: `${titleEn} — How to Play (YouTube EN)`,
@@ -537,7 +563,7 @@ async function probeYouTubeRules(
     type: "pdf",
   });
 
-  out.push({
+  if (ruVideo || !isExpansion) out.push({
     language: "ru",
     category: isExpansion ? "expansion" : "base",
     title: `${ruBase} — Видеоправила (YouTube RU)`,

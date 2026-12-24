@@ -42,7 +42,7 @@ import {
   formatWeight,
   weightLabel,
 } from "@/lib/utils";
-import { curateMaterials, stripGameName, youTubeVideoId } from "@/lib/materials";
+import { curateMaterials, expansionTitle, splitMaterials, youTubeVideoId, type Material } from "@/lib/materials";
 import { MarkdownView } from "./markdown-view";
 import { MaterialChips } from "./material-chips";
 import { BggLogo, PdfLogo, SourceLogo, TelegramLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
@@ -86,8 +86,10 @@ export function GameDetailDrawer({
   const { lang, setLang, t, pick } = useUI();
   const router = useRouter();
 
-  const [ruleTab, setRuleTab] = useState<"base" | "expansion" | "cheatsheet">("cheatsheet");
+  const [ruleTab, setRuleTab] = useState<"base" | "cheatsheet">("cheatsheet");
   const [selectedRuleId, setSelectedRuleId] = useState<number | null>(null);
+  // Material opened inside the expanded expansion card
+  const [openExpRuleId, setOpenExpRuleId] = useState<number | null>(null);
 
   // Owner inline controls
   const [showAddRule, setShowAddRule] = useState(false);
@@ -463,81 +465,326 @@ export function GameDetailDrawer({
     return { minP, maxP, playMin };
   }, [game, ownedExpansions]);
 
-  const allRulebooks = useMemo(() => {
-    if (!game) return [];
-    const expRules = ownedExpansions.flatMap((e) =>
-      e.rulebooks.map((r) => ({
-        ...r,
-        category: "expansion" as const,
-        expId: e.id,
-      }))
-    );
-    const baseRules = game.rulebooks.map((r) => ({
-      ...r,
-      expId: null as number | null,
-    }));
-    return [...baseRules, ...expRules];
-  }, [game, ownedExpansions]);
+  // Expansions keep only their own materials; shared ones belong to the base game
+  const { base: baseRulebooks, byExpansion: expRulebooks } = useMemo(
+    () => splitMaterials(game?.rulebooks ?? [], game?.expansions ?? []),
+    [game]
+  );
 
-  const hasEnRules = useMemo(
-    () => allRulebooks.some((r) => effectiveRulebookLanguage(r) === "en"),
-    [allRulebooks]
-  );
-  const hasRuRules = useMemo(
-    () => allRulebooks.some((r) => effectiveRulebookLanguage(r) === "ru"),
-    [allRulebooks]
-  );
+  const hasEnRules = baseRulebooks.some((r) => effectiveRulebookLanguage(r) === "en");
+  const hasRuRules = baseRulebooks.some((r) => effectiveRulebookLanguage(r) === "ru");
 
   // Never put English rules into the Russian section: if only one language exists, show that language;
   // when both exist, strictly filter by the active language tab.
   const effectiveRuleLang: "en" | "ru" =
     hasEnRules && hasRuRules ? lang : hasRuRules ? "ru" : "en";
 
-  /** Curated materials per game: the base game first, then each owned expansion. */
-  const groupMaterials = (list: typeof allRulebooks) =>
-    [null, ...ownedExpansions].flatMap((exp) => {
-      const docs = list.filter((r) => r.expId === (exp?.id ?? null));
-      if (!game || docs.length === 0) return [];
-      const titles = [exp?.titleEn, exp?.titleRu, game.titleEn, game.titleRu];
-      return [{ exp, materials: curateMaterials(docs, titles, effectiveRuleLang) }];
-    });
+  const baseTitles = [game?.titleEn, game?.titleRu];
+  const inlineVideo = curateMaterials(baseRulebooks, baseTitles, effectiveRuleLang).featured.find(
+    (m) => m.kind === "video" && youTubeVideoId(m.urlOrPath)
+  );
 
   const materialsForTab = (tab: typeof ruleTab) =>
-    allRulebooks.filter(
-      (r) => effectiveRulebookLanguage(r) === effectiveRuleLang && r.category === tab
+    curateMaterials(
+      baseRulebooks.filter(
+        (r) =>
+          effectiveRulebookLanguage(r) === effectiveRuleLang &&
+          (r.category === "cheatsheet") === (tab === "cheatsheet") &&
+          // The best video already has its own block above
+          !(inlineVideo && /youtube\.com|youtu\.be/i.test(r.urlOrPath || ""))
+      ),
+      baseTitles,
+      effectiveRuleLang
     );
-  const countMaterials = (tab: typeof ruleTab) =>
-    groupMaterials(materialsForTab(tab)).reduce(
-      (n, g) => n + g.materials.featured.length + g.materials.more.length,
-      0
+  const ruleTabs = (["cheatsheet", "base"] as const)
+    .map((id) => ({ id, materials: materialsForTab(id) }))
+    .filter((tab) => tab.materials.featured.length > 0);
+  const activeRuleTab = ruleTabs.find((tab) => tab.id === ruleTab) ?? ruleTabs[0] ?? null;
+  const activeMaterials = activeRuleTab
+    ? [...activeRuleTab.materials.featured, ...activeRuleTab.materials.more]
+    : [];
+  const currentRule = activeMaterials.find((r) => r.id === selectedRuleId) ?? activeMaterials[0] ?? null;
+
+  /** Viewer and owner editor for one material; used by the rules section and expansion cards. */
+  const renderMaterial = (rule: Material<ShelfGameDTO["rulebooks"][number]>) =>
+    editingRuleId === rule.id ? (
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setSavingRuleEdit(true);
+          setRuleError(null);
+          try {
+            const res = await fetch("/api/rulebooks", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                id: rule.id,
+                title: editRuleTitle.trim(),
+                language: editRuleLang,
+                category: editRuleCat,
+                ...(rule.type === "markdown"
+                  ? { content: editRuleContent }
+                  : { urlOrPath: editRuleUrl.trim() }),
+              }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              setRuleError(data.error || "Failed to update");
+            } else {
+              setEditingRuleId(null);
+              router.refresh();
+            }
+          } finally {
+            setSavingRuleEdit(false);
+          }
+        }}
+        className="space-y-2.5 rounded-lg border border-border-strong bg-bg p-3"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input
+            required
+            value={editRuleTitle}
+            onChange={(e) => setEditRuleTitle(e.target.value)}
+            placeholder={lang === "ru" ? "Название материала" : "Material title"}
+            className="sm:col-span-2 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
+          />
+          <div className="flex gap-1.5">
+            <select
+              value={editRuleLang}
+              onChange={(e) => setEditRuleLang(e.target.value as "en" | "ru")}
+              className="flex-1 rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-fg outline-none"
+            >
+              <option value="ru">RU</option>
+              <option value="en">EN</option>
+            </select>
+            <select
+              value={editRuleCat}
+              onChange={(e) =>
+                setEditRuleCat(e.target.value as "base" | "expansion" | "cheatsheet")
+              }
+              className="flex-1 rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-fg outline-none"
+            >
+              <option value="base">{lang === "ru" ? "База" : "Base"}</option>
+              <option value="cheatsheet">{lang === "ru" ? "Памятка" : "Aid"}</option>
+              <option value="expansion">{lang === "ru" ? "Доп" : "Exp"}</option>
+            </select>
+          </div>
+        </div>
+        {rule.type === "markdown" ? (
+          <textarea
+            rows={6}
+            value={editRuleContent}
+            onChange={(e) => setEditRuleContent(e.target.value)}
+            className="w-full rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-xs text-fg outline-none focus:border-accent resize-y"
+          />
+        ) : (
+          <input
+            required
+            value={editRuleUrl}
+            onChange={(e) => setEditRuleUrl(e.target.value)}
+            placeholder="https://..."
+            className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+          />
+        )}
+        {ruleError && <p className="text-xs text-danger">{ruleError}</p>}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setEditingRuleId(null);
+              setRuleError(null);
+            }}
+            className="rounded-md px-2.5 py-1 text-xs text-fg-subtle hover:text-fg cursor-pointer"
+          >
+            {lang === "ru" ? "Отмена" : "Cancel"}
+          </button>
+          <button
+            type="submit"
+            disabled={savingRuleEdit}
+            className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-fg cursor-pointer disabled:opacity-50"
+          >
+            {savingRuleEdit ? "..." : lang === "ru" ? "Сохранить" : "Save"}
+          </button>
+        </div>
+      </form>
+    ) : rule.type === "markdown" && rule.content ? (
+      <div className="space-y-3">
+        {isOwner && (
+          <div className="flex justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingRuleId(rule.id);
+                setEditRuleTitle(rule.title);
+                setEditRuleLang(rule.language);
+                setEditRuleCat(rule.category);
+                setEditRuleContent(rule.content || "");
+                setRuleError(null);
+              }}
+              className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-accent hover:text-accent cursor-pointer"
+              title={lang === "ru" ? "Редактировать" : "Edit"}
+            >
+              ✎
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDeleteRulebook(rule.id)}
+              className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-danger hover:text-danger cursor-pointer"
+              title="Delete rulebook"
+            >
+              ×
+            </button>
+          </div>
+        )}
+        <MarkdownView content={rule.content} />
+      </div>
+    ) : rule.urlOrPath ? (
+      (() => {
+        const url = rule.urlOrPath;
+        const ytVideoId = youTubeVideoId(url);
+        const isDirectImage =
+          /^https?:\/\//i.test(url) &&
+          /\.(png|jpe?g|webp|svg)([?#].*)?$/i.test(url);
+        const isDirectPdf =
+          url.startsWith("/api/rulebooks/files/") ||
+          (/^https:\/\//i.test(url) && /\.pdf([?#].*)?$/i.test(url));
+        let hostLabel = "PDF";
+        try {
+          hostLabel = url.startsWith("/")
+            ? "Polka PDF"
+            : new URL(url).hostname.replace(/^www\./, "");
+        } catch {
+          // ignore
+        }
+        return (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-medium text-fg truncate">
+                  {rule.materialTitle}
+                </span>
+                <span className="rounded bg-bg px-1.5 py-0.5 font-mono text-[10px] text-fg-subtle shrink-0">
+                  {hostLabel}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md border border-border-strong bg-bg px-2.5 py-1 text-xs text-accent hover:bg-surface-hover"
+                >
+                  <span>{isDirectPdf ? t("openPdf") : lang === "ru" ? "Открыть" : "Open"}</span>
+                  <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
+                </a>
+                {isOwner && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingRuleId(rule.id);
+                        setEditRuleTitle(rule.title);
+                        setEditRuleLang(rule.language);
+                        setEditRuleCat(rule.category);
+                        setEditRuleUrl(rule.urlOrPath || "");
+                        setRuleError(null);
+                      }}
+                      className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-accent hover:text-accent cursor-pointer"
+                      title={lang === "ru" ? "Редактировать" : "Edit"}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRulebook(rule.id)}
+                      className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-danger hover:text-danger cursor-pointer"
+                      title="Delete rulebook"
+                    >
+                      ×
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {ytVideoId ? (
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${ytVideoId}`}
+                title={rule.materialTitle}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="aspect-video w-full rounded-lg border border-border bg-bg"
+              />
+            ) : isDirectImage ? (
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block overflow-hidden rounded-lg border border-border bg-bg"
+                title={lang === "ru" ? "Открыть в полном размере" : "Open full size"}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={url}
+                  alt={rule.materialTitle}
+                  className="w-full max-h-[520px] object-contain"
+                />
+              </a>
+            ) : isDirectPdf ? (
+              <div className="space-y-2.5">
+                {/* Desktop native inline PDF */}
+                <iframe
+                  src={url}
+                  title={rule.materialTitle}
+                  className="hidden sm:block h-[480px] w-full rounded-lg border border-border bg-bg"
+                />
+                {/* Mobile-friendly PDF viewer + native open button */}
+                <div className="sm:hidden space-y-2">
+                  {/^https:\/\//i.test(url) && (
+                    <iframe
+                      src={`https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(url)}`}
+                      title={rule.materialTitle}
+                      className="h-[420px] w-full rounded-lg border border-border bg-bg"
+                    />
+                  )}
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-xs font-semibold text-accent-fg hover:opacity-90"
+                  >
+                    <PdfLogo className="h-4 w-4 shrink-0" />
+                    <span>{lang === "ru" ? "Открыть PDF на весь экран" : "Open PDF Fullscreen"}</span>
+                    <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border bg-bg p-4">
+                <div className="space-y-1 min-w-0">
+                  <p className="text-xs font-medium text-fg">{rule.materialTitle}</p>
+                  <p className="font-mono text-[11px] text-fg-subtle truncate">{url}</p>
+                </div>
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg hover:opacity-90 shrink-0"
+                >
+                  <span>{lang === "ru" ? "Открыть правила" : "Open Rules"}</span>
+                  <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </a>
+              </div>
+            )}
+          </div>
+        );
+      })()
+    ) : (
+      <div className="flex items-center gap-2 text-xs text-fg-subtle">
+        <Sparkles className="h-3.5 w-3.5" />
+        <span>Empty rulebook entry</span>
+      </div>
     );
-
-  const ruleGroups = (() => {
-    const byTab = materialsForTab(ruleTab);
-    if (byTab.length > 0) return groupMaterials(byTab);
-    const byLang = allRulebooks.filter(
-      (r) => effectiveRulebookLanguage(r) === effectiveRuleLang
-    );
-    const baseOnly = byLang.filter((r) => r.expId === null);
-    return groupMaterials(baseOnly.length > 0 ? baseOnly : byLang);
-  })();
-
-  const currentRule =
-    allRulebooks.find((r) => r.id === selectedRuleId) ||
-    ruleGroups[0]?.materials.featured[0] ||
-    null;
-  const currentRuleExp = ownedExpansions.find((e) => e.id === currentRule?.expId);
-  const currentRuleTitle = currentRule
-    ? stripGameName(currentRule.title, [
-        currentRuleExp?.titleEn,
-        currentRuleExp?.titleRu,
-        game?.titleEn,
-        game?.titleRu,
-      ]) || currentRule.title
-    : "";
-
-  // A document picked in one language must not stick after switching to the other
-  useEffect(() => setSelectedRuleId(null), [lang]);
 
   const toggleExpansionOwned = async (expId: number, nextOwned: boolean) => {
     await fetch(`/api/games/${expId}`, {
@@ -1820,8 +2067,7 @@ export function GameDetailDrawer({
 
               {/* Inline YouTube How-to-Play Snippet right under main details */}
               {(() => {
-                const ytRb = groupMaterials(allRulebooks.filter((r) => r.expId === null))[0]
-                  ?.materials.featured.find((m) => m.kind === "video");
+                const ytRb = inlineVideo;
                 const videoId = youTubeVideoId(ytRb?.urlOrPath);
                 if (!ytRb || !videoId) return null;
                 return (
@@ -1955,6 +2201,14 @@ export function GameDetailDrawer({
                       <div className="grid grid-flow-row-dense grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {ownedExpansions.map((exp) => {
                           const isInspected = inspectedExpId === exp.id;
+                          const expName = expansionTitle(exp, game);
+                          const expMaterials = curateMaterials(
+                            expRulebooks.get(exp.id) ?? [],
+                            [exp.titleEn, exp.titleRu, game.titleEn, game.titleRu],
+                            lang
+                          );
+                          const expMaterialList = [...expMaterials.featured, ...expMaterials.more];
+                          const openMaterial = expMaterialList.find((m) => m.id === openExpRuleId);
                           return (
                             <React.Fragment key={exp.id}>
                             <div
@@ -1968,9 +2222,12 @@ export function GameDetailDrawer({
                               {/* Clicking cover/title inspects the expansion */}
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setInspectedExpId((prev) => (prev === exp.id ? null : exp.id))
-                                }
+                                aria-expanded={isInspected}
+                                title={expName}
+                                onClick={() => {
+                                  setInspectedExpId(isInspected ? null : exp.id);
+                                  setOpenExpRuleId(null);
+                                }}
                                 className="flex flex-1 min-w-0 items-center gap-2.5 text-left cursor-pointer"
                               >
                                 <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-border-strong bg-bg-subtle group-hover:border-accent/80 transition-colors shadow-sm">
@@ -1989,7 +2246,7 @@ export function GameDetailDrawer({
                                 </div>
                                 <div className="min-w-0 flex-1 space-y-0.5">
                                   <div className="truncate font-medium text-fg group-hover:text-accent transition-colors">
-                                    {displayGameTitle(exp.titleEn, exp.titleRu)}
+                                    {expName}
                                   </div>
                                   <div className="flex items-center gap-2 font-mono text-[10px] text-fg-subtle tabular-nums">
                                     <span>{formatPlayers(exp.minPlayers, exp.maxPlayers)}P</span>
@@ -1999,6 +2256,15 @@ export function GameDetailDrawer({
                                       </span>
                                     )}
                                     {exp.yearPublished && <span>· {exp.yearPublished}</span>}
+                                    {expMaterialList.length > 0 && (
+                                      <span
+                                        className="inline-flex items-center gap-1 text-accent"
+                                        title={lang === "ru" ? "Материалы дополнения" : "Expansion materials"}
+                                      >
+                                        <BookOpen className="h-3 w-3" strokeWidth={1.75} />
+                                        {expMaterialList.length}
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
                               </button>
@@ -2029,7 +2295,7 @@ export function GameDetailDrawer({
                                   <div className="space-y-1.5 min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
                                       <h4 className="text-sm font-semibold text-fg">
-                                        {displayGameTitle(exp.titleEn, exp.titleRu)}
+                                        {expName}
                                       </h4>
                                       {exp.yearPublished && (
                                         <span className="font-mono text-[11px] text-fg-subtle">
@@ -2122,24 +2388,17 @@ export function GameDetailDrawer({
                                 );
                               })()}
 
-                              {exp.rulebooks.length > 0 && (
-                                <div className="border-t border-border pt-2.5">
+                              {expMaterialList.length > 0 && (
+                                <div className="space-y-3 border-t border-border pt-2.5">
                                   <MaterialChips
-                                    materials={curateMaterials(
-                                      exp.rulebooks,
-                                      [exp.titleEn, exp.titleRu, game.titleEn, game.titleRu],
-                                      lang
-                                    )}
-                                    selectedId={selectedRuleId}
+                                    materials={expMaterials}
+                                    selectedId={openExpRuleId}
                                     lang={lang}
-                                    onSelect={(id) => {
-                                      setRuleTab("expansion");
-                                      setSelectedRuleId(id);
-                                      document
-                                        .getElementById("drawer-rules-section")
-                                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                                    }}
+                                    onSelect={(id) =>
+                                      setOpenExpRuleId((prev) => (prev === id ? null : id))
+                                    }
                                   />
+                                  {openMaterial && renderMaterial(openMaterial)}
                                 </div>
                               )}
                             </div>
@@ -2182,7 +2441,7 @@ export function GameDetailDrawer({
                               ) : (
                                 <Plus className="h-3 w-3 text-accent shrink-0" />
                               )}
-                              <span>{displayGameTitle(exp.titleEn, exp.titleRu)}</span>
+                              <span>{expansionTitle(exp, game)}</span>
                             </button>
                             <button
                               type="button"
@@ -2298,44 +2557,10 @@ export function GameDetailDrawer({
                   </div>
                 </div>
 
-                {/* Category Tabs: Quick Cheat Sheet | Base Rules | Expansions */}
-                {ownedExpansions.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-accent-muted/35 px-3 py-2 text-[11px]">
-                    <span className="inline-flex items-center gap-1 font-medium text-accent shrink-0">
-                      <Layers className="h-3 w-3" strokeWidth={1.75} />
-                      {lang === "ru"
-                        ? `На полке с допами (${ownedExpansions.length}):`
-                        : `Owned expansions (${ownedExpansions.length}):`}
-                    </span>
-                    {ownedExpansions.map((exp) => {
-                      const expRule = curateMaterials(exp.rulebooks, [], lang).featured[0];
-                      return (
-                        <button
-                          key={exp.id}
-                          type="button"
-                          onClick={() => {
-                            setRuleTab("expansion");
-                            if (expRule) setSelectedRuleId(expRule.id);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-md border border-accent/30 bg-bg px-2 py-0.5 text-[11px] text-fg hover:border-accent hover:text-accent cursor-pointer transition-colors"
-                        >
-                          <span className="truncate max-w-[160px]">{displayGameTitle(exp.titleEn, exp.titleRu)}</span>
-                          {expRule && <BookOpen className="h-2.5 w-2.5 text-accent shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                <div className="flex items-center gap-1 border-b border-border px-3 py-2 overflow-x-auto">
-                  {(
-                    [
-                      { id: "cheatsheet", label: t("cheatSheet") },
-                      { id: "base", label: t("baseRules") },
-                      { id: "expansion", label: t("expansionRules") },
-                    ] as const
-                  ).map((tab) => {
-                    const count = countMaterials(tab.id);
-                    return (
+                {/* Category tabs, only when there is something to switch between */}
+                {ruleTabs.length > 1 && (
+                  <div className="flex items-center gap-1 border-b border-border px-3 py-2 overflow-x-auto">
+                    {ruleTabs.map((tab) => (
                       <button
                         key={tab.id}
                         type="button"
@@ -2345,28 +2570,24 @@ export function GameDetailDrawer({
                         }}
                         className={cn(
                           "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-colors cursor-pointer shrink-0",
-                          ruleTab === tab.id
+                          activeRuleTab?.id === tab.id
                             ? "bg-surface-active text-fg font-medium"
                             : "text-fg-muted hover:text-fg"
                         )}
                       >
-                        {tab.id === "cheatsheet" && (
+                        {tab.id === "cheatsheet" ? (
                           <ScrollText className="h-3.5 w-3.5 text-amber-400 shrink-0" strokeWidth={1.75} />
-                        )}
-                        {tab.id === "base" && (
+                        ) : (
                           <BookOpen className="h-3.5 w-3.5 text-accent shrink-0" strokeWidth={1.75} />
                         )}
-                        {tab.id === "expansion" && (
-                          <Layers className="h-3.5 w-3.5 text-sky-400 shrink-0" strokeWidth={1.75} />
-                        )}
-                        <span>{tab.label}</span>
+                        <span>{tab.id === "cheatsheet" ? t("cheatSheet") : t("baseRules")}</span>
                         <span className="font-mono text-[10px] text-fg-subtle tabular-nums">
-                          {count}
+                          {tab.materials.featured.length + tab.materials.more.length}
                         </span>
                       </button>
-                    );
-                  })}
-                </div>
+                    ))}
+                  </div>
+                )}
 
                 {/* Inline Owner Rulebook Uploader / Markdown Editor */}
                 {showAddRule && isOwner && (
@@ -2490,54 +2711,15 @@ export function GameDetailDrawer({
                 )}
 
                 {/* Document selector: key materials first, the rest behind "more" */}
-                {ruleGroups.some(
-                  (g) => g.exp || g.materials.featured.length + g.materials.more.length > 1
-                ) && (
-                  <div className="border-b border-border px-4 py-3 bg-bg-subtle/60 space-y-2.5">
-                    {ruleGroups.map(({ exp, materials }) => {
-                      const chips = (
-                        <MaterialChips
-                          key={`${exp?.id ?? "base"}-${ruleTab}`}
-                          materials={materials}
-                          selectedId={currentRule?.id}
-                          lang={lang}
-                          onSelect={setSelectedRuleId}
-                        />
-                      );
-                      if (!exp) return chips;
-                      return (
-                        <div
-                          key={exp.id}
-                          className="flex items-start gap-3 rounded-lg border border-border bg-surface p-2.5"
-                        >
-                          {exp.coverUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={sizedCover(exp.coverUrl, "thumb")}
-                              alt={exp.titleEn}
-                              className="h-12 w-12 rounded-md object-cover shrink-0 border border-border"
-                            />
-                          ) : (
-                            <div className="flex h-12 w-12 items-center justify-center rounded-md bg-bg border border-border shrink-0">
-                              <Layers className="h-4 w-4 text-fg-subtle" />
-                            </div>
-                          )}
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <div className="flex items-center gap-1.5">
-                              <span className="truncate text-xs font-semibold text-fg">
-                                {displayGameTitle(exp.titleEn, exp.titleRu)}
-                              </span>
-                              {exp.yearPublished && (
-                                <span className="font-mono text-[10px] text-fg-subtle shrink-0">
-                                  {exp.yearPublished}
-                                </span>
-                              )}
-                            </div>
-                            {chips}
-                          </div>
-                        </div>
-                      );
-                    })}
+                {activeRuleTab && activeMaterials.length > 1 && (
+                  <div className="border-b border-border px-4 py-3 bg-bg-subtle/60">
+                    <MaterialChips
+                      key={activeRuleTab.id}
+                      materials={activeRuleTab.materials}
+                      selectedId={currentRule?.id}
+                      lang={lang}
+                      onSelect={setSelectedRuleId}
+                    />
                   </div>
                 )}
 
@@ -2552,283 +2734,8 @@ export function GameDetailDrawer({
                         <p className="text-[11px] text-fg-subtle">{t("switchLangHint")}</p>
                       )}
                     </div>
-                  ) : editingRuleId === currentRule.id ? (
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        setSavingRuleEdit(true);
-                        setRuleError(null);
-                        try {
-                          const res = await fetch("/api/rulebooks", {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                              id: currentRule.id,
-                              title: editRuleTitle.trim(),
-                              language: editRuleLang,
-                              category: editRuleCat,
-                              ...(currentRule.type === "markdown"
-                                ? { content: editRuleContent }
-                                : { urlOrPath: editRuleUrl.trim() }),
-                            }),
-                          });
-                          const data = await res.json();
-                          if (!res.ok) {
-                            setRuleError(data.error || "Failed to update");
-                          } else {
-                            setEditingRuleId(null);
-                            router.refresh();
-                          }
-                        } finally {
-                          setSavingRuleEdit(false);
-                        }
-                      }}
-                      className="space-y-2.5 rounded-lg border border-border-strong bg-bg p-3"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <input
-                          required
-                          value={editRuleTitle}
-                          onChange={(e) => setEditRuleTitle(e.target.value)}
-                          placeholder={lang === "ru" ? "Название материала" : "Material title"}
-                          className="sm:col-span-2 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
-                        />
-                        <div className="flex gap-1.5">
-                          <select
-                            value={editRuleLang}
-                            onChange={(e) => setEditRuleLang(e.target.value as "en" | "ru")}
-                            className="flex-1 rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-fg outline-none"
-                          >
-                            <option value="ru">RU</option>
-                            <option value="en">EN</option>
-                          </select>
-                          <select
-                            value={editRuleCat}
-                            onChange={(e) =>
-                              setEditRuleCat(e.target.value as "base" | "expansion" | "cheatsheet")
-                            }
-                            className="flex-1 rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-fg outline-none"
-                          >
-                            <option value="base">{lang === "ru" ? "База" : "Base"}</option>
-                            <option value="cheatsheet">{lang === "ru" ? "Памятка" : "Aid"}</option>
-                            <option value="expansion">{lang === "ru" ? "Доп" : "Exp"}</option>
-                          </select>
-                        </div>
-                      </div>
-                      {currentRule.type === "markdown" ? (
-                        <textarea
-                          rows={6}
-                          value={editRuleContent}
-                          onChange={(e) => setEditRuleContent(e.target.value)}
-                          className="w-full rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-xs text-fg outline-none focus:border-accent resize-y"
-                        />
-                      ) : (
-                        <input
-                          required
-                          value={editRuleUrl}
-                          onChange={(e) => setEditRuleUrl(e.target.value)}
-                          placeholder="https://..."
-                          className="w-full rounded-md border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
-                        />
-                      )}
-                      {ruleError && <p className="text-xs text-danger">{ruleError}</p>}
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingRuleId(null);
-                            setRuleError(null);
-                          }}
-                          className="rounded-md px-2.5 py-1 text-xs text-fg-subtle hover:text-fg cursor-pointer"
-                        >
-                          {lang === "ru" ? "Отмена" : "Cancel"}
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={savingRuleEdit}
-                          className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-fg cursor-pointer disabled:opacity-50"
-                        >
-                          {savingRuleEdit ? "..." : lang === "ru" ? "Сохранить" : "Save"}
-                        </button>
-                      </div>
-                    </form>
-                  ) : currentRule.type === "markdown" && currentRule.content ? (
-                    <div className="space-y-3">
-                      {isOwner && (
-                        <div className="flex justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingRuleId(currentRule.id);
-                              setEditRuleTitle(currentRule.title);
-                              setEditRuleLang(currentRule.language);
-                              setEditRuleCat(currentRule.category);
-                              setEditRuleContent(currentRule.content || "");
-                              setRuleError(null);
-                            }}
-                            className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-accent hover:text-accent cursor-pointer"
-                            title={lang === "ru" ? "Редактировать" : "Edit"}
-                          >
-                            ✎
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRulebook(currentRule.id)}
-                            className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-danger hover:text-danger cursor-pointer"
-                            title="Delete rulebook"
-                          >
-                            ×
-                          </button>
-                        </div>
-                      )}
-                      <MarkdownView content={currentRule.content} />
-                    </div>
-                  ) : currentRule.urlOrPath ? (
-                    (() => {
-                      const url = currentRule.urlOrPath;
-                      const ytVideoId = youTubeVideoId(url);
-                      const isDirectImage =
-                        /^https?:\/\//i.test(url) &&
-                        /\.(png|jpe?g|webp|svg)([?#].*)?$/i.test(url);
-                      const isDirectPdf =
-                        url.startsWith("/api/rulebooks/files/") ||
-                        (/^https:\/\//i.test(url) && /\.pdf([?#].*)?$/i.test(url));
-                      let hostLabel = "PDF";
-                      try {
-                        hostLabel = url.startsWith("/")
-                          ? "Polka PDF"
-                          : new URL(url).hostname.replace(/^www\./, "");
-                      } catch {
-                        // ignore
-                      }
-                      return (
-                        <div className="space-y-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-xs font-medium text-fg truncate">
-                                {currentRuleTitle}
-                              </span>
-                              <span className="rounded bg-bg px-1.5 py-0.5 font-mono text-[10px] text-fg-subtle shrink-0">
-                                {hostLabel}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <a
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 rounded-md border border-border-strong bg-bg px-2.5 py-1 text-xs text-accent hover:bg-surface-hover"
-                              >
-                                <span>{isDirectPdf ? t("openPdf") : lang === "ru" ? "Открыть" : "Open"}</span>
-                                <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
-                              </a>
-                              {isOwner && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingRuleId(currentRule.id);
-                                      setEditRuleTitle(currentRule.title);
-                                      setEditRuleLang(currentRule.language);
-                                      setEditRuleCat(currentRule.category);
-                                      setEditRuleUrl(currentRule.urlOrPath || "");
-                                      setRuleError(null);
-                                    }}
-                                    className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-accent hover:text-accent cursor-pointer"
-                                    title={lang === "ru" ? "Редактировать" : "Edit"}
-                                  >
-                                    ✎
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteRulebook(currentRule.id)}
-                                    className="rounded-md border border-border px-2 py-1 text-xs text-fg-subtle hover:border-danger hover:text-danger cursor-pointer"
-                                    title="Delete rulebook"
-                                  >
-                                    ×
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-
-                          {ytVideoId ? (
-                            <iframe
-                              src={`https://www.youtube-nocookie.com/embed/${ytVideoId}`}
-                              title={currentRuleTitle}
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                              allowFullScreen
-                              className="aspect-video w-full rounded-lg border border-border bg-bg"
-                            />
-                          ) : isDirectImage ? (
-                            <a
-                              href={url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="block overflow-hidden rounded-lg border border-border bg-bg"
-                              title={lang === "ru" ? "Открыть в полном размере" : "Open full size"}
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={url}
-                                alt={currentRuleTitle}
-                                className="w-full max-h-[520px] object-contain"
-                              />
-                            </a>
-                          ) : isDirectPdf ? (
-                            <div className="space-y-2.5">
-                              {/* Desktop native inline PDF */}
-                              <iframe
-                                src={url}
-                                title={currentRuleTitle}
-                                className="hidden sm:block h-[480px] w-full rounded-lg border border-border bg-bg"
-                              />
-                              {/* Mobile-friendly PDF viewer + native open button */}
-                              <div className="sm:hidden space-y-2">
-                                {/^https:\/\//i.test(url) && (
-                                  <iframe
-                                    src={`https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(url)}`}
-                                    title={currentRuleTitle}
-                                    className="h-[420px] w-full rounded-lg border border-border bg-bg"
-                                  />
-                                )}
-                                <a
-                                  href={url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-xs font-semibold text-accent-fg hover:opacity-90"
-                                >
-                                  <PdfLogo className="h-4 w-4 shrink-0" />
-                                  <span>{lang === "ru" ? "Открыть PDF на весь экран" : "Open PDF Fullscreen"}</span>
-                                  <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
-                                </a>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border bg-bg p-4">
-                              <div className="space-y-1 min-w-0">
-                                <p className="text-xs font-medium text-fg">{currentRuleTitle}</p>
-                                <p className="font-mono text-[11px] text-fg-subtle truncate">{url}</p>
-                              </div>
-                              <a
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg hover:opacity-90 shrink-0"
-                              >
-                                <span>{lang === "ru" ? "Открыть правила" : "Open Rules"}</span>
-                                <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
-                              </a>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()
                   ) : (
-                    <div className="flex items-center gap-2 text-xs text-fg-subtle">
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>Empty rulebook entry</span>
-                    </div>
+                    renderMaterial(currentRule)
                   )}
                 </div>
               </section>
@@ -3065,7 +2972,7 @@ export function GameDetailDrawer({
                               >
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <span className="truncate font-medium text-fg">
-                                    {displayGameTitle(exp.titleEn, exp.titleRu)}
+                                    {expansionTitle(exp, game)}
                                   </span>
                                   {!exp.isOwned && (
                                     <span className="font-mono text-[9px] uppercase text-fg-subtle">

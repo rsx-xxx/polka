@@ -1,4 +1,4 @@
-import { cleanGameTitle, effectiveRulebookLanguage } from "./utils";
+import { cleanGameTitle, displayGameTitle, effectiveRulebookLanguage } from "./utils";
 
 /**
  * Ranking and naming of game materials (rulebooks, aids, videos, links).
@@ -147,6 +147,85 @@ export function stripGameName(
   return s ? s[0].toUpperCase() + s.slice(1) : "";
 }
 
+/** Same document on another mirror gets the same key. Empty for inline text. */
+export function materialKey(url?: string | null): string {
+  if (!url) return "";
+  const videoId = youTubeVideoId(url);
+  if (videoId) return `yt:${videoId}`;
+  let plain = url;
+  try {
+    plain = decodeURIComponent(url);
+  } catch {
+    // keep malformed URLs as they are
+  }
+  // Short names such as "rules.pdf" are too generic to identify a document
+  const file = plain.match(/\/([^/?#]{12,})\.pdf(?:[?#].*)?$/i);
+  if (file) return `pdf:${file[1].toLowerCase()}`;
+  return plain
+    .replace(/^https?:\/\/(?:www\.)?/i, "")
+    .replace(/^(?:s\.)?tesera(?:ru\.com|\.ru)\//i, "tesera/")
+    .replace(/\/$/, "");
+}
+
+/**
+ * Leaves each expansion only its own materials. Anything the base game already has is dropped,
+ * and anything shared by several expansions is about the game itself, so it moves to the base.
+ */
+export function splitMaterials<T extends MaterialInput>(
+  base: T[],
+  expansions: Array<{ id: number; rulebooks: T[] }>
+): { base: T[]; byExpansion: Map<number, T[]> } {
+  const baseKeys = new Set(base.map((rb) => materialKey(rb.urlOrPath)).filter(Boolean));
+  const owners = new Map<string, Set<number>>();
+  for (const exp of expansions) {
+    for (const rb of exp.rulebooks) {
+      const key = materialKey(rb.urlOrPath);
+      if (key) owners.set(key, (owners.get(key) || new Set<number>()).add(exp.id));
+    }
+  }
+  const promoted: T[] = [];
+  const byExpansion = new Map<number, T[]>();
+  for (const exp of expansions) {
+    byExpansion.set(
+      exp.id,
+      exp.rulebooks.filter((rb) => {
+        const key = materialKey(rb.urlOrPath);
+        if (!key) return true;
+        if (baseKeys.has(key)) return false;
+        if ((owners.get(key)?.size || 0) < 2) return true;
+        baseKeys.add(key);
+        promoted.push(rb);
+        return false;
+      })
+    );
+  }
+  return { base: [...base, ...promoted], byExpansion };
+}
+
+interface Titled {
+  titleEn?: string | null;
+  titleRu?: string | null;
+}
+
+/** "Avalon: The Riven Veil – Fey 5th Player Expansion" -> "Fey 5th Player Expansion" */
+export function expansionTitle(exp: Titled, base: Titled): string {
+  const full = displayGameTitle(exp.titleEn, exp.titleRu);
+  const prefixes = new Set<string>();
+  for (const raw of [base.titleEn, base.titleRu]) {
+    if (!raw?.trim()) continue;
+    for (const t of [raw.trim(), cleanGameTitle(raw)]) {
+      const noEdition = t.replace(/\s*\([^)]*\)\s*$/, "");
+      for (const v of [t, noEdition, noEdition.split(":")[0].trim()]) if (v) prefixes.add(v);
+    }
+  }
+  for (const prefix of Array.from(prefixes).sort((a, b) => b.length - a.length)) {
+    const p = titlePattern(prefix);
+    const m = p && full.match(new RegExp(`^${p}[)\\s]*[:.–—-]+\\s*(.+)$`, "iu"));
+    if (m) return m[1][0].toUpperCase() + m[1].slice(1);
+  }
+  return full;
+}
+
 function fallbackTitle(kind: MaterialKind, ru: boolean): string {
   switch (kind) {
     case "video":
@@ -201,10 +280,7 @@ export function curateMaterials<T extends MaterialInput>(
   const seen = new Set<string>();
   const ranked: Array<{ item: Material<T>; score: number }> = [];
   for (const rb of items) {
-    const key = (rb.urlOrPath || "")
-      .replace(/^https?:\/\/(?:www\.)?/i, "")
-      .replace(/^(?:s\.)?tesera(?:ru\.com|\.ru)\//i, "tesera/")
-      .replace(/\/$/, "");
+    const key = materialKey(rb.urlOrPath);
     if (key && seen.has(key)) continue;
     if (key) seen.add(key);
     const kind = materialKind(rb);

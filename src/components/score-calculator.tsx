@@ -13,6 +13,7 @@ import {
   PlusCircle,
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
+import { expansionTitle } from "@/lib/materials";
 import type { ShelfGameDTO } from "@/lib/queries";
 import type { Player } from "@/db/schema";
 import { SCORE_TEMPLATES, computePlayerTotal } from "@/lib/score-templates";
@@ -295,7 +296,7 @@ export function ScoreCalculator({
             {lang === "ru" ? "Дополнения в партии:" : "Expansions in play:"}
           </span>
           {ownedExpansions.map((exp) => {
-            const label = displayGameTitle(exp.titleEn, exp.titleRu);
+            const label = expansionTitle(exp, game);
             const on = selectedExpansions.includes(exp.titleEn);
             return (
               <button

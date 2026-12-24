@@ -174,10 +174,77 @@ private fun materialScore(rb: RulebookItem, kind: MaterialKind, preferredLang: S
     return score
 }
 
-private fun urlKey(url: String?): String = url.orEmpty()
-    .replace(Regex("""^https?://(?:www\.)?""", RegexOption.IGNORE_CASE), "")
-    .replace(Regex("""^(?:s\.)?tesera(?:ru\.com|\.ru)/""", RegexOption.IGNORE_CASE), "tesera/")
-    .removeSuffix("/")
+// Short names such as "rules.pdf" are too generic to identify a document
+private val PDF_NAME = Regex("""/([^/?#]{12,})\.pdf(?:[?#].*)?$""", RegexOption.IGNORE_CASE)
+
+/** Same document on another mirror gets the same key. Empty for inline text. */
+private fun materialKey(url: String?): String {
+    if (url.isNullOrEmpty()) return ""
+    youTubeVideoId(url)?.let { return "yt:$it" }
+    val plain = runCatching { java.net.URLDecoder.decode(url.replace("+", "%2B"), "UTF-8") }.getOrDefault(url)
+    PDF_NAME.find(plain)?.let { return "pdf:" + it.groupValues[1].lowercase() }
+    return plain
+        .replace(Regex("""^https?://(?:www\.)?""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""^(?:s\.)?tesera(?:ru\.com|\.ru)/""", RegexOption.IGNORE_CASE), "tesera/")
+        .removeSuffix("/")
+}
+
+data class SplitMaterials(
+    val base: List<RulebookItem>,
+    val byExpansion: Map<Int, List<RulebookItem>>,
+)
+
+/**
+ * Leaves each expansion only its own materials. Anything the base game already has is dropped,
+ * and anything shared by several expansions is about the game itself, so it moves to the base.
+ */
+fun splitMaterials(
+    base: List<RulebookItem>,
+    expansions: List<Pair<Int, List<RulebookItem>>>,
+): SplitMaterials {
+    val baseKeys = base.map { materialKey(it.urlOrPath) }.filter { it.isNotEmpty() }.toMutableSet()
+    val owners = HashMap<String, MutableSet<Int>>()
+    for ((id, rulebooks) in expansions) {
+        for (rb in rulebooks) owners.getOrPut(materialKey(rb.urlOrPath)) { mutableSetOf() }.add(id)
+    }
+    val promoted = mutableListOf<RulebookItem>()
+    val byExpansion = expansions.associate { (id, rulebooks) ->
+        id to rulebooks.filter { rb ->
+            val key = materialKey(rb.urlOrPath)
+            when {
+                key.isEmpty() -> true
+                key in baseKeys -> false
+                owners[key].orEmpty().size < 2 -> true
+                else -> {
+                    baseKeys.add(key)
+                    promoted.add(rb)
+                    false
+                }
+            }
+        }
+    }
+    return SplitMaterials(base + promoted, byExpansion)
+}
+
+/** "Avalon: The Riven Veil – Fey 5th Player Expansion" -> "Fey 5th Player Expansion" */
+fun expansionTitle(fullTitle: String, baseTitles: List<String?>): String {
+    val prefixes = LinkedHashSet<String>()
+    for (raw in baseTitles) {
+        if (raw.isNullOrBlank()) continue
+        for (t in listOf(raw.trim(), cleanGameTitle(raw))) {
+            val noEdition = t.replace(Regex("""\s*\([^)]*\)\s*$"""), "")
+            prefixes += listOf(t, noEdition, noEdition.substringBefore(':').trim())
+        }
+    }
+    for (prefix in prefixes.sortedByDescending { it.length }) {
+        val p = titlePattern(prefix)
+        if (p.isEmpty()) continue
+        Regex("^$p" + """[)\s]*[:.–—-]+\s*(.+)$""", RegexOption.IGNORE_CASE).find(fullTitle)?.let { m ->
+            return m.groupValues[1].replaceFirstChar { it.uppercase() }
+        }
+    }
+    return fullTitle
+}
 
 /**
  * Splits materials of ONE game into the few that matter and the rest:
@@ -190,7 +257,7 @@ fun curateMaterials(
 ): CuratedMaterials {
     val seen = HashSet<String>()
     val ranked = items
-        .filter { rb -> urlKey(rb.urlOrPath).let { it.isEmpty() || seen.add(it) } }
+        .filter { rb -> materialKey(rb.urlOrPath).let { it.isEmpty() || seen.add(it) } }
         .map { rb ->
             val kind = materialKind(rb)
             val title = stripGameName(rb.title, gameTitles)

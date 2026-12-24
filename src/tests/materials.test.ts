@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { curateMaterials, stripGameName, type MaterialInput } from "../lib/materials";
+import { mentionsExpansion } from "../lib/importers/rulebooks";
+import {
+  curateMaterials,
+  expansionTitle,
+  splitMaterials,
+  stripGameName,
+  type MaterialInput,
+} from "../lib/materials";
 
 let nextId = 1;
 const rb = (title: string, urlOrPath: string | null, extra: Partial<MaterialInput> = {}): MaterialInput => ({
@@ -81,5 +88,56 @@ describe("curateMaterials", () => {
       ["Root"]
     );
     expect([...featured, ...more].map((m) => m.materialTitle)).toEqual(["Правила", "Правила (2)"]);
+  });
+});
+
+describe("expansionTitle", () => {
+  it.each([
+    ["Avalon: The Riven Veil – Fey 5th Player Expansion", "Avalon: The Riven Veil", "Fey 5th Player Expansion"],
+    ["Cosmic Encounter: Cosmic Storm", "Cosmic Encounter: 42nd Anniversary Edition", "Cosmic Storm"],
+    ["Galaxy Trucker: Keep on Trucking", "Galaxy Trucker (Second Edition)", "Keep on Trucking"],
+    ["The Witcher: Old World - Metal Coins", "The Witcher: Old World", "Metal Coins"],
+    ["War of the Ring: Lords of Middle-earth – Treebeard Mini-Expansion", "War of the Ring: Second Edition", "Lords of Middle-earth – Treebeard Mini-Expansion"],
+    ["The Lord of the Rings: Duel for Middle-Earth – Allies", "The Lord of the Rings: Duel for Middle-earth", "Allies"],
+    ["Rooted: Something", "Root", "Rooted: Something"],
+    ["Seafarers", "Catan", "Seafarers"],
+  ])("%s", (exp, base, expected) => {
+    expect(expansionTitle({ titleEn: exp }, { titleEn: base })).toBe(expected);
+  });
+});
+
+describe("splitMaterials", () => {
+  it("leaves expansions only what is specific to them", () => {
+    const base = [
+      rb("How to Play (YouTube EN)", "https://www.youtube.com/watch?v=TlxZXD_LFM4"),
+      rb("Правила", "https://hobbygames.ru/download/rules/Kosmicheskij_kontakt_Rules.pdf"),
+    ];
+    const ruVideo = () => rb("Видеоправила (YouTube RU)", "https://www.youtube.com/watch?v=RjGXzryFqrQ");
+    const split = splitMaterials(base, [
+      {
+        id: 1,
+        rulebooks: [
+          rb("How to Play (YouTube EN)", "https://youtu.be/TlxZXD_LFM4"),
+          rb("Правила", "https://hobbyworld.ru/download/rules/Kosmicheskij_kontakt_Rules.pdf"),
+          ruVideo(),
+          rb("Fey rules", "https://x.org/fey.pdf"),
+          rb("Fey notes", null),
+        ],
+      },
+      { id: 2, rulebooks: [ruVideo(), rb("BGG Files", "https://boardgamegeek.com/boardgameexpansion/2/files")] },
+    ]);
+    expect(split.byExpansion.get(1)?.map((r) => r.title)).toEqual(["Fey rules", "Fey notes"]);
+    expect(split.byExpansion.get(2)?.map((r) => r.title)).toEqual(["BGG Files"]);
+    // The base game had no Russian video, so the shared one is kept there
+    expect(split.base.map((r) => r.urlOrPath)).toEqual([...base.map((r) => r.urlOrPath), ruVideo().urlOrPath]);
+  });
+});
+
+describe("mentionsExpansion", () => {
+  it("rejects base game videos for an expansion", () => {
+    const accepts = mentionsExpansion(["Avalon: The Riven Veil – Fey 5th Player Expansion", null]);
+    expect(accepts("Avalon: The Riven Veil - How to Play")).toBe(false);
+    expect(accepts("Avalon Fey expansion, 5th player overview")).toBe(true);
+    expect(mentionsExpansion(["Root: Homeland", "Корни: Родина"])("Корни Родина правила")).toBe(true);
   });
 });

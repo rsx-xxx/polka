@@ -19,8 +19,6 @@ import {
   Sparkles,
   StickyNote,
   Trash2,
-  FileText,
-  Globe,
   Play,
   Dices,
   ScrollText,
@@ -44,7 +42,9 @@ import {
   formatWeight,
   weightLabel,
 } from "@/lib/utils";
+import { curateMaterials, stripGameName, youTubeVideoId } from "@/lib/materials";
 import { MarkdownView } from "./markdown-view";
+import { MaterialChips } from "./material-chips";
 import { BggLogo, PdfLogo, SourceLogo, TelegramLogo, TeseraLogo, YouTubeLogo } from "./brand-icons";
 import { CommentsSection } from "./comments-section";
 
@@ -470,20 +470,14 @@ export function GameDetailDrawer({
         ...r,
         category: "expansion" as const,
         expId: e.id,
-        expTitle: displayGameTitle(e.titleEn, e.titleRu),
-        expYear: e.yearPublished ?? null,
-        expCoverUrl: e.coverUrl ?? null,
       }))
     );
     const baseRules = game.rulebooks.map((r) => ({
       ...r,
       expId: null as number | null,
-      expTitle: null as string | null,
-      expYear: null as number | null,
-      expCoverUrl: null as string | null,
     }));
     return [...baseRules, ...expRules];
-  }, [game, ownedExpansions, pick]);
+  }, [game, ownedExpansions]);
 
   const hasEnRules = useMemo(
     () => allRulebooks.some((r) => effectiveRulebookLanguage(r) === "en"),
@@ -499,30 +493,51 @@ export function GameDetailDrawer({
   const effectiveRuleLang: "en" | "ru" =
     hasEnRules && hasRuRules ? lang : hasRuRules ? "ru" : "en";
 
-  const filteredRules = useMemo(() => {
-    const rankVisualFirst = (list: typeof allRulebooks) =>
-      [...list].sort((a, b) => {
-        const score = (r: (typeof allRulebooks)[number]) => {
-          const u = r.urlOrPath || "";
-          if (/\.(png|jpe?g|webp|svg)([?#].*)?$/i.test(u)) return 0; // visual image aid
-          if (u.startsWith("/api/rulebooks/files/") || /\.pdf([?#].*)?$/i.test(u)) return 1; // direct PDF
-          if (/youtube\.com\/watch|youtu\.be/i.test(u)) return 2; // embedded YouTube video
-          if (r.type === "markdown") return 4; // plain text markdown last
-          return 3;
-        };
-        return score(a) - score(b);
-      });
+  /** Curated materials per game: the base game first, then each owned expansion. */
+  const groupMaterials = (list: typeof allRulebooks) =>
+    [null, ...ownedExpansions].flatMap((exp) => {
+      const docs = list.filter((r) => r.expId === (exp?.id ?? null));
+      if (!game || docs.length === 0) return [];
+      const titles = [exp?.titleEn, exp?.titleRu, game.titleEn, game.titleRu];
+      return [{ exp, materials: curateMaterials(docs, titles, effectiveRuleLang) }];
+    });
 
+  const materialsForTab = (tab: typeof ruleTab) =>
+    allRulebooks.filter(
+      (r) => effectiveRulebookLanguage(r) === effectiveRuleLang && r.category === tab
+    );
+  const countMaterials = (tab: typeof ruleTab) =>
+    groupMaterials(materialsForTab(tab)).reduce(
+      (n, g) => n + g.materials.featured.length + g.materials.more.length,
+      0
+    );
+
+  const ruleGroups = (() => {
+    const byTab = materialsForTab(ruleTab);
+    if (byTab.length > 0) return groupMaterials(byTab);
     const byLang = allRulebooks.filter(
       (r) => effectiveRulebookLanguage(r) === effectiveRuleLang
     );
-    const byTab = byLang.filter((r) => r.category === ruleTab);
-    if (byTab.length > 0) return rankVisualFirst(byTab);
-    return rankVisualFirst(byLang);
-  }, [allRulebooks, effectiveRuleLang, ruleTab]);
+    const baseOnly = byLang.filter((r) => r.expId === null);
+    return groupMaterials(baseOnly.length > 0 ? baseOnly : byLang);
+  })();
 
   const currentRule =
-    filteredRules.find((r) => r.id === selectedRuleId) || filteredRules[0] || null;
+    allRulebooks.find((r) => r.id === selectedRuleId) ||
+    ruleGroups[0]?.materials.featured[0] ||
+    null;
+  const currentRuleExp = ownedExpansions.find((e) => e.id === currentRule?.expId);
+  const currentRuleTitle = currentRule
+    ? stripGameName(currentRule.title, [
+        currentRuleExp?.titleEn,
+        currentRuleExp?.titleRu,
+        game?.titleEn,
+        game?.titleRu,
+      ]) || currentRule.title
+    : "";
+
+  // A document picked in one language must not stick after switching to the other
+  useEffect(() => setSelectedRuleId(null), [lang]);
 
   const toggleExpansionOwned = async (expId: number, nextOwned: boolean) => {
     await fetch(`/api/games/${expId}`, {
@@ -1805,20 +1820,17 @@ export function GameDetailDrawer({
 
               {/* Inline YouTube How-to-Play Snippet right under main details */}
               {(() => {
-                const ytRb = allRulebooks.find((r) =>
-                  /(?:youtube\.com\/watch\?v=|youtu\.be\/)/i.test(r.urlOrPath || "")
-                );
-                if (!ytRb?.urlOrPath) return null;
-                const m = ytRb.urlOrPath.match(/(?:v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
-                if (!m?.[1]) return null;
-                const videoId = m[1];
+                const ytRb = groupMaterials(allRulebooks.filter((r) => r.expId === null))[0]
+                  ?.materials.featured.find((m) => m.kind === "video");
+                const videoId = youTubeVideoId(ytRb?.urlOrPath);
+                if (!ytRb || !videoId) return null;
                 return (
                   <div className="rounded-xl border border-border bg-surface overflow-hidden">
                     {playInlineVideo ? (
                       <div className="aspect-video w-full bg-black">
                         <iframe
                           src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1`}
-                          title={ytRb.title}
+                          title={ytRb.materialTitle}
                           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                           allowFullScreen
                           className="h-full w-full border-0"
@@ -1834,7 +1846,7 @@ export function GameDetailDrawer({
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`}
-                            alt={ytRb.title}
+                            alt={ytRb.materialTitle}
                             className="h-full w-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
                           />
                           <div className="absolute inset-0 flex items-center justify-center bg-black/30">
@@ -1849,7 +1861,7 @@ export function GameDetailDrawer({
                             <span>{lang === "ru" ? "Видеоправила" : "How to Play"}</span>
                           </div>
                           <p className="text-xs font-medium text-fg truncate mt-0.5">
-                            {ytRb.title}
+                            {ytRb.materialTitle}
                           </p>
                           <p className="text-[11px] text-fg-subtle mt-0.5">
                             {lang === "ru" ? "Нажмите, чтобы смотреть прямо здесь" : "Click to watch inline"}
@@ -1940,12 +1952,12 @@ export function GameDetailDrawer({
 
                   {ownedExpansions.length > 0 && (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="grid grid-flow-row-dense grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {ownedExpansions.map((exp) => {
                           const isInspected = inspectedExpId === exp.id;
                           return (
+                            <React.Fragment key={exp.id}>
                             <div
-                              key={exp.id}
                               className={cn(
                                 "group relative flex items-center gap-2.5 rounded-xl border p-2.5 text-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-8px_rgba(229,169,76,0.3)]",
                                 isInspected
@@ -2002,146 +2014,141 @@ export function GameDetailDrawer({
                                 </button>
                               )}
                             </div>
+                            {isInspected && (
+                            <div className="sm:col-span-2 rounded-xl border border-accent/60 bg-bg p-4 space-y-3">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-start gap-3.5 min-w-0">
+                                  {exp.coverUrl && (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                      src={exp.coverUrl}
+                                      alt={exp.titleEn}
+                                      className="h-20 w-20 shrink-0 rounded-lg object-cover border border-border-strong shadow-md"
+                                    />
+                                  )}
+                                  <div className="space-y-1.5 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <h4 className="text-sm font-semibold text-fg">
+                                        {displayGameTitle(exp.titleEn, exp.titleRu)}
+                                      </h4>
+                                      {exp.yearPublished && (
+                                        <span className="font-mono text-[11px] text-fg-subtle">
+                                          {exp.yearPublished}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex flex-wrap gap-2 font-mono text-[11px] text-fg-muted tabular-nums">
+                                      <span>{formatPlayers(exp.minPlayers, exp.maxPlayers)}P</span>
+                                      {isOwner && (
+                                        <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1 py-0.5 ml-1">
+                                          <span className="text-[10px] text-fg-subtle">
+                                            {lang === "ru" ? "макс:" : "max:"}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              updateExpansionMaxPlayers(
+                                                exp.id,
+                                                Math.max(exp.minPlayers, exp.maxPlayers - 1)
+                                              )
+                                            }
+                                            className="h-4 w-4 rounded text-[11px] text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer"
+                                          >
+                                            −
+                                          </button>
+                                          <span className="min-w-[1.25rem] text-center text-[11px] font-semibold text-fg">
+                                            {exp.maxPlayers}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              updateExpansionMaxPlayers(
+                                                exp.id,
+                                                exp.maxPlayers + 1
+                                              )
+                                            }
+                                            className="h-4 w-4 rounded text-[11px] text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer"
+                                          >
+                                            +
+                                          </button>
+                                        </span>
+                                      )}
+                                      <span>· {exp.playTimeMin}m</span>
+                                      {exp.weight > 0 && (
+                                        <span>· W {formatWeight(exp.weight)}</span>
+                                      )}
+                                    </div>
+                                    {pick(exp.descEn, exp.descRu) && (
+                                      <p className="text-xs text-fg-muted leading-relaxed line-clamp-4">
+                                        {pick(exp.descEn, exp.descRu)}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectedExpId(null)}
+                                  className="rounded p-1 text-fg-subtle hover:text-fg cursor-pointer shrink-0"
+                                >
+                                  <X className="h-4 w-4" />
+                                </button>
+                              </div>
+
+                              {(() => {
+                                const expSleeves = sleevesByGameId[exp.id] || [];
+                                if (expSleeves.length === 0) return null;
+                                return (
+                                  <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
+                                    <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-fg-subtle mr-1">
+                                      <RectangleVertical className="h-3 w-3 text-accent" strokeWidth={1.75} />
+                                      {lang === "ru" ? "Протекторы:" : "Sleeves:"}
+                                    </span>
+                                    {expSleeves.map((s, idx) => {
+                                      const lbl = labelSleeveSize(s.widthMm, s.heightMm, lang);
+                                      return (
+                                        <span
+                                          key={`${s.widthMm}x${s.heightMm}-${idx}`}
+                                          className="inline-flex items-center gap-1 rounded-md border border-border-strong bg-surface px-2 py-0.5 font-mono text-[10px] text-fg tabular-nums"
+                                        >
+                                          <span>
+                                            {formatMm(s.widthMm)}×{formatMm(s.heightMm)} mm
+                                          </span>
+                                          {lbl && <span className="text-fg-subtle">({lbl})</span>}
+                                          <span className="font-semibold text-accent">×{s.count}</span>
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                );
+                              })()}
+
+                              {exp.rulebooks.length > 0 && (
+                                <div className="border-t border-border pt-2.5">
+                                  <MaterialChips
+                                    materials={curateMaterials(
+                                      exp.rulebooks,
+                                      [exp.titleEn, exp.titleRu, game.titleEn, game.titleRu],
+                                      lang
+                                    )}
+                                    selectedId={selectedRuleId}
+                                    lang={lang}
+                                    onSelect={(id) => {
+                                      setRuleTab("expansion");
+                                      setSelectedRuleId(id);
+                                      document
+                                        .getElementById("drawer-rules-section")
+                                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                                    }}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                            )}
+                            </React.Fragment>
                           );
                         })}
                       </div>
 
-                      {/* Inspected Expansion Detail Panel */}
-                      {(() => {
-                        const inspected = ownedExpansions.find((e) => e.id === inspectedExpId);
-                        if (!inspected) return null;
-                        return (
-                          <div className="rounded-xl border border-accent/60 bg-bg p-4 space-y-3">
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="flex items-start gap-3.5 min-w-0">
-                                {inspected.coverUrl && (
-                                  // eslint-disable-next-line @next/next/no-img-element
-                                  <img
-                                    src={inspected.coverUrl}
-                                    alt={inspected.titleEn}
-                                    className="h-20 w-20 shrink-0 rounded-lg object-cover border border-border-strong shadow-md"
-                                  />
-                                )}
-                                <div className="space-y-1.5 min-w-0">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <h4 className="text-sm font-semibold text-fg">
-                                      {displayGameTitle(inspected.titleEn, inspected.titleRu)}
-                                    </h4>
-                                    {inspected.yearPublished && (
-                                      <span className="font-mono text-[11px] text-fg-subtle">
-                                        {inspected.yearPublished}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="flex flex-wrap gap-2 font-mono text-[11px] text-fg-muted tabular-nums">
-                                    <span>{formatPlayers(inspected.minPlayers, inspected.maxPlayers)}P</span>
-                                    {isOwner && (
-                                      <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1 py-0.5 ml-1">
-                                        <span className="text-[10px] text-fg-subtle">
-                                          {lang === "ru" ? "макс:" : "max:"}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            updateExpansionMaxPlayers(
-                                              inspected.id,
-                                              Math.max(inspected.minPlayers, inspected.maxPlayers - 1)
-                                            )
-                                          }
-                                          className="h-4 w-4 rounded text-[11px] text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer"
-                                        >
-                                          −
-                                        </button>
-                                        <span className="min-w-[1.25rem] text-center text-[11px] font-semibold text-fg">
-                                          {inspected.maxPlayers}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            updateExpansionMaxPlayers(
-                                              inspected.id,
-                                              inspected.maxPlayers + 1
-                                            )
-                                          }
-                                          className="h-4 w-4 rounded text-[11px] text-fg-muted hover:bg-surface-hover hover:text-fg cursor-pointer"
-                                        >
-                                          +
-                                        </button>
-                                      </span>
-                                    )}
-                                    <span>· {inspected.playTimeMin}m</span>
-                                    {inspected.weight > 0 && (
-                                      <span>· W {formatWeight(inspected.weight)}</span>
-                                    )}
-                                  </div>
-                                  {pick(inspected.descEn, inspected.descRu) && (
-                                    <p className="text-xs text-fg-muted leading-relaxed line-clamp-4">
-                                      {pick(inspected.descEn, inspected.descRu)}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setInspectedExpId(null)}
-                                className="rounded p-1 text-fg-subtle hover:text-fg cursor-pointer shrink-0"
-                              >
-                                <X className="h-4 w-4" />
-                              </button>
-                            </div>
-
-                            {(() => {
-                              const expSleeves = sleevesByGameId[inspected.id] || [];
-                              if (expSleeves.length === 0) return null;
-                              return (
-                                <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
-                                  <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-fg-subtle mr-1">
-                                    <RectangleVertical className="h-3 w-3 text-accent" strokeWidth={1.75} />
-                                    {lang === "ru" ? "Протекторы:" : "Sleeves:"}
-                                  </span>
-                                  {expSleeves.map((s, idx) => {
-                                    const lbl = labelSleeveSize(s.widthMm, s.heightMm, lang);
-                                    return (
-                                      <span
-                                        key={`${s.widthMm}x${s.heightMm}-${idx}`}
-                                        className="inline-flex items-center gap-1 rounded-md border border-border-strong bg-surface px-2 py-0.5 font-mono text-[10px] text-fg tabular-nums"
-                                      >
-                                        <span>
-                                          {formatMm(s.widthMm)}×{formatMm(s.heightMm)} mm
-                                        </span>
-                                        {lbl && <span className="text-fg-subtle">({lbl})</span>}
-                                        <span className="font-semibold text-accent">×{s.count}</span>
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              );
-                            })()}
-
-                            {inspected.rulebooks.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
-                                <span className="font-mono text-[10px] uppercase text-fg-subtle mr-1">
-                                  {lang === "ru" ? "Правила:" : "Rules:"}
-                                </span>
-                                {inspected.rulebooks.map((rb) => (
-                                  <button
-                                    key={rb.id}
-                                    type="button"
-                                    onClick={() => {
-                                      setRuleTab("expansion");
-                                      setSelectedRuleId(rb.id);
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[11px] text-accent hover:border-accent cursor-pointer"
-                                  >
-                                    <BookOpen className="h-3 w-3" />
-                                    <span>{rb.title}</span>
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
                     </div>
                   )}
 
@@ -2301,7 +2308,7 @@ export function GameDetailDrawer({
                         : `Owned expansions (${ownedExpansions.length}):`}
                     </span>
                     {ownedExpansions.map((exp) => {
-                      const expRule = exp.rulebooks.find((r) => r.language === lang) || exp.rulebooks[0];
+                      const expRule = curateMaterials(exp.rulebooks, [], lang).featured[0];
                       return (
                         <button
                           key={exp.id}
@@ -2327,12 +2334,7 @@ export function GameDetailDrawer({
                       { id: "expansion", label: t("expansionRules") },
                     ] as const
                   ).map((tab) => {
-                    const count =
-                      tab.id === "expansion"
-                        ? allRulebooks.filter((r) => r.category === "expansion").length
-                        : allRulebooks.filter(
-                            (r) => r.language === lang && r.category === tab.id
-                          ).length;
+                    const count = countMaterials(tab.id);
                     return (
                       <button
                         key={tab.id}
@@ -2487,142 +2489,57 @@ export function GameDetailDrawer({
                   </form>
                 )}
 
-                {/* Document Selector — grouped by Expansion Cover on Expansions tab, else clean pill strip */}
-                {ruleTab === "expansion" && filteredRules.length > 0 ? (
+                {/* Document selector: key materials first, the rest behind "more" */}
+                {ruleGroups.some(
+                  (g) => g.exp || g.materials.featured.length + g.materials.more.length > 1
+                ) && (
                   <div className="border-b border-border px-4 py-3 bg-bg-subtle/60 space-y-2.5">
-                    {Array.from(
-                      filteredRules.reduce((acc, doc) => {
-                        const key = doc.expId ?? 0;
-                        const group = acc.get(key) || {
-                          expTitle: doc.expTitle || (lang === "ru" ? "Дополнение" : "Expansion"),
-                          expYear: doc.expYear,
-                          expCoverUrl: doc.expCoverUrl,
-                          docs: [] as typeof filteredRules,
-                        };
-                        group.docs.push(doc);
-                        acc.set(key, group);
-                        return acc;
-                      }, new Map<number, { expTitle: string; expYear: number | null; expCoverUrl: string | null; docs: typeof filteredRules }>())
-                        .values()
-                    ).map((group, gIdx) => (
-                      <div
-                        key={gIdx}
-                        className="flex items-start gap-3 rounded-lg border border-border bg-surface p-2.5"
-                      >
-                        {group.expCoverUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={group.expCoverUrl}
-                            alt={group.expTitle}
-                            className="h-12 w-12 rounded-md object-cover shrink-0 border border-border"
-                          />
-                        ) : (
-                          <div className="flex h-12 w-12 items-center justify-center rounded-md bg-bg border border-border shrink-0">
-                            <Layers className="h-4 w-4 text-fg-subtle" />
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="flex items-center gap-1.5">
-                            <span className="truncate text-xs font-semibold text-fg">
-                              {group.expTitle}
-                            </span>
-                            {group.expYear && (
-                              <span className="font-mono text-[10px] text-fg-subtle shrink-0">
-                                {group.expYear}
+                    {ruleGroups.map(({ exp, materials }) => {
+                      const chips = (
+                        <MaterialChips
+                          key={`${exp?.id ?? "base"}-${ruleTab}`}
+                          materials={materials}
+                          selectedId={currentRule?.id}
+                          lang={lang}
+                          onSelect={setSelectedRuleId}
+                        />
+                      );
+                      if (!exp) return chips;
+                      return (
+                        <div
+                          key={exp.id}
+                          className="flex items-start gap-3 rounded-lg border border-border bg-surface p-2.5"
+                        >
+                          {exp.coverUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={sizedCover(exp.coverUrl, "thumb")}
+                              alt={exp.titleEn}
+                              className="h-12 w-12 rounded-md object-cover shrink-0 border border-border"
+                            />
+                          ) : (
+                            <div className="flex h-12 w-12 items-center justify-center rounded-md bg-bg border border-border shrink-0">
+                              <Layers className="h-4 w-4 text-fg-subtle" />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-xs font-semibold text-fg">
+                                {displayGameTitle(exp.titleEn, exp.titleRu)}
                               </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {group.docs.map((doc) => {
-                              const docUrl = doc.urlOrPath || "";
-                              const isYt = /youtube\.com|youtu\.be/i.test(docUrl);
-                              const isImg = /\.(png|jpe?g|webp|svg)([?#].*)?$/i.test(docUrl);
-                              const isPdfDoc =
-                                docUrl.startsWith("/api/rulebooks/files/") || /\.pdf([?#].*)?$/i.test(docUrl);
-                              return (
-                                <button
-                                  key={doc.id}
-                                  type="button"
-                                  onClick={() => setSelectedRuleId(doc.id)}
-                                  className={cn(
-                                    "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] cursor-pointer transition-colors",
-                                    currentRule?.id === doc.id
-                                      ? "border-accent bg-accent-muted text-fg font-medium"
-                                      : "border-border bg-bg text-fg-muted hover:text-fg"
-                                  )}
-                                >
-                                  {isYt ? (
-                                    <YouTubeLogo className="h-3.5 w-3.5 shrink-0" />
-                                  ) : isImg ? (
-                                    <ImageIcon className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                                  ) : doc.type === "markdown" ? (
-                                    <FileText className="h-3 w-3 text-fg-subtle shrink-0" />
-                                  ) : isPdfDoc ? (
-                                    <PdfLogo className="h-3.5 w-3.5 shrink-0" />
-                                  ) : /boardgamegeek\.com/i.test(docUrl) ? (
-                                    <BggLogo className="h-3.5 w-3.5 shrink-0" />
-                                  ) : /tesera\.ru/i.test(docUrl) ? (
-                                    <TeseraLogo className="h-3.5 w-3.5 shrink-0" />
-                                  ) : (
-                                    <Globe className="h-3 w-3 text-fg-subtle shrink-0" />
-                                  )}
-                                  <span className="truncate max-w-[220px]">
-                                    {doc.title.replace(/^\[[^\]]+\]\s*/, "")}
-                                  </span>
-                                </button>
-                              );
-                            })}
+                              {exp.yearPublished && (
+                                <span className="font-mono text-[10px] text-fg-subtle shrink-0">
+                                  {exp.yearPublished}
+                                </span>
+                              )}
+                            </div>
+                            {chips}
                           </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : filteredRules.length > 1 ? (
-                  <div className="flex flex-wrap gap-1.5 border-b border-border px-4 py-2 bg-bg-subtle/60">
-                    {filteredRules.map((doc) => {
-                      const docUrl = doc.urlOrPath || "";
-                      const isYt = /youtube\.com|youtu\.be/i.test(docUrl);
-                      const isImg = /\.(png|jpe?g|webp|svg)([?#].*)?$/i.test(docUrl);
-                      const isAid = doc.category === "cheatsheet";
-                      const isPdfDoc =
-                        docUrl.startsWith("/api/rulebooks/files/") || /\.pdf([?#].*)?$/i.test(docUrl);
-                      return (
-                        <button
-                          key={doc.id}
-                          type="button"
-                          onClick={() => setSelectedRuleId(doc.id)}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer",
-                            currentRule?.id === doc.id
-                              ? "border-accent bg-accent-muted text-fg"
-                              : "border-border bg-surface text-fg-muted hover:text-fg"
-                          )}
-                        >
-                          {isYt ? (
-                            <YouTubeLogo className="h-3.5 w-3.5 shrink-0" />
-                          ) : isImg ? (
-                            <ImageIcon className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                          ) : isAid && doc.type === "markdown" ? (
-                            <ScrollText className="h-3.5 w-3.5 text-amber-400 shrink-0" strokeWidth={1.75} />
-                          ) : isAid && isPdfDoc ? (
-                            <ScrollText className="h-3.5 w-3.5 text-amber-400 shrink-0" strokeWidth={1.75} />
-                          ) : doc.type === "markdown" ? (
-                            <FileText className="h-3 w-3 text-accent shrink-0" strokeWidth={1.75} />
-                          ) : isPdfDoc ? (
-                            <PdfLogo className="h-3.5 w-3.5 shrink-0" />
-                          ) : /boardgamegeek\.com/i.test(docUrl) ? (
-                            <BggLogo className="h-3.5 w-3.5 shrink-0" />
-                          ) : /tesera\.ru/i.test(docUrl) ? (
-                            <TeseraLogo className="h-3.5 w-3.5 shrink-0" />
-                          ) : (
-                            <Globe className="h-3 w-3 text-fg-subtle shrink-0" strokeWidth={1.75} />
-                          )}
-                          <span>{doc.title}</span>
-                        </button>
                       );
                     })}
                   </div>
-                ) : null}
+                )}
 
                 {/* Document Body */}
                 <div className="p-4">
@@ -2769,10 +2686,7 @@ export function GameDetailDrawer({
                   ) : currentRule.urlOrPath ? (
                     (() => {
                       const url = currentRule.urlOrPath;
-                      const ytMatch = url.match(
-                        /(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/i
-                      );
-                      const ytVideoId = ytMatch?.[1] || null;
+                      const ytVideoId = youTubeVideoId(url);
                       const isDirectImage =
                         /^https?:\/\//i.test(url) &&
                         /\.(png|jpe?g|webp|svg)([?#].*)?$/i.test(url);
@@ -2792,7 +2706,7 @@ export function GameDetailDrawer({
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="text-xs font-medium text-fg truncate">
-                                {currentRule.title}
+                                {currentRuleTitle}
                               </span>
                               <span className="rounded bg-bg px-1.5 py-0.5 font-mono text-[10px] text-fg-subtle shrink-0">
                                 {hostLabel}
@@ -2841,7 +2755,7 @@ export function GameDetailDrawer({
                           {ytVideoId ? (
                             <iframe
                               src={`https://www.youtube-nocookie.com/embed/${ytVideoId}`}
-                              title={currentRule.title}
+                              title={currentRuleTitle}
                               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                               allowFullScreen
                               className="aspect-video w-full rounded-lg border border-border bg-bg"
@@ -2857,7 +2771,7 @@ export function GameDetailDrawer({
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={url}
-                                alt={currentRule.title}
+                                alt={currentRuleTitle}
                                 className="w-full max-h-[520px] object-contain"
                               />
                             </a>
@@ -2866,7 +2780,7 @@ export function GameDetailDrawer({
                               {/* Desktop native inline PDF */}
                               <iframe
                                 src={url}
-                                title={currentRule.title}
+                                title={currentRuleTitle}
                                 className="hidden sm:block h-[480px] w-full rounded-lg border border-border bg-bg"
                               />
                               {/* Mobile-friendly PDF viewer + native open button */}
@@ -2874,7 +2788,7 @@ export function GameDetailDrawer({
                                 {/^https:\/\//i.test(url) && (
                                   <iframe
                                     src={`https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(url)}`}
-                                    title={currentRule.title}
+                                    title={currentRuleTitle}
                                     className="h-[420px] w-full rounded-lg border border-border bg-bg"
                                   />
                                 )}
@@ -2893,7 +2807,7 @@ export function GameDetailDrawer({
                           ) : (
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border bg-bg p-4">
                               <div className="space-y-1 min-w-0">
-                                <p className="text-xs font-medium text-fg">{currentRule.title}</p>
+                                <p className="text-xs font-medium text-fg">{currentRuleTitle}</p>
                                 <p className="font-mono text-[11px] text-fg-subtle truncate">{url}</p>
                               </div>
                               <a

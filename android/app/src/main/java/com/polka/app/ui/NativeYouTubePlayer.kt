@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -116,9 +115,9 @@ fun NativeYouTubePlayerCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    Icons.Default.PlayCircle,
+                    YouTubeIcon,
                     contentDescription = null,
-                    tint = Color(0xFFE53935),
+                    tint = Color.Unspecified,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(

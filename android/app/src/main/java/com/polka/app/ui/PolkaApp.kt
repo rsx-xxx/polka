@@ -75,7 +75,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Comment
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -92,9 +91,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
@@ -167,7 +164,11 @@ import com.polka.app.data.GameItem
 import com.polka.app.data.PolkaApi
 import com.polka.app.data.PolkaUser
 import com.polka.app.data.ReleaseInfo
+import com.polka.app.data.Material
+import com.polka.app.data.MaterialKind
 import com.polka.app.data.RulebookItem
+import com.polka.app.data.curateMaterials
+import com.polka.app.data.youTubeVideoId
 import com.polka.app.data.SearchCandidate
 import com.polka.app.data.ShelfPayload
 import com.polka.app.data.ShelfSummary
@@ -2790,6 +2791,17 @@ private fun GameDetailScreen(
     }
     var loadingSleeves by remember(game.id) { mutableStateOf(false) }
     var openRulebook by remember { mutableStateOf<RulebookItem?>(null) }
+    val openMaterial: (Material) -> Unit = { material ->
+        val url = material.rulebook.urlOrPath
+        val videoId = youTubeVideoId(url)
+        when {
+            videoId != null -> openYouTubeNative(context, videoId)
+            material.kind == MaterialKind.VIDEO && url != null -> openInCustomTab(context, url)
+            else -> {
+                openRulebook = material.rulebook.copy(title = material.title)
+            }
+        }
+    }
 
     var comments by remember(game.id) { mutableStateOf<List<CommentItem>>(emptyList()) }
     var commentDraft by remember(game.id) { mutableStateOf("") }
@@ -3076,95 +3088,92 @@ private fun GameDetailScreen(
                                     }
                                 }
                             }
-                        }
 
-                        val inspected = ownedExpansions.firstOrNull { it.id == inspectedExpId }
-                        if (inspected != null) {
-                            val expSleeves = sleevesById[inspected.id].orEmpty()
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                            if (isInspected) {
+                                val expSleeves = sleevesById[exp.id].orEmpty()
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        if (inspected.coverUrl != null) {
-                                            AsyncImage(
-                                                model = inspected.coverUrl,
-                                                contentDescription = inspected.displayTitle(),
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(64.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                            )
-                                        }
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(
-                                                inspected.displayTitle(),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
-                                            val metaParts = buildList {
-                                                add("${inspected.minPlayers}–${inspected.maxPlayers}P")
-                                                add("${inspected.playTimeMin}m")
-                                                if (inspected.weight > 0.0) add("W ${"%.1f".format(inspected.weight)}")
-                                                inspected.yearPublished?.let { add(it.toString()) }
-                                            }
-                                            Text(
-                                                metaParts.joinToString(" · "),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontFamily = FontFamily.Monospace,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = { inspectedExpId = null },
-                                            modifier = Modifier.size(28.dp),
+                                        Row(
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         ) {
-                                            Icon(
-                                                Icons.Default.Close,
-                                                contentDescription = tr("Close", "Закрыть"),
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        }
-                                    }
-
-                                    if (expSleeves.isNotEmpty()) {
-                                        SleevePillsRow(expSleeves)
-                                    }
-
-                                    if (inspected.rulebooks.isNotEmpty()) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            inspected.rulebooks.forEach { rb ->
-                                                OutlinedButton(
-                                                    onClick = { openRulebook = rb },
-                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                ) {
-                                                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text(rb.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (exp.coverUrl != null) {
+                                                AsyncImage(
+                                                    model = exp.coverUrl,
+                                                    contentDescription = exp.displayTitle(),
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(64.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(
+                                                    exp.displayTitle(),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                                val metaParts = buildList {
+                                                    add("${exp.minPlayers}–${exp.maxPlayers}P")
+                                                    add("${exp.playTimeMin}m")
+                                                    if (exp.weight > 0.0) add("W ${"%.1f".format(exp.weight)}")
+                                                    exp.yearPublished?.let { add(it.toString()) }
                                                 }
+                                                Text(
+                                                    metaParts.joinToString(" · "),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { inspectedExpId = null },
+                                                modifier = Modifier.size(28.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Close,
+                                                    contentDescription = tr("Close", "Закрыть"),
+                                                    modifier = Modifier.size(16.dp),
+                                                )
                                             }
                                         }
-                                    }
 
-                                    if (inspected.bggId != null) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                openInCustomTab(context, "https://boardgamegeek.com/boardgameexpansion/${inspected.bggId}")
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        ) {
-                                            Text("BoardGameGeek", style = MaterialTheme.typography.labelMedium)
+                                        if (expSleeves.isNotEmpty()) {
+                                            SleevePillsRow(expSleeves)
+                                        }
+
+                                        if (exp.rulebooks.isNotEmpty()) {
+                                            MaterialsList(
+                                                materials = remember(exp, appLang) {
+                                                    curateMaterials(
+                                                        exp.rulebooks,
+                                                        listOf(exp.titleEn, exp.titleRu, game.titleEn, game.titleRu),
+                                                        appLang,
+                                                    )
+                                                },
+                                                ru = appLang == "ru",
+                                                onOpen = openMaterial,
+                                            )
+                                        }
+
+                                        if (exp.bggId != null) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    openInCustomTab(context, "https://boardgamegeek.com/boardgameexpansion/${exp.bggId}")
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            ) {
+                                                Text("BoardGameGeek", style = MaterialTheme.typography.labelMedium)
+                                            }
                                         }
                                     }
                                 }
@@ -3188,18 +3197,27 @@ private fun GameDetailScreen(
                     }
                 )
             }
-            val visibleRules = if (hasEnRules && hasRuRules) {
-                allRulebooks.filter { it.effectiveLanguage() == selectedRuleLang }
-            } else {
-                allRulebooks
+            val activeRuleLang = if (hasEnRules && hasRuRules) selectedRuleLang else if (hasRuRules) "ru" else "en"
+            val baseMaterials = remember(game, activeRuleLang) {
+                curateMaterials(
+                    game.rulebooks.filter { it.effectiveLanguage() == activeRuleLang },
+                    listOf(game.titleEn, game.titleRu),
+                    activeRuleLang,
+                )
             }
-            val ytRulebooks = visibleRules.mapNotNull { rb ->
-                extractYouTubeId(rb.urlOrPath)?.let { id -> rb to id }
+            val expMaterials = remember(game, activeRuleLang) {
+                ownedExpansions.map { exp ->
+                    exp to curateMaterials(
+                        exp.rulebooks.filter { it.effectiveLanguage() == activeRuleLang },
+                        listOf(exp.titleEn, exp.titleRu, game.titleEn, game.titleRu),
+                        activeRuleLang,
+                    )
+                }.filter { it.second.size > 0 }
             }
-            val docRulebooks = visibleRules.filter { extractYouTubeId(it.urlOrPath) == null }
+            val materialsCount = baseMaterials.size + expMaterials.sumOf { it.second.size }
 
             if (allRulebooks.isNotEmpty()) {
-                SectionCard(title = "${tr("Rules & Reference", "Правила и памятки")} (${allRulebooks.size})", icon = Icons.AutoMirrored.Filled.MenuBook) {
+                SectionCard(title = "${tr("Rules & Reference", "Правила и памятки")} ($materialsCount)", icon = Icons.AutoMirrored.Filled.MenuBook) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (hasEnRules && hasRuRules) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3216,148 +3234,28 @@ private fun GameDetailScreen(
                             }
                         }
 
-                        // Show only the single best video for the selected language, played natively in-app
-                        val bestVideo = pickBestYouTubeRule(ytRulebooks)
+                        // The single best base-game video gets a preview card instead of a row
+                        val bestVideo = baseMaterials.featured.firstOrNull { youTubeVideoId(it.rulebook.urlOrPath) != null }
                         if (bestVideo != null) {
-                            val (rb, ytId) = bestVideo
                             NativeYouTubePlayerCard(
-                                videoId = ytId,
-                                title = rb.title,
-                                onOpenExternal = { openYouTubeNative(context, ytId) },
+                                videoId = youTubeVideoId(bestVideo.rulebook.urlOrPath).orEmpty(),
+                                title = bestVideo.title,
+                                onOpenExternal = { openMaterial(bestVideo) },
                             )
                         }
 
-                        val baseDocRules = game.rulebooks
-                            .filter { (!hasEnRules || !hasRuRules || it.effectiveLanguage() == selectedRuleLang) && extractYouTubeId(it.urlOrPath) == null }
-                        val expDocRuleGroups = ownedExpansions.mapNotNull { exp ->
-                            val list = exp.rulebooks.filter {
-                                (!hasEnRules || !hasRuRules || it.effectiveLanguage() == selectedRuleLang) && extractYouTubeId(it.urlOrPath) == null
+                        val baseRows = baseMaterials.copy(featured = baseMaterials.featured.filter { it != bestVideo })
+                        if (baseRows.size > 0) {
+                            if (expMaterials.isNotEmpty()) {
+                                MaterialsGroupHeader(game.coverUrl, tr("Base game", "Базовая игра"))
                             }
-                            if (list.isNotEmpty()) exp to list else null
+                            MaterialsList(baseRows, ru = appLang == "ru", onOpen = openMaterial)
                         }
 
-                        if (baseDocRules.isNotEmpty()) {
-                            if (expDocRuleGroups.isNotEmpty()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    AsyncImage(
-                                        model = coverThumb(game.coverUrl),
-                                        contentDescription = game.displayTitle(),
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                                    )
-                                    Text(
-                                        tr("Base game", "Базовая игра"),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            baseDocRules.forEach { rb ->
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { openRulebook = rb },
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Icon(
-                                            if (rb.type == "markdown") Icons.Default.Description else Icons.Default.PictureAsPdf,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(rb.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                            Text(
-                                                "${rb.effectiveLanguage().uppercase()} · ${rb.category} · ${rb.type.uppercase()}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontFamily = FontFamily.Monospace,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Icon(
-                                            Icons.AutoMirrored.Filled.MenuBook,
-                                            contentDescription = "Read rules",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        expDocRuleGroups.forEach { (exp, list) ->
+                        expMaterials.forEach { (exp, materials) ->
                             HorizontalDivider()
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                AsyncImage(
-                                    model = coverThumb(exp.coverUrl),
-                                    contentDescription = exp.displayTitle(),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                                )
-                                Text(
-                                    exp.displayTitle(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            list.forEach { rb ->
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { openRulebook = rb },
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Icon(
-                                            if (rb.type == "markdown") Icons.Default.Description else Icons.Default.PictureAsPdf,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(rb.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                            Text(
-                                                "${rb.effectiveLanguage().uppercase()} · ${rb.category} · ${rb.type.uppercase()}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontFamily = FontFamily.Monospace,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Icon(
-                                            Icons.AutoMirrored.Filled.MenuBook,
-                                            contentDescription = "Read rules",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
+                            MaterialsGroupHeader(exp.coverUrl, exp.displayTitle())
+                            MaterialsList(materials, ru = appLang == "ru", onOpen = openMaterial)
                         }
                     }
                 }
@@ -3560,22 +3458,27 @@ private fun GameDetailScreen(
     }
 }
 
-private fun extractYouTubeId(url: String?): String? {
-    if (url.isNullOrBlank()) return null
-    val regex = Regex("""(?:youtube\.com/(?:watch\?v=|embed/|shorts/)|youtu\.be/)([a-zA-Z0-9_-]{11})""")
-    return regex.find(url)?.groupValues?.getOrNull(1)
-}
-
-private fun pickBestYouTubeRule(items: List<Pair<RulebookItem, String>>): Pair<RulebookItem, String>? {
-    if (items.isEmpty()) return null
-    return items.maxByOrNull { (rb, _) ->
-        val t = rb.title.lowercase()
-        var score = 0
-        if ("how to play" in t || "правила" in t || "как играть" in t) score += 30
-        if ("watch it played" in t || "official" in t || "официальн" in t) score += 20
-        if ("rules" in t || "tutorial" in t || "обзор" in t) score += 10
-        if (rb.category == "rules") score += 5
-        score
+@Composable
+private fun MaterialsGroupHeader(coverUrl: String?, title: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AsyncImage(
+            model = coverThumb(coverUrl),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        )
+        Text(
+            title,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

@@ -63,6 +63,8 @@ export function GameNightPoll({
   const [guestToken, setGuestToken] = useState("");
   const [rsvps, setRsvps] = useState<RsvpRow[]>(initialRsvps);
   const [votes, setVotes] = useState<VoteRow[]>(initialVotes);
+  const [status, setStatus] = useState<"open" | "locked">(event.status);
+  const [togglingStatus, setTogglingStatus] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [drawerGame, setDrawerGame] = useState<PooledGameDTO | null>(null);
   const [chosenGameIds, setChosenGameIds] = useState<number[]>(
@@ -96,6 +98,26 @@ export function GameNightPoll({
   );
 
   const chosenSet = useMemo(() => new Set(chosenGameIds), [chosenGameIds]);
+
+  const handleToggleStatus = async () => {
+    if (!isOwner || togglingStatus) return;
+    const next: "open" | "locked" = status === "locked" ? "open" : "locked";
+    setTogglingStatus(true);
+    setStatus(next);
+    triggerTelegramHaptic("light");
+    try {
+      const res = await fetch(`/api/events/${event.slug}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: next }),
+      });
+      if (!res.ok) setStatus(status);
+    } catch {
+      setStatus(status);
+    } finally {
+      setTogglingStatus(false);
+    }
+  };
 
   const handleToggleChosenGame = async (gameId: number) => {
     if (!isOwner) return;
@@ -181,9 +203,30 @@ export function GameNightPoll({
       <div className="rounded-xl border border-border-strong bg-surface p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-accent">
-              @{owner.username} · Game Night
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-accent">
+                @{owner.username} · Game Night
+              </span>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider",
+                  status === "locked"
+                    ? "bg-success/15 text-success border border-success/30"
+                    : "bg-bg text-fg-subtle border border-dashed border-border-strong"
+                )}
+              >
+                {status === "locked" ? (
+                  <>
+                    <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
+                    {lang === "ru" ? "Подтверждена" : "Confirmed"}
+                  </>
+                ) : lang === "ru" ? (
+                  "Не подтверждена"
+                ) : (
+                  "Not confirmed"
+                )}
+              </span>
+            </div>
             <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-fg">
               {event.title}
             </h1>
@@ -225,7 +268,31 @@ export function GameNightPoll({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isOwner && (
+              <button
+                type="button"
+                disabled={togglingStatus}
+                onClick={handleToggleStatus}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50",
+                  status === "locked"
+                    ? "border border-border-strong bg-bg text-fg-muted hover:text-fg hover:bg-surface-hover"
+                    : "bg-success text-white hover:opacity-90"
+                )}
+              >
+                <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                <span>
+                  {status === "locked"
+                    ? lang === "ru"
+                      ? "Снять подтверждение"
+                      : "Reopen"
+                    : lang === "ru"
+                      ? "Подтвердить"
+                      : "Confirm"}
+                </span>
+              </button>
+            )}
             {isOwner && featuredGame && (
               <Link
                 href={`/games/${featuredGame.slug}/score?u=${owner.username}&night=${event.slug}`}

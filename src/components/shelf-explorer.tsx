@@ -2807,16 +2807,32 @@ export function ShelfExplorer({
               window.location.href = `/api/events/calendar.ics?slug=${encodeURIComponent(ev.slug)}`;
             };
 
+            const upcomingConfirmed = upcomingEvents.filter((ev) => ev.status === "locked");
+            const upcomingPending = upcomingEvents.filter((ev) => ev.status !== "locked");
+
+            const handleToggleNightStatus = async (ev: PublicEvent) => {
+              const next: "open" | "locked" = ev.status === "locked" ? "open" : "locked";
+              const res = await fetch(`/api/events/${ev.slug}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: next }),
+              });
+              if (res.ok) router.refresh();
+            };
+
             const renderEventCard = (ev: PublicEvent, passed: boolean) => {
               const linkedGame = ev.gameId ? games.find((g) => g.id === ev.gameId) : null;
+              const confirmed = ev.status === "locked";
               return (
                 <div
                   key={ev.id}
                   className={cn(
                     "group flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border p-3.5 sm:p-4 transition-colors",
                     passed
-                      ? "border-border/70 bg-surface/60 opacity-85 hover:opacity-100 hover:border-border-strong"
-                      : "border-border bg-surface hover:border-border-strong"
+                      ? "border-border/60 bg-bg-subtle/50 opacity-75 hover:opacity-100 hover:border-border-strong"
+                      : confirmed
+                        ? "border-success/50 bg-surface hover:border-success"
+                        : "border-dashed border-border-strong bg-surface/80 hover:border-accent/70"
                   )}
                 >
                   <Link href={`/night/${ev.slug}`} className="flex items-center gap-3 min-w-0 flex-1">
@@ -2825,13 +2841,41 @@ export function ShelfExplorer({
                       <img
                         src={linkedGame.coverUrl}
                         alt={linkedGame.titleEn}
-                        className="h-12 w-12 shrink-0 rounded-lg object-cover border border-border"
+                        className={cn(
+                          "h-12 w-12 shrink-0 rounded-lg object-cover border border-border",
+                          passed && "grayscale-[40%]"
+                        )}
                       />
                     )}
                     <div className="space-y-1 min-w-0">
-                      <h3 className="text-sm font-semibold text-fg truncate group-hover:text-accent transition-colors">
-                        {ev.title}
-                      </h3>
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <h3 className="text-sm font-semibold text-fg truncate group-hover:text-accent transition-colors">
+                          {ev.title}
+                        </h3>
+                        <span
+                          className={cn(
+                            "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-medium",
+                            passed
+                              ? "bg-surface text-fg-subtle border border-border"
+                              : confirmed
+                                ? "bg-success/15 text-success border border-success/30"
+                                : "bg-bg text-fg-subtle border border-dashed border-border-strong"
+                          )}
+                        >
+                          {passed ? (
+                            lang === "ru" ? "Прошла" : "Past"
+                          ) : confirmed ? (
+                            <>
+                              <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
+                              {lang === "ru" ? "Подтверждена" : "Confirmed"}
+                            </>
+                          ) : lang === "ru" ? (
+                            "Не подтверждена"
+                          ) : (
+                            "Not confirmed"
+                          )}
+                        </span>
+                      </div>
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs text-fg-subtle tabular-nums">
                         <span>
                           {new Date(ev.scheduledAt).toLocaleString(
@@ -2900,6 +2944,38 @@ export function ShelfExplorer({
                     )}
                     {isOwner && (
                       <>
+                        {!passed && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleNightStatus(ev)}
+                            title={
+                              confirmed
+                                ? lang === "ru"
+                                  ? "Снять подтверждение"
+                                  : "Reopen"
+                                : lang === "ru"
+                                  ? "Подтвердить игротеку"
+                                  : "Confirm game night"
+                            }
+                            className={cn(
+                              "inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium transition-colors cursor-pointer",
+                              confirmed
+                                ? "border border-success/40 bg-success/10 text-success hover:bg-success/20"
+                                : "border border-border bg-bg text-fg-muted hover:border-success hover:text-success"
+                            )}
+                          >
+                            <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                            <span className="hidden sm:inline">
+                              {confirmed
+                                ? lang === "ru"
+                                  ? "Подтв."
+                                  : "Confirmed"
+                                : lang === "ru"
+                                  ? "Подтвердить"
+                                  : "Confirm"}
+                            </span>
+                          </button>
+                        )}
                         {linkedGame && (
                           <Link
                             href={`/games/${linkedGame.slug}/score?u=${owner.username}&night=${ev.slug}`}
@@ -2943,19 +3019,31 @@ export function ShelfExplorer({
 
             return (
               <div className="space-y-6">
-                {upcomingEvents.length > 0 && (
+                {upcomingConfirmed.length > 0 && (
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
-                      {lang === "ru" ? "Предстоящие" : "Upcoming"} ({upcomingEvents.length})
+                    <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-success">
+                      <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
+                      {lang === "ru" ? "Подтверждённые" : "Confirmed"} ({upcomingConfirmed.length})
                     </h3>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {upcomingEvents.map((ev) => renderEventCard(ev, false))}
+                      {upcomingConfirmed.map((ev) => renderEventCard(ev, false))}
+                    </div>
+                  </div>
+                )}
+
+                {upcomingPending.length > 0 && (
+                  <div className="space-y-2.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
+                      {lang === "ru" ? "Не подтверждены" : "Not confirmed yet"} ({upcomingPending.length})
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {upcomingPending.map((ev) => renderEventCard(ev, false))}
                     </div>
                   </div>
                 )}
 
                 {pastEvents.length > 0 && (
-                  <div className="space-y-2.5 pt-2 border-t border-border">
+                  <div className="space-y-2.5 pt-4 border-t border-border-strong">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
                       {lang === "ru" ? "Прошедшие игротеки" : "Past Game Nights"} ({pastEvents.length})
                     </h3>

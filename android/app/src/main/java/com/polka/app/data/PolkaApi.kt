@@ -596,6 +596,16 @@ class PolkaApi(context: Context) {
         }
     }
 
+    suspend fun setEventStatus(slug: String, status: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = JSONObject().put("status", status).toString().toRequestBody(jsonMediaType)
+            val req = Request.Builder().url("$baseUrl/api/events/$slug").patch(body).build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("Could not update game night (${res.code})")
+            }
+        }
+    }
+
     suspend fun fetchNightTable(slug: String): Result<NightTable> =
         nightTableCall(slug) { get() }
 

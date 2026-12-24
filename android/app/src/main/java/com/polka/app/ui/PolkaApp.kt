@@ -1097,6 +1097,8 @@ private fun EventDetailScreen(
     val isHost = viewer != null && viewer.id == event.ownerId
     var table by remember(event.id) { mutableStateOf<NightTable?>(null) }
     var tableBusy by remember(event.id) { mutableStateOf(false) }
+    var eventStatus by remember(event.id, event.status) { mutableStateOf(event.status) }
+    var statusBusy by remember(event.id) { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
 
@@ -1207,6 +1209,58 @@ private fun EventDetailScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             SectionCard(title = tr("Details", "Детали"), icon = Icons.Default.CalendarMonth) {
+                val confirmed = eventStatus == "locked"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (confirmed) {
+                            Color(0xFF22C55E).copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (confirmed) Color(0xFF22C55E).copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline,
+                        ),
+                    ) {
+                        Text(
+                            text = if (confirmed) tr("Confirmed", "Подтверждена") else tr("Not confirmed", "Не подтверждена"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (confirmed) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (isHost) {
+                        OutlinedButton(
+                            enabled = !statusBusy,
+                            onClick = {
+                                val next = if (confirmed) "open" else "locked"
+                                scope.launch {
+                                    statusBusy = true
+                                    api.setEventStatus(event.slug, next)
+                                        .onSuccess {
+                                            eventStatus = next
+                                            onRefreshNeeded()
+                                        }
+                                        .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                                    statusBusy = false
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                if (confirmed) tr("Reopen", "Снять подтв.") else tr("Confirm", "Подтвердить"),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = "${event.scheduledAt.take(16).replace("T", " ")} · Target ${event.targetPlayers}P",
                     style = MaterialTheme.typography.bodyMedium,
@@ -2028,6 +2082,14 @@ private fun WishlistTab(
     }
 }
 
+private fun isPastEvent(ev: EventItem, nowMs: Long): Boolean {
+    val endMs = ev.endsAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+        ?: runCatching { Instant.parse(ev.scheduledAt).toEpochMilli() }.getOrNull()
+            ?.plus((ev.maxDurationMin ?: 180) * 60_000L)
+        ?: return false
+    return endMs < nowMs
+}
+
 @Composable
 private fun NightsTab(
     events: List<EventItem>,
@@ -2041,93 +2103,205 @@ private fun NightsTab(
         }
         return
     }
+    val nowMs = remember(events) { System.currentTimeMillis() }
+    val upcomingConfirmed = remember(events, nowMs) {
+        events.filter { !isPastEvent(it, nowMs) && it.status == "locked" }.sortedBy { it.scheduledAt }
+    }
+    val upcomingPending = remember(events, nowMs) {
+        events.filter { !isPastEvent(it, nowMs) && it.status != "locked" }.sortedBy { it.scheduledAt }
+    }
+    val pastEvents = remember(events, nowMs) {
+        events.filter { isPastEvent(it, nowMs) }.sortedByDescending { it.scheduledAt }
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(events, key = { it.id }) { ev ->
-            val nightGames = remember(ev, gamesById) {
-                val ids = LinkedHashSet<Int>()
-                ids.addAll(ev.gameIds)
-                ev.votes.forEach { ids.add(it.gameId) }
-                ids.mapNotNull { gamesById[it] }
+        if (upcomingConfirmed.isNotEmpty()) {
+            item(key = "hdr-confirmed") {
+                Text(
+                    text = "${tr("Confirmed", "Подтверждённые")} (${upcomingConfirmed.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF16A34A),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                )
             }
-            Card(
-                onClick = { onOpenEvent(ev) },
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(
-                            Icons.Default.CalendarMonth,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = ev.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
+            items(upcomingConfirmed, key = { it.id }) { ev ->
+                NightCard(ev = ev, gamesById = gamesById, past = false, onClick = { onOpenEvent(ev) })
+            }
+        }
+        if (upcomingPending.isNotEmpty()) {
+            item(key = "hdr-pending") {
+                Text(
+                    text = "${tr("Not confirmed yet", "Не подтверждены")} (${upcomingPending.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(
+                        start = 4.dp,
+                        end = 4.dp,
+                        top = if (upcomingConfirmed.isNotEmpty()) 8.dp else 2.dp,
+                        bottom = 2.dp,
+                    ),
+                )
+            }
+            items(upcomingPending, key = { it.id }) { ev ->
+                NightCard(ev = ev, gamesById = gamesById, past = false, onClick = { onOpenEvent(ev) })
+            }
+        }
+        if (pastEvents.isNotEmpty()) {
+            item(key = "hdr-past") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (upcomingConfirmed.isNotEmpty() || upcomingPending.isNotEmpty()) {
+                        HorizontalDivider(modifier = Modifier.padding(top = 6.dp))
                     }
                     Text(
-                        text = "${ev.scheduledAt.take(16).replace("T", " ")} · ${ev.rsvpCount}/${ev.targetPlayers} ${tr("players", "игроков")} · ${ev.votes.size} ${tr("votes", "голосов")}",
+                        text = "${tr("Past Game Nights", "Прошедшие игротеки")} (${pastEvents.size})",
                         style = MaterialTheme.typography.labelMedium,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     )
-                    if (nightGames.isNotEmpty()) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                }
+            }
+            items(pastEvents, key = { it.id }) { ev ->
+                NightCard(ev = ev, gamesById = gamesById, past = true, onClick = { onOpenEvent(ev) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun NightCard(
+    ev: EventItem,
+    gamesById: Map<Int, GameItem>,
+    past: Boolean,
+    onClick: () -> Unit,
+) {
+    val confirmed = ev.status == "locked"
+    val nightGames = remember(ev, gamesById) {
+        val ids = LinkedHashSet<Int>()
+        ids.addAll(ev.gameIds)
+        ev.votes.forEach { ids.add(it.gameId) }
+        ids.mapNotNull { gamesById[it] }
+    }
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (past) {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+        ),
+        border = BorderStroke(
+            width = if (!past && confirmed) 1.5.dp else 1.dp,
+            color = when {
+                past -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                confirmed -> Color(0xFF22C55E).copy(alpha = 0.6f)
+                else -> MaterialTheme.colorScheme.outline
+            },
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    Icons.Default.CalendarMonth,
+                    contentDescription = null,
+                    tint = when {
+                        past -> MaterialTheme.colorScheme.onSurfaceVariant
+                        confirmed -> Color(0xFF16A34A)
+                        else -> MaterialTheme.colorScheme.primary
+                    },
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = ev.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (past) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = when {
+                        past -> MaterialTheme.colorScheme.surface
+                        confirmed -> Color(0xFF22C55E).copy(alpha = 0.16f)
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    },
+                ) {
+                    Text(
+                        text = when {
+                            past -> tr("Past", "Прошла")
+                            confirmed -> tr("Confirmed", "Подтв.")
+                            else -> tr("Draft", "Черновик")
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = when {
+                            past -> MaterialTheme.colorScheme.onSurfaceVariant
+                            confirmed -> Color(0xFF16A34A)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Text(
+                text = "${ev.scheduledAt.take(16).replace("T", " ")} · ${ev.rsvpCount}/${ev.targetPlayers} ${tr("players", "игроков")} · ${ev.votes.size} ${tr("votes", "голосов")}",
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = FontFamily.Monospace,
+                color = if (past) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+            )
+            if (nightGames.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    nightGames.take(5).forEach { g ->
+                        AsyncImage(
+                            model = coverThumb(g.coverUrl),
+                            contentDescription = g.displayTitle(),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        )
+                    }
+                    if (nightGames.size > 5) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.size(46.dp),
                         ) {
-                            nightGames.take(5).forEach { g ->
-                                AsyncImage(
-                                    model = coverThumb(g.coverUrl),
-                                    contentDescription = g.displayTitle(),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "+${nightGames.size - 5}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                            }
-                            if (nightGames.size > 5) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier.size(46.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "+${nightGames.size - 5}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
-                    if (!ev.notes.isNullOrBlank()) {
-                        Text(
-                            text = ev.notes,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
+            }
+            if (!ev.notes.isNullOrBlank()) {
+                Text(
+                    text = ev.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

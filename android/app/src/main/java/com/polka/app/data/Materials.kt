@@ -53,9 +53,12 @@ private val FORMAT_SUFFIX = Regex(
 )
 private val ENGLISH_TAG = Regex("""\((?:eng?|english|англ[^)]*)\)""", RegexOption.IGNORE_CASE)
 private val CONJUNCTION = Regex("""^(?:и|and|&|with|с|vs)(?=\s)""", RegexOption.IGNORE_CASE)
+// Everything between the game name and the next word goes too ("Do What?! — Rules" -> "Rules"),
+// except an opening bracket or quote, "&" and "#"
+private const val LEFTOVERS = """[^\p{L}\p{N}(\[«"“„&#]*"""
 private val WORD = Regex("""[\p{L}\p{N}]+""")
 private val YO = Regex("[её]", RegexOption.IGNORE_CASE)
-private val EDGE_PUNCTUATION = Regex("""^[\s:|.,_—–-]+|[\s:|.,_—–-]+$""")
+private val EDGE_PUNCTUATION = Regex("""^[\s:|.,_!?—–-]+|[\s:|.,_—–-]+$""")
 
 fun youTubeVideoId(url: String?): String? =
     url?.let { YOUTUBE_ID.find(it)?.groupValues?.getOrNull(1) }
@@ -109,13 +112,13 @@ fun stripGameName(rawTitle: String, gameTitles: List<String?>): String {
     val patterns = titleVariants(titles).map { variant ->
         val p = titlePattern(variant)
         val lead = Regex(
-            """^[«"'(]*""" + p + """(?![\p{L}\p{N}])[»"')]*[\s:|.,_—–-]*""",
+            """^[«"'(]*""" + p + """(?![\p{L}\p{N}])[»"')]*""" + LEFTOVERS,
             RegexOption.IGNORE_CASE,
         )
         // Short single words stay at the end ("Law of Root")
         val trail = if (variant.length >= 8) {
             Regex(
-                """(?:^|[\s:|.,_(—–-]+)(?:(?:к|для|for|of|to)\s+)?(?:(?:игре|игры)\s+)?[«"'(]*""" + p + """[»"')]*$""",
+                """(?:^|[\s:|.,_(—–-]+)(?:(?:к|для|for|of|to)\s+)?(?:(?:игре|игры)\s+)?[«"'(]*""" + p + """[^\p{L}\p{N}]*$""",
                 RegexOption.IGNORE_CASE,
             )
         } else {
@@ -239,7 +242,7 @@ fun expansionTitle(fullTitle: String, baseTitles: List<String?>): String {
     for (prefix in prefixes.sortedByDescending { it.length }) {
         val p = titlePattern(prefix)
         if (p.isEmpty()) continue
-        Regex("^$p" + """[)\s]*[:.–—-]+\s*(.+)$""", RegexOption.IGNORE_CASE).find(fullTitle)?.let { m ->
+        Regex("^$p" + """[)!?\s]*[:.!?–—-]+\s*([\p{L}\p{N}(\[«"“„].*)$""", RegexOption.IGNORE_CASE).find(fullTitle)?.let { m ->
             return m.groupValues[1].replaceFirstChar { it.uppercase() }
         }
     }

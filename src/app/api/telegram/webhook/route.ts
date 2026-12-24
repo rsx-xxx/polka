@@ -9,6 +9,13 @@ import { computeEffectivePlayers, slugify, sanitizeEnRuText } from "@/lib/utils"
 import { createMobileConnectToken } from "@/lib/mobile-connect";
 import { searchGamesCombined } from "@/lib/importers";
 import {
+  handSeatedNames,
+  saveTelegramContact,
+  seatPlayers,
+  slugFromStartParam,
+  telegramSeat,
+} from "@/lib/night-players";
+import {
   buildAdminGamePickerCard,
   buildGameNightCard,
   buildMiniAppUrl,
@@ -78,6 +85,13 @@ interface TgDocument {
   file_size?: number;
 }
 
+interface TgSharedUser {
+  user_id: number;
+  first_name?: string;
+  last_name?: string;
+  username?: string;
+}
+
 interface TgMessage {
   message_id: number;
   message_thread_id?: number;
@@ -87,6 +101,8 @@ interface TgMessage {
   text?: string;
   caption?: string;
   document?: TgDocument;
+  /** Result of the contact picker; request_id is the game night id */
+  users_shared?: { request_id: number; users: TgSharedUser[] };
   poll?: TgPoll;
   reply_to_message?: {
     message_id?: number;
@@ -212,6 +228,83 @@ function formatTgHandle(u: TgUser): string {
   if (linked) return `@${linked.username}`;
   if (u.username) return `@${u.username}`;
   return u.first_name || `tg_${u.id}`;
+}
+
+/** The game night, but only when this Telegram user is its host. */
+function findHostedEvent(tgUserId: number | undefined, by: { slug: string } | { id: number }) {
+  if (!tgUserId) return null;
+  const row = db
+    .select({ event: events })
+    .from(events)
+    .innerJoin(users, eq(users.id, events.ownerId))
+    .where(
+      and(
+        "slug" in by ? eq(events.slug, by.slug) : eq(events.id, by.id),
+        eq(users.telegramId, String(tgUserId))
+      )
+    )
+    .get();
+  return row?.event ?? null;
+}
+
+async function sendContactPicker(chatId: number, tgUserId: number | undefined, slug: string) {
+  const ev = findHostedEvent(tgUserId, { slug });
+  if (!ev) {
+    await tgApi("sendMessage", {
+      chat_id: chatId,
+      text: "Добавлять игроков может только хозяин игротеки. Если это вы, привяжите Telegram в настройках Polka.",
+    });
+    return;
+  }
+  await tgApi("sendMessage", {
+    chat_id: chatId,
+    text: `👥 Кого позвать на «${ev.title}»?\n\nНажмите кнопку внизу и выберите людей из контактов. Они не получат сообщений, а ваш список контактов никто не увидит.`,
+    reply_markup: {
+      keyboard: [
+        [
+          {
+            text: "👥 Выбрать из контактов",
+            request_users: {
+              request_id: ev.id,
+              user_is_bot: false,
+              max_quantity: 10,
+              request_name: true,
+              request_username: true,
+            },
+          },
+        ],
+      ],
+      resize_keyboard: true,
+      one_time_keyboard: true,
+    },
+  });
+}
+
+async function handleSharedUsers(
+  chatId: number,
+  tgUserId: number | undefined,
+  shared: { request_id: number; users: TgSharedUser[] }
+) {
+  const ev = findHostedEvent(tgUserId, { id: shared.request_id });
+  let text = "Игротека не найдена.";
+  if (ev) {
+    const people = shared.users.map((u) => ({
+      telegramId: String(u.user_id),
+      name:
+        [u.first_name, u.last_name].filter(Boolean).join(" ").slice(0, 40) ||
+        u.username ||
+        `Player ${String(u.user_id).slice(-4)}`,
+      username: u.username ?? null,
+    }));
+    for (const person of people) saveTelegramContact(ev.ownerId, person);
+    const added = seatPlayers(ev, people.map(telegramSeat));
+    text = added.length
+      ? `✅ За столом «${ev.title}»: ${added.join(", ")}\n\nМожно возвращаться в Polka.`
+      : `Все выбранные уже за столом «${ev.title}».`;
+    const fresh = db.select().from(events).where(eq(events.id, ev.id)).get();
+    if (added.length && fresh) await syncTelegramCardMessage(fresh);
+  }
+  await tgApi("sendMessage", { chat_id: chatId, text, reply_markup: { remove_keyboard: true } });
 }
 
 function buildPickKeyboard(): { inline_keyboard: Array<Array<Record<string, unknown>>> } {
@@ -1735,6 +1828,12 @@ export async function POST(req: Request) {
     }
   }
 
+  // 3c. People chosen in the contact picker -> seat them at the game night
+  if (update.message?.users_shared && update.message.chat.type === "private") {
+    await handleSharedUsers(update.message.chat.id, update.message.from?.id, update.message.users_shared);
+    return NextResponse.json({ ok: true });
+  }
+
   // 4. Text commands (optional fallback — buttons are primary UX)
   if (update.message?.text) {
     const msg = update.message;
@@ -1786,6 +1885,12 @@ export async function POST(req: Request) {
       Boolean(botUsername) &&
       !raw.startsWith("/") &&
       raw.toLowerCase().includes(`@${botUsername}`);
+
+    const seatSlug = cmd === "/start" && isPrivate ? slugFromStartParam(args[0]) : null;
+    if (seatSlug) {
+      await sendContactPicker(msg.chat.id, msg.from?.id, seatSlug);
+      return NextResponse.json({ ok: true });
+    }
 
     if (mentionsBot || cmd === "/start" || cmd === "/menu" || cmd === "/polka") {
       const menu = buildMainMenuCard(isPrivate);
@@ -2089,11 +2194,15 @@ export async function POST(req: Request) {
       const before = summarizeGatheringPoll(ev);
       const summary = summarizeGatheringPoll({ ...ev, telegramAnswers: nextAnswers });
       const activePlayers = summary.going.map((v) => v.username);
+      const seated = handSeatedNames(ev.id);
       const mergedPlayers = Array.from(
         new Map(
-          [...(ev.invitedPlayers || []).filter((p) => !p.startsWith("@")), ...activePlayers].map(
-            (p) => [p.toLowerCase(), p]
-          )
+          [
+            ...(ev.invitedPlayers || []).filter(
+              (p) => !p.startsWith("@") || seated.has(p.toLowerCase())
+            ),
+            ...activePlayers,
+          ].map((p) => [p.toLowerCase(), p])
         ).values()
       );
       const nextTargetPlayers = activePlayers.length > 1 ? activePlayers.length : ev.targetPlayers;
@@ -2123,6 +2232,7 @@ export async function POST(req: Request) {
         .where(and(eq(eventRsvps.eventId, ev.id), like(eventRsvps.guestToken, "tg-poll-%")))
         .run();
       for (const voter of summary.going) {
+        if (seated.has(voter.username.toLowerCase())) continue;
         db.insert(eventRsvps)
           .values({
             eventId: ev.id,

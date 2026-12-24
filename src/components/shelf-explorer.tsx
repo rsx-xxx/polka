@@ -47,6 +47,7 @@ import { displayGameTitle, cn, computeEffectivePlayers, formatCardSummary, forma
 import { GameDetailDrawer } from "./game-drawer";
 import { CatalogSkeleton } from "@/components/catalog-results";
 import { useCatalogSearch, type CandidateWithStatus } from "@/lib/use-catalog-search";
+import { PlayersLabel } from "@/components/players-label";
 import { CmdImportModal } from "@/components/cmd-import-modal";
 
 interface PlayHistoryItem {
@@ -126,11 +127,13 @@ export function ShelfExplorer({
   existingUsers?: PublicUser[];
   initialGameSlug?: string | null;
 }) {
-  const { lang, t, pick, openCmdWithQuery } = useUI();
+  const { lang, t, pick, openCmdWithQuery, setCmdTarget } = useUI();
   const router = useRouter();
   const isOwner = currentUser?.id === owner.id;
 
   const [activeTab, setActiveTab] = useState<"shelf" | "wishlist" | "plays" | "nights">("shelf");
+  // Games found from the wishlist tab go to the wishlist unless the user switches the target
+  useEffect(() => setCmdTarget(activeTab === "wishlist" ? "wishlist" : "shelf"), [activeTab, setCmdTarget]);
   const [selectedGameSlug, setSelectedGameSlug] = useState<string | null>(initialGameSlug);
   const [copiedNightId, setCopiedNightId] = useState<number | null>(null);
 
@@ -569,7 +572,7 @@ export function ShelfExplorer({
   const {
     results: inlineCandidates,
     loading: inlineLoading,
-    markOnShelf: markInlineOnShelf,
+    markAdded: markInlineOnShelf,
   } = useCatalogSearch(shouldFetchInline ? trimmedSearch : "");
 
   useEffect(() => setInlineFeedback(null), [trimmedSearch]);
@@ -591,7 +594,7 @@ export function ShelfExplorer({
         setInlineFeedback(data.error || "Import failed");
         return;
       }
-      markInlineOnShelf(item.key);
+      markInlineOnShelf(item.key, false);
       setInlineFeedback(
         lang === "ru"
           ? `Добавлено на полку: ${item.titleEn || item.titleRu}`
@@ -1846,11 +1849,14 @@ export function ShelfExplorer({
                 {lang === "ru" ? "Вишлист пока пуст." : "Your wishlist is empty."}
               </p>
               {isOwner && (
-                <p className="text-xs text-fg-subtle">
-                  {lang === "ru"
-                    ? "Нажмите ⌘K и выберите «Хочу» рядом с любой найденной игрой."
-                    : "Press ⌘K and click Wishlist on any game you find."}
-                </p>
+                <button
+                  type="button"
+                  onClick={() => openCmdWithQuery("")}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer"
+                >
+                  <Search className="h-3.5 w-3.5" strokeWidth={2} />
+                  {lang === "ru" ? "Найти игру" : "Find a game"}
+                </button>
               )}
             </div>
           ) : (
@@ -1895,8 +1901,9 @@ export function ShelfExplorer({
                         {displayGameTitle(game.titleEn, game.titleRu)}
                       </button>
                       <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-fg-subtle tabular-nums">
-                        <span>
-                          {formatPlayers(game.minPlayers, game.maxPlayers)}P · {game.playTimeMin}m · {formatWeight(game.weight)}
+                        <span className="inline-flex items-center gap-1">
+                          <PlayersLabel min={game.minPlayers} max={game.maxPlayers} />
+                          · {game.playTimeMin}m · {formatWeight(game.weight)}
                         </span>
                         {(() => {
                           const lk = likeOverrides[game.id] ?? {
@@ -2516,7 +2523,7 @@ export function ShelfExplorer({
                                   {displayGameTitle(g.titleEn, g.titleRu)}
                                 </div>
                                 <div className="font-mono text-[10px] text-fg-subtle tabular-nums">
-                                  {formatPlayers(eff.minP, eff.maxP)} · {g.playTimeMin}m
+                                  <PlayersLabel min={eff.minP} max={eff.maxP} /> · {g.playTimeMin}m
                                 </div>
                               </div>
                             </button>

@@ -14,6 +14,7 @@ function loadCatalog() {
       id: games.id,
       ownerId: games.ownerId,
       isOwned: games.isOwned,
+      isWishlisted: games.isWishlisted,
       isExpansion: games.isExpansion,
       bggId: games.bggId,
       teseraId: games.teseraId,
@@ -63,6 +64,9 @@ function createAnnotator(userId: number, catalog: CatalogRow[]) {
   const owned = catalog.filter((g) => g.ownerId === userId && g.isOwned);
   const ownedBggIds = new Set(owned.map((g) => g.bggId).filter(Boolean));
   const ownedAliases = new Set(owned.map((g) => g.teseraAlias).filter(Boolean));
+  const wished = catalog.filter((g) => g.ownerId === userId && !g.isOwned && g.isWishlisted);
+  const wishedBggIds = new Set(wished.map((g) => g.bggId).filter(Boolean));
+  const wishedAliases = new Set(wished.map((g) => g.teseraAlias).filter(Boolean));
 
   const usernameById = new Map(
     db.select({ id: users.id, username: users.username }).from(users).all().map((u) => [u.id, u.username])
@@ -93,6 +97,9 @@ function createAnnotator(userId: number, catalog: CatalogRow[]) {
       coverUrl: proxyCover(r.coverUrl, "thumb") ?? undefined,
       alreadyOnShelf: Boolean(
         (r.bggId && ownedBggIds.has(r.bggId)) || (r.teseraAlias && ownedAliases.has(r.teseraAlias))
+      ),
+      alreadyWishlisted: Boolean(
+        (r.bggId && wishedBggIds.has(r.bggId)) || (r.teseraAlias && wishedAliases.has(r.teseraAlias))
       ),
       likesCount: likedByUsernames.size,
       likedByUsernames: Array.from(likedByUsernames),

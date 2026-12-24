@@ -185,8 +185,21 @@ data class GameItem(
 }
 
 data class EventRsvpItem(
+    val id: Int,
     val guestName: String,
     val status: String,
+)
+
+/** Someone the host can add in one tap; the server only sends this list to the host. */
+data class NightCandidate(
+    val key: String,
+    val name: String,
+)
+
+data class NightTable(
+    val rsvps: List<EventRsvpItem>,
+    val candidates: List<NightCandidate>,
+    val telegramUrl: String?,
 )
 
 data class EventVoteItem(
@@ -196,6 +209,7 @@ data class EventVoteItem(
 
 data class EventItem(
     val id: Int,
+    val ownerId: Int,
     val slug: String,
     val title: String,
     val scheduledAt: String,
@@ -245,6 +259,7 @@ data class SearchCandidate(
     val coverUrl: String?,
     val isExpansion: Boolean,
     val alreadyOnShelf: Boolean,
+    val alreadyWishlisted: Boolean,
 ) {
     val key: String get() = "$source-$bggId-$teseraAlias-$titleEn"
 
@@ -444,13 +459,27 @@ object PolkaJsonParser {
         rulebooks = parseArray(obj.optJSONArray("rulebooks")) { parseRulebook(it) },
     )
 
-    private fun parseEvent(obj: JSONObject): EventItem {
-        val rsvps = parseArray(obj.optJSONArray("rsvps")) { r ->
-            EventRsvpItem(
-                guestName = r.optStringOrNull("guestName") ?: "Player",
-                status = r.optStringOrNull("status") ?: "going",
+    private fun parseRsvps(arr: JSONArray?): List<EventRsvpItem> = parseArray(arr) { r ->
+        EventRsvpItem(
+            id = r.optInt("id"),
+            guestName = r.optStringOrNull("guestName") ?: "Player",
+            status = r.optStringOrNull("status") ?: "going",
+        )
+    }
+
+    fun parseNightTable(obj: JSONObject): NightTable = NightTable(
+        rsvps = parseRsvps(obj.optJSONArray("rsvps")),
+        candidates = parseArray(obj.optJSONArray("candidates")) { c ->
+            NightCandidate(
+                key = c.optStringOrNull("key") ?: "",
+                name = c.optStringOrNull("name") ?: "",
             )
-        }
+        }.filter { it.key.isNotEmpty() && it.name.isNotEmpty() },
+        telegramUrl = obj.optStringOrNull("telegramUrl"),
+    )
+
+    private fun parseEvent(obj: JSONObject): EventItem {
+        val rsvps = parseRsvps(obj.optJSONArray("rsvps"))
         val votes = parseArray(obj.optJSONArray("votes")) { v ->
             EventVoteItem(
                 gameId = v.optInt("gameId", 0),
@@ -467,6 +496,7 @@ object PolkaJsonParser {
         }
         return EventItem(
             id = obj.optInt("id"),
+            ownerId = obj.optInt("ownerId", 0),
             slug = obj.optStringOrNull("slug") ?: "",
             title = obj.optStringOrNull("title") ?: "Game Night",
             scheduledAt = obj.optStringOrNull("scheduledAt") ?: "",
@@ -527,6 +557,7 @@ object PolkaJsonParser {
             coverUrl = resolvePolkaUrl(obj.optStringOrNull("coverUrl") ?: obj.optStringOrNull("thumbnailUrl")),
             isExpansion = obj.optBoolean("isExpansion", false),
             alreadyOnShelf = obj.optBoolean("alreadyOnShelf", false),
+            alreadyWishlisted = obj.optBoolean("alreadyWishlisted", false),
         )
     }
 

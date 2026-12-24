@@ -548,13 +548,14 @@ class PolkaApi(context: Context) {
         }
     }
 
+    /** Returns the slug of the new game night. */
     suspend fun createEvent(
         title: String,
         scheduledAtIso: String,
         targetPlayers: Int,
         notes: String?,
         gameIds: List<Int> = emptyList(),
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = JSONObject()
                 .put("title", title.trim())
@@ -572,6 +573,46 @@ class PolkaApi(context: Context) {
                     val msg = runCatching { JSONObject(text).optStringOrNull("error") }.getOrNull()
                     error(msg ?: "Could not create game night (${res.code})")
                 }
+                JSONObject(text).optJSONObject("event")?.optStringOrNull("slug").orEmpty()
+            }
+        }
+    }
+
+    suspend fun deleteEvent(slug: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder().url("$baseUrl/api/events/$slug").delete().build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) error("Could not delete game night (${res.code})")
+            }
+        }
+    }
+
+    suspend fun fetchNightTable(slug: String): Result<NightTable> =
+        nightTableCall(slug) { get() }
+
+    suspend fun addNightCandidate(slug: String, key: String): Result<NightTable> =
+        nightTableCall(slug) { post(JSONObject().put("key", key).toString().toRequestBody(jsonMediaType)) }
+
+    suspend fun addNightName(slug: String, name: String): Result<NightTable> =
+        nightTableCall(slug) { post(JSONObject().put("name", name).toString().toRequestBody(jsonMediaType)) }
+
+    suspend fun removeNightPlayer(slug: String, rsvpId: Int): Result<NightTable> =
+        nightTableCall(slug, "?rsvpId=$rsvpId") { delete() }
+
+    private suspend fun nightTableCall(
+        slug: String,
+        query: String = "",
+        method: Request.Builder.() -> Request.Builder,
+    ): Result<NightTable> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder().url("$baseUrl/api/events/$slug/players$query").method().build()
+            client.newCall(req).execute().use { res ->
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    val msg = runCatching { JSONObject(text).optStringOrNull("error") }.getOrNull()
+                    error(msg ?: "Could not update players (${res.code})")
+                }
+                PolkaJsonParser.parseNightTable(JSONObject(text))
             }
         }
     }

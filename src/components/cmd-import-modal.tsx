@@ -3,9 +3,21 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Search, Loader2, Plus, X, ExternalLink, Layers, Heart, ImagePlus, Sparkles } from "lucide-react";
+import {
+  Bookmark,
+  ExternalLink,
+  ImagePlus,
+  Layers,
+  Library,
+  Loader2,
+  Plus,
+  Search,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import { useCatalogSearch, type CandidateWithStatus } from "@/lib/use-catalog-search";
+import { PlayersLabel } from "@/components/players-label";
 import { CatalogResults, CatalogSkeleton, catalogOptionId } from "@/components/catalog-results";
 import { cn } from "@/lib/utils";
 
@@ -13,11 +25,12 @@ const TELEGRAM_LINK = /^(?:(?:https?:\/\/)?(?:t\.me|telegram\.me)\/[a-z0-9_]+(?:
 const RESULTS_ID = "catalog-results";
 
 export function CmdImportModal({ enabled }: { enabled: boolean }) {
-  const { cmdOpen, setCmdOpen, cmdQuery, setCmdQuery, t, lang } = useUI();
+  const { cmdOpen, setCmdOpen, cmdQuery, setCmdQuery, t, lang, cmdTarget, setCmdTarget } = useUI();
+  const toWishlist = cmdTarget === "wishlist";
   const router = useRouter();
   const [customMode, setCustomMode] = useState(false);
   const searching = enabled && cmdOpen && !customMode && !TELEGRAM_LINK.test(cmdQuery.trim());
-  const { results, loading, failed, retry, markOnShelf } = useCatalogSearch(
+  const { results, loading, failed, retry, markAdded } = useCatalogSearch(
     searching ? cmdQuery : ""
   );
   const [activeIndex, setActiveIndex] = useState(0);
@@ -92,7 +105,7 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
         return;
       }
 
-      if (!wishlist) markOnShelf(item.key);
+      markAdded(item.key, wishlist);
       if (wishlist) {
         setFeedback(
           lang === "ru"
@@ -278,7 +291,9 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
     } else if (e.key === "Enter") {
       e.preventDefault();
       const item = results[activeIndex];
-      if (item && !item.alreadyOnShelf && !importingKey) void handleImport(item, e.shiftKey);
+      const wishlist = e.shiftKey ? !toWishlist : toWishlist;
+      const added = item?.alreadyOnShelf || (wishlist && item?.alreadyWishlisted);
+      if (item && !added && !importingKey) void handleImport(item, wishlist);
     }
   };
 
@@ -349,7 +364,7 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
                 <div className="flex items-center gap-2 w-full">
                   <Sparkles className="h-4 w-4 text-accent shrink-0" />
                   <span className="text-sm font-medium text-fg">
-                    {lang === "ru" ? "Добавить свою игру на полку" : "Add Custom Game to Shelf"}
+                    {lang === "ru" ? "Своя игра" : "Custom game"}
                   </span>
                 </div>
               )}
@@ -384,6 +399,34 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
               </button>
             </div>
 
+            <div className="flex items-center gap-2.5 border-b border-border bg-surface px-4 py-2">
+              <span className="text-xs text-fg-muted">{lang === "ru" ? "Куда добавить:" : "Add to:"}</span>
+              <div role="radiogroup" className="flex gap-1 rounded-lg border border-border bg-bg p-0.5">
+                {(["shelf", "wishlist"] as const).map((target) => (
+                  <button
+                    key={target}
+                    type="button"
+                    role="radio"
+                    aria-checked={cmdTarget === target}
+                    onClick={() => setCmdTarget(target)}
+                    className={cn(
+                      "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                      cmdTarget === target ? "bg-accent text-accent-fg" : "text-fg-muted hover:text-fg"
+                    )}
+                  >
+                    {target === "shelf" ? (
+                      <Library className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    ) : (
+                      <Bookmark className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    )}
+                    {target === "shelf"
+                      ? lang === "ru" ? "Моя полка" : "My shelf"
+                      : lang === "ru" ? "Вишлист" : "Wishlist"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {feedback && (
               <div className="border-b border-border bg-accent-muted px-4 py-2 font-mono text-xs text-accent flex flex-wrap items-center justify-between gap-2">
                 <span>{feedback}</span>
@@ -413,7 +456,7 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
             )}
 
             {customMode && (
-              <form onSubmit={(e) => handleCreateCustom(e, false)} className="p-4 sm:p-5 space-y-4">
+              <form onSubmit={(e) => handleCreateCustom(e, toWishlist)} className="p-4 sm:p-5 space-y-4">
                 {/* Auto-fetch from Telegram author channel or rules post */}
                 <div className="space-y-1">
                   <label className="text-[11px] text-fg-muted">
@@ -571,7 +614,7 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
                           {(lang === "ru" ? cTitleRu || cTitleEn : cTitleEn || cTitleRu) || "Untitled"}
                         </div>
                         <div className="flex flex-wrap gap-1.5 font-mono text-[11px] text-fg-muted">
-                          <span>👥 {cMinP}–{cMaxP}P</span>
+                          <PlayersLabel min={Number(cMinP)} max={Number(cMaxP)} />
                           <span>· ⏱ {cTime}m</span>
                           <span>· ⚖️ {cWeight}</span>
                           {cYear.trim() && <span>· {cYear.trim()}</span>}
@@ -713,21 +756,16 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
 
                   <div className="flex items-center gap-2">
                     <button
-                      type="button"
-                      disabled={cSaving || (!cTitleEn.trim() && !cTitleRu.trim())}
-                      onClick={(e) => handleCreateCustom(e, true)}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg hover:border-accent cursor-pointer disabled:opacity-50"
-                    >
-                      <Heart className="h-3.5 w-3.5" />
-                      <span>{lang === "ru" ? "В вишлист" : "Wishlist"}</span>
-                    </button>
-                    <button
                       type="submit"
                       disabled={cSaving || (!cTitleEn.trim() && !cTitleRu.trim())}
                       className="inline-flex items-center gap-1.5 rounded-md bg-accent px-4 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
                     >
                       {cSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-                      <span>{lang === "ru" ? "Добавить на полку" : "Add to shelf"}</span>
+                      <span>
+                        {toWishlist
+                          ? lang === "ru" ? "Добавить в вишлист" : "Add to wishlist"
+                          : lang === "ru" ? "Добавить на полку" : "Add to shelf"}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -837,6 +875,7 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
                     query={trimmedQuery}
                     activeIndex={activeIndex}
                     importingKey={importingKey}
+                    toWishlist={toWishlist}
                     onActivate={setActiveIndex}
                     onImport={handleImport}
                   />
@@ -883,8 +922,8 @@ export function CmdImportModal({ enabled }: { enabled: boolean }) {
               </span>
               <span className="hidden sm:inline">
                 {lang === "ru"
-                  ? "↑↓ выбор · Enter на полку · Shift+Enter в вишлист · Esc очистить"
-                  : "↑↓ select · Enter add to shelf · Shift+Enter wishlist · Esc clear"}
+                  ? `↑↓ выбор · Enter ${toWishlist ? "в вишлист" : "на полку"} · Shift+Enter ${toWishlist ? "на полку" : "в вишлист"} · Esc очистить`
+                  : `↑↓ select · Enter ${toWishlist ? "wishlist" : "shelf"} · Shift+Enter ${toWishlist ? "shelf" : "wishlist"} · Esc clear`}
               </span>
               {trimmedQuery.length >= 2 && (
                 <a

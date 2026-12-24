@@ -37,7 +37,9 @@ const TAG_RE = /^(?:faq|errata|pdf|rus?|eng?|v?\d[\d.]*)$/i;
 const GENERATED_RE =
   /^.+\s—\s((?:Official (?:Rulebook|Publisher)|Order of Gamers|OfficialGameRules|BoardGameCapital|RulesPal|UltraBoardGames|Publisher Official|BGG Files|How to Play|Видеоправила|Памятка|Правила|Файлы и правила)(?=\s|$).*)$/i;
 const FORMAT_SUFFIX_RE = /\s*(?:\((?:pdf|en|ru|youtube(?:\s+(?:en|ru))?)\)|\.pdf)$/i;
-const SEPARATORS = "[\\s:|.,_—–-]";
+// Everything between the game name and the next word goes too ("Do What?! — Rules" -> "Rules"),
+// except an opening bracket or quote, "&" and "#"
+const LEFTOVERS = "[^\\p{L}\\p{N}(\\[«\"“„&#]*";
 
 export function youTubeVideoId(url?: string | null): string | null {
   return url?.match(YOUTUBE_ID_RE)?.[1] ?? null;
@@ -120,7 +122,7 @@ export function stripGameName(
     for (const variant of variants) {
       const p = titlePattern(variant);
       const lead = s.match(
-        new RegExp(`^[«"'(]*${p}(?![\\p{L}\\p{N}])[»"')]*${SEPARATORS}*`, "iu")
+        new RegExp(`^[«"'(]*${p}(?![\\p{L}\\p{N}])[»"')]*${LEFTOVERS}`, "iu")
       );
       if (lead) {
         const rest = s.slice(lead[0].length);
@@ -131,7 +133,7 @@ export function stripGameName(
       if (variant.length >= 8) {
         s = s.replace(
           new RegExp(
-            `(?:^|[\\s:|.,_(—–-]+)(?:(?:к|для|for|of|to)\\s+)?(?:(?:игре|игры)\\s+)?[«"'(]*${p}[»"')]*$`,
+            `(?:^|[\\s:|.,_(—–-]+)(?:(?:к|для|for|of|to)\\s+)?(?:(?:игре|игры)\\s+)?[«"'(]*${p}[^\\p{L}\\p{N}]*$`,
             "iu"
           ),
           ""
@@ -143,7 +145,7 @@ export function stripGameName(
 
   while (FORMAT_SUFFIX_RE.test(s)) s = s.replace(FORMAT_SUFFIX_RE, "");
   if (!/\s/.test(s)) s = s.replace(/_+/g, " ");
-  s = s.replace(/^[\s:|.,_—–-]+|[\s:|.,_—–-]+$/g, "");
+  s = s.replace(/^[\s:|.,_!?—–-]+|[\s:|.,_—–-]+$/g, "");
   return s ? s[0].toUpperCase() + s.slice(1) : "";
 }
 
@@ -220,7 +222,7 @@ export function expansionTitle(exp: Titled, base: Titled): string {
   }
   for (const prefix of Array.from(prefixes).sort((a, b) => b.length - a.length)) {
     const p = titlePattern(prefix);
-    const m = p && full.match(new RegExp(`^${p}[)\\s]*[:.–—-]+\\s*(.+)$`, "iu"));
+    const m = p && full.match(new RegExp(`^${p}[)!?\\s]*[:.!?–—-]+\\s*([\\p{L}\\p{N}(\\[«"“„].*)$`, "iu"));
     if (m) return m[1][0].toUpperCase() + m[1].slice(1);
   }
   return full;

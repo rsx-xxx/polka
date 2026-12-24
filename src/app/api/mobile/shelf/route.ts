@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewShelf } from "@/lib/friends";
+import { getTables } from "@/lib/night-players";
 import { getAllPublicShelves, getShelfDataByUsername } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,8 @@ export async function GET(req: Request) {
     );
   }
 
+  const tables = getTables(shelf.events.map((e) => e.id));
+
   return NextResponse.json(
     {
       viewer,
@@ -39,7 +42,7 @@ export async function GET(req: Request) {
       shelves,
       games: shelf.games,
       wishlist: shelf.wishlist,
-      events: shelf.events,
+      events: shelf.events.map((e) => ({ ...e, ...tables.get(e.id) })),
       recentPlays: shelf.plays,
     },
     {

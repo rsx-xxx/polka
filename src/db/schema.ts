@@ -359,6 +359,24 @@ export const eventVotes = sqliteTable(
   ]
 );
 
+/** People a host picked in Telegram's contact picker. Private to that host. */
+export const telegramContacts = sqliteTable(
+  "telegram_contacts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    ownerId: integer("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    telegramId: text("telegram_id").notNull(),
+    name: text("name").notNull(),
+    username: text("username"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [uniqueIndex("telegram_contacts_owner_idx").on(table.ownerId, table.telegramId)]
+);
+
 export type User = typeof users.$inferSelect;
 export type Game = typeof games.$inferSelect;
 export type Rulebook = typeof rulebooks.$inferSelect;

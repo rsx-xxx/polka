@@ -1,10 +1,10 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { and, eq, like } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { events, eventRsvps, eventVotes, games } from "@/db/schema";
+import { events, eventVotes, games } from "@/db/schema";
 import { getCurrentUser, toPublicEvent } from "@/lib/auth";
+import { replaceRoster } from "@/lib/night-players";
 
 const updateEventSchema = z.object({
   title: z.string().trim().min(2).max(90).optional(),
@@ -141,19 +141,7 @@ export async function PATCH(
     .all();
 
   if (body.invitedPlayers !== undefined) {
-    db.delete(eventRsvps)
-      .where(and(eq(eventRsvps.eventId, existing.id), like(eventRsvps.guestToken, "host-player-%")))
-      .run();
-    for (let i = 0; i < dedupedPlayers.length; i++) {
-      db.insert(eventRsvps)
-        .values({
-          eventId: existing.id,
-          guestName: dedupedPlayers[i],
-          guestToken: `host-player-${i}-${crypto.randomBytes(3).toString("hex")}`,
-          status: "going",
-        })
-        .run();
-    }
+    replaceRoster(existing.id, existing.invitedPlayers, dedupedPlayers);
   }
 
   if (gamesChanged) {

@@ -142,6 +142,8 @@ const dictionary = {
 
 export type DictKey = keyof typeof dictionary.en;
 
+export type CmdTarget = "shelf" | "wishlist";
+
 interface UIPreferencesContextValue {
   lang: Lang;
   setLang: (lang: Lang) => void;
@@ -154,6 +156,9 @@ interface UIPreferencesContextValue {
   cmdQuery: string;
   setCmdQuery: (q: string) => void;
   openCmdWithQuery: (q: string) => void;
+  /** Where the add-game window puts games */
+  cmdTarget: CmdTarget;
+  setCmdTarget: (target: CmdTarget) => void;
 }
 
 const UIPreferencesContext = createContext<UIPreferencesContextValue | null>(null);
@@ -171,6 +176,7 @@ export function UIPreferencesProvider({
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
+  const [cmdTarget, setCmdTarget] = useState<CmdTarget>("shelf");
 
   const openCmdWithQuery = (q: string) => {
     setCmdQuery(q);
@@ -263,6 +269,8 @@ export function UIPreferencesProvider({
         cmdQuery,
         setCmdQuery,
         openCmdWithQuery,
+        cmdTarget,
+        setCmdTarget,
       }}
     >
       {children}

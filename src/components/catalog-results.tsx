@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { Check, Heart, Layers, Loader2, Plus } from "lucide-react";
+import { Bookmark, Check, Heart, Layers, Loader2, Plus } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { CandidateWithStatus } from "@/lib/use-catalog-search";
@@ -50,6 +50,7 @@ export function CatalogResults({
   query,
   activeIndex,
   importingKey,
+  toWishlist,
   onActivate,
   onImport,
 }: {
@@ -58,11 +59,13 @@ export function CatalogResults({
   query: string;
   activeIndex: number;
   importingKey: string | null;
+  toWishlist: boolean;
   onActivate: (index: number) => void;
   onImport: (item: CandidateWithStatus, wishlist: boolean) => void;
 }) {
   const { t, lang } = useUI();
   const ru = lang === "ru";
+  const addLabel = toWishlist ? (ru ? "В вишлист" : "Wishlist") : ru ? "На полку" : "Shelf";
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -147,42 +150,28 @@ export function CatalogResults({
               </p>
             </div>
 
-            {item.alreadyOnShelf ? (
+            {item.alreadyOnShelf || (toWishlist && item.alreadyWishlisted) ? (
               <span className="inline-flex shrink-0 items-center gap-1.5 px-2 text-xs text-fg-muted">
                 <Check className="h-4 w-4 text-success" />
-                <span className="hidden sm:inline">{t("alreadyOnShelf")}</span>
+                {item.alreadyOnShelf ? t("alreadyOnShelf") : ru ? "В вишлисте" : "In wishlist"}
               </span>
             ) : (
-              <div className="flex shrink-0 items-center gap-1.5">
-                {!item.isExpansion && (
-                  <button
-                    type="button"
-                    disabled={importingKey !== null}
-                    onClick={() => onImport(item, true)}
-                    aria-label={`${ru ? "В вишлист" : "Add to wishlist"}: ${title}`}
-                    title={ru ? "В вишлист" : "Add to wishlist"}
-                    className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-md text-fg-muted hover:bg-surface-active hover:text-fg disabled:opacity-50"
-                  >
-                    <Heart className="h-4 w-4" strokeWidth={1.75} />
-                  </button>
+              <button
+                type="button"
+                disabled={importingKey !== null}
+                onClick={() => onImport(item, toWishlist)}
+                aria-label={`${addLabel}: ${title}`}
+                className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
+              >
+                {busy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : toWishlist ? (
+                  <Bookmark className="h-4 w-4" strokeWidth={1.75} />
+                ) : (
+                  <Plus className="h-4 w-4" strokeWidth={2} />
                 )}
-                <button
-                  type="button"
-                  disabled={importingKey !== null}
-                  onClick={() => onImport(item, false)}
-                  aria-label={`${t("importOneClick")}: ${title}`}
-                  className="inline-flex h-10 min-w-10 cursor-pointer items-center justify-center gap-1.5 rounded-md bg-accent px-2.5 text-xs font-medium text-accent-fg hover:opacity-90 disabled:opacity-50 sm:px-3"
-                >
-                  {busy ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Plus className="h-4 w-4" strokeWidth={2} />
-                  )}
-                  <span className="hidden sm:inline">
-                    {busy ? t("importing") : t("importOneClick")}
-                  </span>
-                </button>
-              </div>
+                {busy ? t("importing") : addLabel}
+              </button>
             )}
           </div>
         );

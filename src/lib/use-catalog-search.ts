@@ -6,6 +6,7 @@ import type { ImportSearchCandidate } from "@/lib/importers/types";
 
 export interface CandidateWithStatus extends ImportSearchCandidate {
   alreadyOnShelf?: boolean;
+  alreadyWishlisted?: boolean;
   likesCount?: number;
   likedByUsernames?: string[];
 }
@@ -100,12 +101,13 @@ export function useCatalogSearch(rawQuery: string) {
     };
   }, [query, active, attempt]);
 
-  const markOnShelf = useCallback((key: string) => {
+  const markAdded = useCallback((key: string, wishlist: boolean) => {
     cache.current.clear();
-    setResults((prev) => prev.map((r) => (r.key === key ? { ...r, alreadyOnShelf: true } : r)));
+    const status = wishlist ? { alreadyWishlisted: true } : { alreadyOnShelf: true };
+    setResults((prev) => prev.map((r) => (r.key === key ? { ...r, ...status } : r)));
   }, []);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
-  return { results, loading, failed, retry, markOnShelf };
+  return { results, loading, failed, retry, markAdded };
 }

@@ -101,6 +101,8 @@ describe("expansionTitle", () => {
     ["The Lord of the Rings: Duel for Middle-Earth – Allies", "The Lord of the Rings: Duel for Middle-earth", "Allies"],
     ["Rooted: Something", "Root", "Rooted: Something"],
     ["Seafarers", "Catan", "Seafarers"],
+    ["Galaxy Trucker: Do What?!", "Galaxy Trucker (Second Edition)", "Do What?!"],
+    ["Challengers!: Beach Cup", "Challengers!", "Beach Cup"],
   ])("%s", (exp, base, expected) => {
     expect(expansionTitle({ titleEn: exp }, { titleEn: base })).toBe(expected);
   });
@@ -139,5 +141,16 @@ describe("mentionsExpansion", () => {
     expect(accepts("Avalon: The Riven Veil - How to Play")).toBe(false);
     expect(accepts("Avalon Fey expansion, 5th player overview")).toBe(true);
     expect(mentionsExpansion(["Root: Homeland", "Корни: Родина"])("Корни Родина правила")).toBe(true);
+  });
+});
+
+describe("symbols left after the game name", () => {
+  it.each([
+    ["Galaxy Trucker: Do What?! — Table Specs & Overview", "Galaxy Trucker: Do What?!", "Table Specs & Overview"],
+    ["Challengers! (2022) rules", "Challengers!", "(2022) rules"],
+    ["Rulebook for Do What?!", "Do What?!", "Rulebook"],
+    ["Challengers!!! ... FAQ", "Challengers!", "FAQ"],
+  ])("%s", (title, game, expected) => {
+    expect(stripGameName(title, [game])).toBe(expected);
   });
 });

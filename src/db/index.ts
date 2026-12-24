@@ -352,6 +352,15 @@ export function createSqliteDb(dbPath?: string): BetterSQLite3Database<typeof sc
       created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
       UNIQUE(requester_id, addressee_id)
     );
+    CREATE TABLE IF NOT EXISTS telegram_contacts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      telegram_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      username TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS telegram_contacts_owner_idx ON telegram_contacts(owner_id, telegram_id);
     CREATE TABLE IF NOT EXISTS mobile_connect_tokens (
       token TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -113,6 +113,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -131,6 +132,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -165,6 +167,7 @@ import com.polka.app.data.PolkaApi
 import com.polka.app.data.PolkaUser
 import com.polka.app.data.ReleaseInfo
 import com.polka.app.data.Material
+import com.polka.app.data.NightTable
 import com.polka.app.data.MaterialKind
 import com.polka.app.data.RulebookItem
 import com.polka.app.data.curateMaterials
@@ -183,6 +186,9 @@ import androidx.compose.ui.focus.focusRequester
 import kotlinx.coroutines.flow.catch
 import com.polka.app.data.coverThumb
 import kotlinx.coroutines.launch
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -388,7 +394,7 @@ fun PolkaApp(
         }
     }
 
-    fun refreshShelf(username: String? = selectedUsername) {
+    fun refreshShelf(username: String? = selectedUsername, openNight: String? = null) {
         scope.launch {
             loading = true
             errorMsg = null
@@ -400,6 +406,9 @@ fun PolkaApp(
                     }
                     selectedEvent?.let { cur ->
                         selectedEvent = fresh.events.firstOrNull { it.id == cur.id }
+                    }
+                    if (openNight != null) {
+                        selectedEvent = fresh.events.firstOrNull { it.slug == openNight }
                     }
                 }
                 .onFailure { err ->
@@ -458,6 +467,11 @@ fun PolkaApp(
                 api = api,
                 onBack = { selectedEvent = null },
                 onRefreshNeeded = { refreshShelf() },
+                onDeleted = {
+                    payload = payload?.let { p -> p.copy(events = p.events.filterNot { it.id == openEvent.id }) }
+                    selectedEvent = null
+                    refreshShelf()
+                },
             )
         }
         return
@@ -634,7 +648,16 @@ fun PolkaApp(
         floatingActionButton = {
             if (viewer != null) {
                 when (activeTab) {
-                    BottomTab.Shelf, BottomTab.Wishlist -> {
+                    BottomTab.Wishlist -> {
+                        ExtendedFloatingActionButton(
+                            onClick = { showAddGameDialog = true },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            icon = { Icon(Icons.Default.Bookmark, contentDescription = null) },
+                            text = { Text(tr("Add to wishlist", "В вишлист")) },
+                        )
+                    }
+                    BottomTab.Shelf -> {
                         FloatingActionButton(
                             onClick = { showAddGameDialog = true },
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -798,6 +821,7 @@ fun PolkaApp(
                     )
                     BottomTab.Wishlist -> WishlistTab(
                         wishlist = payload!!.wishlist,
+                        onAdd = if (viewer != null) ({ showAddGameDialog = true }) else null,
                         onOpenGame = { selectedGame = it },
                     )
                     BottomTab.Nights -> NightsTab(
@@ -883,9 +907,15 @@ fun PolkaApp(
         CreateNightDialog(
             api = api,
             onDismiss = { showCreateNightDialog = false },
-            onCreated = {
+            onCreated = { slug ->
                 showCreateNightDialog = false
-                refreshShelf()
+                // Opens the new night right away, so players can be added
+                val own = viewer.username
+                if (payload?.owner?.username == own) {
+                    refreshShelf(openNight = slug)
+                } else {
+                    selectedUsername = own
+                }
             },
         )
     }
@@ -896,7 +926,7 @@ fun PolkaApp(
 private fun CreateNightDialog(
     api: PolkaApi,
     onDismiss: () -> Unit,
-    onCreated: () -> Unit,
+    onCreated: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -978,9 +1008,9 @@ private fun CreateNightDialog(
                             .toInstant()
                             .toString()
                         api.createEvent(title, scheduled, targetPlayers, notes.ifBlank { null })
-                            .onSuccess {
+                            .onSuccess { slug ->
                                 Toast.makeText(context, "Game Night created", Toast.LENGTH_SHORT).show()
-                                onCreated()
+                                onCreated(slug)
                             }
                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                         busy = false
@@ -1007,6 +1037,7 @@ private fun EventDetailScreen(
     api: PolkaApi,
     onBack: () -> Unit,
     onRefreshNeeded: () -> Unit,
+    onDeleted: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1014,6 +1045,64 @@ private fun EventDetailScreen(
     var comments by remember(event.id) { mutableStateOf<List<CommentItem>>(emptyList()) }
     var commentDraft by remember(event.id) { mutableStateOf("") }
     var postingComment by remember(event.id) { mutableStateOf(false) }
+
+    // Only the host loads the table with people to add
+    val isHost = viewer != null && viewer.id == event.ownerId
+    var table by remember(event.id) { mutableStateOf<NightTable?>(null) }
+    var tableBusy by remember(event.id) { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+
+    fun updateTable(call: suspend () -> Result<NightTable>) {
+        scope.launch {
+            tableBusy = true
+            call()
+                .onSuccess {
+                    table = it
+                    onRefreshNeeded()
+                }
+                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+            tableBusy = false
+        }
+    }
+
+    // Also runs when the host comes back from Telegram's contact picker
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, event.id, isHost) {
+        val observer = LifecycleEventObserver { _, lifecycleEvent ->
+            if (isHost && lifecycleEvent == Lifecycle.Event.ON_RESUME) {
+                scope.launch { api.fetchNightTable(event.slug).onSuccess { table = it } }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(tr("Delete this game night?", "Удалить игротеку?")) },
+            text = { Text(tr("\"${event.title}\" and its votes will be gone for everyone.", "«${event.title}» и голоса пропадут у всех.")) },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = {
+                        scope.launch {
+                            deleting = true
+                            api.deleteEvent(event.slug)
+                                .onSuccess { onDeleted() }
+                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                            deleting = false
+                            confirmDelete = false
+                        }
+                    },
+                ) { Text(tr("Delete", "Удалить"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancel", "Отмена")) }
+            },
+        )
+    }
 
     LaunchedEffect(event.id) {
         api.fetchComments(event.id, targetType = "event").onSuccess { comments = it }
@@ -1053,6 +1142,11 @@ private fun EventDetailScreen(
                     ) {
                         Icon(Icons.Default.Share, contentDescription = "Share")
                     }
+                    if (isHost) {
+                        IconButton(onClick = { confirmDelete = true }) {
+                            Icon(Icons.Default.Delete, contentDescription = tr("Delete game night", "Удалить игротеку"))
+                        }
+                    }
                 },
             )
         },
@@ -1085,6 +1179,7 @@ private fun EventDetailScreen(
                                 rsvpBusy = true
                                 api.rsvpOrVoteEvent(event.slug, rsvpStatus = "going")
                                     .onSuccess {
+                                        if (isHost) api.fetchNightTable(event.slug).onSuccess { table = it }
                                         Toast.makeText(context, "RSVP: Going", Toast.LENGTH_SHORT).show()
                                         onRefreshNeeded()
                                     }
@@ -1105,6 +1200,7 @@ private fun EventDetailScreen(
                                 rsvpBusy = true
                                 api.rsvpOrVoteEvent(event.slug, rsvpStatus = "maybe")
                                     .onSuccess {
+                                        if (isHost) api.fetchNightTable(event.slug).onSuccess { table = it }
                                         Toast.makeText(context, "RSVP: Maybe", Toast.LENGTH_SHORT).show()
                                         onRefreshNeeded()
                                     }
@@ -1128,26 +1224,22 @@ private fun EventDetailScreen(
                 }
             }
 
-            // Players RSVP list
-            if (event.rsvps.isNotEmpty() || event.invitedPlayers.isNotEmpty()) {
-                SectionCard(title = "${tr("Players", "Игроки")} (${event.rsvps.size}/${event.targetPlayers})", icon = Icons.Default.Groups) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        event.rsvps.forEach { r ->
-                            AssistChip(
-                                onClick = {},
-                                leadingIcon = {
-                                    Icon(
-                                        if (r.status == "going") Icons.Default.CheckCircle else Icons.Default.HelpOutline,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                },
-                                label = { Text("${r.guestName} (${r.status})", style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-                }
+            // Players at the table
+            val rsvps = table?.rsvps ?: event.rsvps
+            SectionCard(title = "${tr("Players", "Игроки")} (${rsvps.size}/${event.targetPlayers})", icon = Icons.Default.Groups) {
+                NightPlayers(
+                    rsvps = rsvps,
+                    table = table,
+                    busy = tableBusy,
+                    ru = LocalAppLang.current == "ru",
+                    onAddCandidate = { key -> updateTable { api.addNightCandidate(event.slug, key) } },
+                    onAddName = { name -> updateTable { api.addNightName(event.slug, name) } },
+                    onRemove = { id -> updateTable { api.removeNightPlayer(event.slug, id) } },
+                    onOpenTelegram = { url ->
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            .onFailure { openInCustomTab(context, url) }
+                    },
+                )
             }
 
             // Native Game Voting
@@ -1182,12 +1274,7 @@ private fun EventDetailScreen(
                                             g.expansions.filter { it.isOwned },
                                         )
                                         Text(g.displayTitle(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text(
-                                            "${eMin}–${eMax}P · ${g.playTimeMin}m",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        PlayersMeta(eMin, eMax, LocalAppLang.current == "ru", listOf("${g.playTimeMin}m"))
                                     }
                                     OutlinedButton(
                                         enabled = viewer != null,
@@ -1260,6 +1347,7 @@ private fun AddGameDialog(
     var searchError by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<SearchCandidate>>(emptyList()) }
     var importingKey by remember { mutableStateOf<String?>(null) }
+    var toWishlist by remember { mutableStateOf(defaultWishlist) }
     val trimmed = query.trim()
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
@@ -1287,9 +1375,23 @@ private fun AddGameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(tr("Add game", "Добавить игру")) },
+        title = { Text(if (toWishlist) tr("Add to wishlist", "Добавить в вишлист") else tr("Add to my shelf", "Добавить на полку")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !toWishlist,
+                        onClick = { toWishlist = false },
+                        leadingIcon = { Icon(D20Icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(tr("My shelf", "Моя полка")) },
+                    )
+                    FilterChip(
+                        selected = toWishlist,
+                        onClick = { toWishlist = true },
+                        leadingIcon = { Icon(Icons.Default.Bookmark, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(tr("Wishlist", "Вишлист")) },
+                    )
+                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -1317,13 +1419,13 @@ private fun AddGameDialog(
                     items(results) { item ->
                         SearchResultRow(
                             item = item,
-                            wishlist = defaultWishlist,
+                            wishlist = toWishlist,
                             importing = importingKey == item.key,
                             enabled = importingKey == null,
                             onAdd = {
                                 scope.launch {
                                     importingKey = item.key
-                                    api.importGame(item, defaultWishlist)
+                                    api.importGame(item, toWishlist)
                                         .onSuccess {
                                             Toast.makeText(
                                                 context,
@@ -1409,23 +1511,22 @@ private fun SearchResultRow(
                 )
             }
         }
-        if (item.alreadyOnShelf) {
-            Icon(
-                Icons.Default.Check,
-                contentDescription = tr("On shelf", "На полке"),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(12.dp),
+        if (item.alreadyOnShelf || (wishlist && item.alreadyWishlisted)) {
+            Text(
+                text = if (item.alreadyOnShelf) tr("On shelf", "На полке") else tr("In wishlist", "В вишлисте"),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            IconButton(enabled = enabled, onClick = onAdd) {
+            Button(
+                enabled = enabled,
+                onClick = onAdd,
+                contentPadding = PaddingValues(horizontal = 12.dp),
+            ) {
                 if (importing) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(
-                        if (wishlist) Icons.Default.Favorite else Icons.Default.Add,
-                        contentDescription = if (wishlist) tr("Add to wishlist", "В вишлист") else tr("Add to shelf", "На полку"),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    Text(tr("Add", "Добавить"))
                 }
             }
         }
@@ -1750,11 +1851,10 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = if (effMin == effMax) "${effMin}P" else "${effMin}–${effMax}P",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = if (playersExpanded) FontWeight.SemiBold else FontWeight.Normal,
+                    PlayersMeta(
+                        min = effMin,
+                        max = effMax,
+                        ru = LocalAppLang.current == "ru",
                         color = if (playersExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Surface(
@@ -1794,11 +1894,20 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit) {
 @Composable
 private fun WishlistTab(
     wishlist: List<GameItem>,
+    onAdd: (() -> Unit)?,
     onOpenGame: (GameItem) -> Unit,
 ) {
     if (wishlist.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Wishlist is empty", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(tr("Wishlist is empty", "Вишлист пуст"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (onAdd != null) {
+                    Button(onClick = onAdd) { Text(tr("Find a game", "Найти игру")) }
+                }
+            }
         }
         return
     }
@@ -1836,12 +1945,14 @@ private fun WishlistTab(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = "${game.minPlayers}–${game.maxPlayers}P · ${game.playTimeMin}m" +
-                                if (game.weight > 0) " · W %.1f".format(game.weight) else "",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        PlayersMeta(
+                            min = game.minPlayers,
+                            max = game.maxPlayers,
+                            ru = LocalAppLang.current == "ru",
+                            details = listOfNotNull(
+                                "${game.playTimeMin}m",
+                                if (game.weight > 0) "W %.1f".format(game.weight) else null,
+                            ),
                         )
                     }
                 }
@@ -2898,8 +3009,8 @@ private fun GameDetailScreen(
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         StatBadge(
-                            icon = Icons.Default.Groups,
-                            text = if (effMinPlayers == effMaxPlayers) "${effMinPlayers}P" else "${effMinPlayers}–${effMaxPlayers}P",
+                            icon = if (isDuel(effMaxPlayers)) SwordsIcon else Icons.Default.Groups,
+                            text = playersText(effMinPlayers, effMaxPlayers, appLang == "ru"),
                             accent = if (playersExpanded) MaterialTheme.colorScheme.primary else null,
                         )
                         StatBadge(
@@ -3094,12 +3205,7 @@ private fun GameDetailScreen(
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(expName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                        Text(
-                                            "${exp.minPlayers}–${exp.maxPlayers}P · ${exp.playTimeMin}m",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        PlayersMeta(exp.minPlayers, exp.maxPlayers, appLang == "ru", listOf("${exp.playTimeMin}m"))
                                     }
                                 }
                             }
@@ -3138,17 +3244,11 @@ private fun GameDetailScreen(
                                                     fontWeight = FontWeight.SemiBold,
                                                 )
                                                 val metaParts = buildList {
-                                                    add("${exp.minPlayers}–${exp.maxPlayers}P")
                                                     add("${exp.playTimeMin}m")
                                                     if (exp.weight > 0.0) add("W ${"%.1f".format(exp.weight)}")
                                                     exp.yearPublished?.let { add(it.toString()) }
                                                 }
-                                                Text(
-                                                    metaParts.joinToString(" · "),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
+                                                PlayersMeta(exp.minPlayers, exp.maxPlayers, appLang == "ru", metaParts)
                                             }
                                             IconButton(
                                                 onClick = { inspectedExpId = null },

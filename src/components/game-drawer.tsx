@@ -23,6 +23,7 @@ import {
   Dices,
   ScrollText,
   Layers,
+  Swords,
   Image as ImageIcon,
   Bookmark,
   Share2,
@@ -42,6 +43,7 @@ import {
   formatWeight,
   weightLabel,
 } from "@/lib/utils";
+import { PlayersLabel } from "@/components/players-label";
 import { curateMaterials, expansionTitle, splitMaterials, youTubeVideoId, type Material } from "@/lib/materials";
 import { MarkdownView } from "./markdown-view";
 import { MaterialChips } from "./material-chips";
@@ -1312,7 +1314,11 @@ export function GameDetailDrawer({
                             playersTone
                           )}
                         >
-                          <Users className="h-3.5 w-3.5" strokeWidth={1.6} />
+                          {computedStats.maxP > 2 ? (
+                            <Users className="h-3.5 w-3.5" strokeWidth={1.6} />
+                          ) : (
+                            <Swords className="h-3.5 w-3.5" strokeWidth={1.6} />
+                          )}
                           {formatPlayers(computedStats.minP, computedStats.maxP, lang)}{" "}
                           {computedStats.maxP > 2 ? t("playersSuffix") : ""}
                         </span>
@@ -2249,7 +2255,7 @@ export function GameDetailDrawer({
                                     {expName}
                                   </div>
                                   <div className="flex items-center gap-2 font-mono text-[10px] text-fg-subtle tabular-nums">
-                                    <span>{formatPlayers(exp.minPlayers, exp.maxPlayers)}P</span>
+                                    <PlayersLabel min={exp.minPlayers} max={exp.maxPlayers} />
                                     {exp.maxPlayers > game.maxPlayers && (
                                       <span className="rounded bg-accent-muted px-1 py-px text-[9px] font-semibold text-accent">
                                         +{exp.maxPlayers - game.maxPlayers}P
@@ -2304,7 +2310,7 @@ export function GameDetailDrawer({
                                       )}
                                     </div>
                                     <div className="flex flex-wrap gap-2 font-mono text-[11px] text-fg-muted tabular-nums">
-                                      <span>{formatPlayers(exp.minPlayers, exp.maxPlayers)}P</span>
+                                      <PlayersLabel min={exp.minPlayers} max={exp.maxPlayers} />
                                       {isOwner && (
                                         <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1 py-0.5 ml-1">
                                           <span className="text-[10px] text-fg-subtle">

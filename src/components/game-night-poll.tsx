@@ -16,9 +16,11 @@ import {
 import { useUI } from "@/lib/i18n";
 import type { PublicUser, PublicEvent } from "@/lib/auth";
 import type { ShelfGameDTO } from "@/lib/queries";
-import { displayGameTitle, cn, formatPlayers, formatWeight } from "@/lib/utils";
+import { displayGameTitle, cn, formatWeight } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
 import { CommentsSection } from "./comments-section";
+import { NightTable } from "./night-table";
+import { PlayersLabel } from "./players-label";
 import { triggerTelegramHaptic } from "./telegram-webapp-bridge";
 
 interface VoteRow {
@@ -289,19 +291,7 @@ export function GameNightPoll({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-fg-subtle mr-1">
-              {lang === "ru" ? "За столом:" : "At the table:"}
-            </span>
-            {rsvps.map((r) => (
-              <span
-                key={r.id}
-                className="rounded-md border border-border bg-bg px-2 py-0.5 text-xs text-fg"
-              >
-                {r.guestName}
-              </span>
-            ))}
-          </div>
+          <NightTable slug={event.slug} isHost={isOwner} rsvps={rsvps} onChange={setRsvps} />
         </div>
       </div>
 
@@ -356,16 +346,13 @@ export function GameNightPoll({
                   </div>
 
                   <div className="mt-1 flex items-center gap-2.5 font-mono text-[11px] text-fg-subtle tabular-nums">
-                    <span>
-                      {formatPlayers(
-                        game.minPlayers,
-                        Math.max(
-                          game.maxPlayers,
-                          ...game.expansions.filter((e) => e.isOwned).map((e) => e.maxPlayers)
-                        )
+                    <PlayersLabel
+                      min={game.minPlayers}
+                      max={Math.max(
+                        game.maxPlayers,
+                        ...game.expansions.filter((e) => e.isOwned).map((e) => e.maxPlayers)
                       )}
-                      P
-                    </span>
+                    />
                     <span className="inline-flex items-center gap-1">
                       <Clock className="h-3 w-3" />
                       {game.playTimeMin}m

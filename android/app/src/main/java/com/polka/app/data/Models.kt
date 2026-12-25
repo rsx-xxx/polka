@@ -186,6 +186,7 @@ data class GameItem(
     val expansions: List<ExpansionItem>,
     val rulebooks: List<RulebookItem>,
     val friendsStatus: List<FriendGameStatus> = emptyList(),
+    val likedByUsernames: List<String> = emptyList(),
 ) {
     fun displayTitle(): String =
         cleanGameTitle(titleEn).takeIf { it.isNotBlank() && it != "Untitled" }
@@ -195,6 +196,8 @@ data class GameItem(
     fun displayDesc(): String? = descRu ?: descEn
     fun displayNotes(): String? = hostNotesRu ?: hostNotesEn
 }
+
+data class LikeState(val liked: Boolean, val count: Int, val usernames: List<String>)
 
 data class EventRsvpItem(
     val id: Int,
@@ -465,6 +468,7 @@ object PolkaJsonParser {
         playCount = obj.optInt("playCount", 0),
         likesCount = obj.optInt("likesCount", 0),
         likedByMe = obj.optBoolean("likedByMe", false),
+        likedByUsernames = parseStringArray(obj.optJSONArray("likedByUsernames")),
         isOwned = obj.optBoolean("isOwned", true),
         isWishlisted = obj.optBoolean("isWishlisted", false),
         isExpansion = obj.optBoolean("isExpansion", false) && obj.optInt("parentGameId", 0) > 0,
@@ -599,7 +603,7 @@ object PolkaJsonParser {
         return out
     }
 
-    private fun parseStringArray(arr: JSONArray?): List<String> {
+    fun parseStringArray(arr: JSONArray?): List<String> {
         if (arr == null) return emptyList()
         val out = ArrayList<String>(arr.length())
         for (i in 0 until arr.length()) {

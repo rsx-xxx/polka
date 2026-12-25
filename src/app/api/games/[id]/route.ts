@@ -4,6 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { games } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { isAllowedCoverHost, unproxyCover } from "@/lib/covers";
+import { saveRemoteCover } from "@/lib/cover-store";
 import { fetchBggById } from "@/lib/importers/bgg";
 import { slugify } from "@/lib/utils";
 
@@ -112,6 +114,22 @@ export async function PATCH(
 
   if (existing.ownerId !== user.id && !isPlayCountOnly) {
     return NextResponse.json({ error: "Game not found on your shelf" }, { status: 404 });
+  }
+
+  // Other sites' images are copied here: browsers block them, and shops drop old product photos
+  if (patch.coverUrl) {
+    const url = unproxyCover(patch.coverUrl);
+    const host = URL.canParse(url) ? new URL(url).hostname : "";
+    patch.coverUrl =
+      url === existing.coverUrl || url.startsWith("/api/covers/") || isAllowedCoverHost(host)
+        ? url
+        : await saveRemoteCover(url, gameId);
+    if (!patch.coverUrl) {
+      return NextResponse.json(
+        { error: "Could not load an image from that link. Use a direct https link to the picture." },
+        { status: 400 }
+      );
+    }
   }
 
   // Validate parentGameId belongs to the same owner and isn't self

@@ -39,6 +39,8 @@ import {
 } from "lucide-react";
 import { BggLogo } from "./brand-icons";
 import { useUI } from "@/lib/i18n";
+import { FriendChip } from "@/components/friend-chip";
+import { LikeButton } from "@/components/like-button";
 import { gameHasMechanic, mechanicSearchTerms, normalizeMechanicLabel } from "@/lib/mechanics";
 import type { PublicUser } from "@/lib/auth";
 import type { ShelfGameDTO, WishlistRecommendationDTO } from "@/lib/queries";
@@ -1469,27 +1471,7 @@ export function ShelfExplorer({
                                     {lang === "ru" ? "Также у:" : "Also owns:"}
                                   </span>
                                   {alsoOwns.slice(0, 3).map((fr) => (
-                                    <Link
-                                      key={fr.userId}
-                                      href={`/u/${fr.username}`}
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="inline-flex items-center gap-1 rounded-full border border-border-strong bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
-                                    >
-                                      {fr.avatarUrl ? (
-                                        // eslint-disable-next-line @next/next/no-img-element
-                                        <img
-                                          src={fr.avatarUrl}
-                                          alt={`@${fr.username}`}
-                                          className="h-3.5 w-3.5 rounded-full object-cover"
-                                        />
-                                      ) : (
-                                        <span
-                                          className="h-2.5 w-2.5 rounded-full shrink-0"
-                                          style={{ backgroundColor: fr.avatarColor }}
-                                        />
-                                      )}
-                                      <span className="truncate max-w-[110px]">@{fr.username}</span>
-                                    </Link>
+                                    <FriendChip key={fr.userId} friend={fr} />
                                   ))}
                                 </div>
                               )}
@@ -1499,27 +1481,7 @@ export function ShelfExplorer({
                                     {lang === "ru" ? "В вишлисте:" : "Wishlist:"}
                                   </span>
                                   {alsoWish.slice(0, 3).map((fr) => (
-                                    <Link
-                                      key={fr.userId}
-                                      href={`/u/${fr.username}`}
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="inline-flex items-center gap-1 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
-                                    >
-                                      {fr.avatarUrl ? (
-                                        // eslint-disable-next-line @next/next/no-img-element
-                                        <img
-                                          src={fr.avatarUrl}
-                                          alt={`@${fr.username}`}
-                                          className="h-3.5 w-3.5 rounded-full object-cover"
-                                        />
-                                      ) : (
-                                        <span
-                                          className="h-2.5 w-2.5 rounded-full shrink-0"
-                                          style={{ backgroundColor: fr.avatarColor }}
-                                        />
-                                      )}
-                                      <span className="truncate max-w-[110px]">@{fr.username}</span>
-                                    </Link>
+                                    <FriendChip key={fr.userId} friend={fr} />
                                   ))}
                                 </div>
                               )}
@@ -1644,37 +1606,15 @@ export function ShelfExplorer({
                               count: game.likesCount,
                               usernames: game.likedByUsernames || [],
                             };
-                            const likedByLabel =
-                              lk.usernames.length > 0
-                                ? (lang === "ru" ? "Понравилось: " : "Liked by: ") +
-                                  lk.usernames.map((u) => `@${u}`).join(", ")
-                                : currentUser
-                                  ? lang === "ru"
-                                    ? "Нравится"
-                                    : "Like"
-                                  : lang === "ru"
-                                    ? "Войдите, чтобы оценить"
-                                    : "Sign in to like";
                             return (
-                              <button
-                                type="button"
-                                disabled={!currentUser}
-                                onClick={(e) => handleToggleLike(e, game)}
-                                title={likedByLabel}
-                                className={cn(
-                                  "-my-2.5 -mr-2 inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-md px-2 transition-colors touch-manipulation",
-                                  lk.liked
-                                    ? "text-rose-400"
-                                    : "text-fg-subtle hover:text-rose-400",
-                                  currentUser ? "cursor-pointer" : "cursor-default"
-                                )}
-                              >
-                                <Heart
-                                  className={cn("h-3.5 w-3.5", lk.liked && "fill-current")}
-                                  strokeWidth={1.75}
-                                />
-                                {lk.count > 0 && <span>{lk.count}</span>}
-                              </button>
+                              <LikeButton
+                                liked={lk.liked}
+                                count={lk.count}
+                                usernames={lk.usernames}
+                                canLike={Boolean(currentUser)}
+                                lang={lang}
+                                onToggle={(e) => handleToggleLike(e, game)}
+                              />
                             );
                           })()}
                         </div>
@@ -1914,33 +1854,15 @@ export function ShelfExplorer({
                             count: game.likesCount,
                             usernames: game.likedByUsernames || [],
                           };
-                          const likedByLabel =
-                            lk.usernames.length > 0
-                              ? (lang === "ru" ? "Понравилось: " : "Liked by: ") +
-                                lk.usernames.map((u) => `@${u}`).join(", ")
-                              : lang === "ru"
-                                ? "Нравится"
-                                : "Like";
                           return (
-                            <button
-                              type="button"
-                              disabled={!currentUser}
-                              onClick={(e) => handleToggleLike(e, game)}
-                              title={likedByLabel}
-                              className={cn(
-                                "-my-2.5 -mr-2 inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-md px-2 transition-colors touch-manipulation",
-                                lk.liked
-                                  ? "text-rose-400"
-                                  : "text-fg-subtle hover:text-rose-400",
-                                currentUser ? "cursor-pointer" : "cursor-default"
-                              )}
-                            >
-                              <Heart
-                                className={cn("h-3.5 w-3.5", lk.liked && "fill-current")}
-                                strokeWidth={1.75}
-                              />
-                              {lk.count > 0 && <span>{lk.count}</span>}
-                            </button>
+                            <LikeButton
+                              liked={lk.liked}
+                              count={lk.count}
+                              usernames={lk.usernames}
+                              canLike={Boolean(currentUser)}
+                              lang={lang}
+                              onToggle={(e) => handleToggleLike(e, game)}
+                            />
                           );
                         })()}
                       </div>
@@ -1956,26 +1878,7 @@ export function ShelfExplorer({
                                   {lang === "ru" ? "Также у:" : "Also owns:"}
                                 </span>
                                 {alsoOwns.slice(0, 3).map((fr) => (
-                                  <Link
-                                    key={fr.userId}
-                                    href={`/u/${fr.username}`}
-                                    className="inline-flex items-center gap-1 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
-                                  >
-                                    {fr.avatarUrl ? (
-                                      // eslint-disable-next-line @next/next/no-img-element
-                                      <img
-                                        src={fr.avatarUrl}
-                                        alt={`@${fr.username}`}
-                                        className="h-3.5 w-3.5 rounded-full object-cover"
-                                      />
-                                    ) : (
-                                      <span
-                                        className="h-2.5 w-2.5 rounded-full shrink-0"
-                                        style={{ backgroundColor: fr.avatarColor }}
-                                      />
-                                    )}
-                                    <span className="truncate max-w-[110px]">@{fr.username}</span>
-                                  </Link>
+                                  <FriendChip key={fr.userId} friend={fr} />
                                 ))}
                               </div>
                             )}
@@ -1984,27 +1887,8 @@ export function ShelfExplorer({
                                 <span className="text-[10px] font-medium text-fg-subtle mr-0.5">
                                   {lang === "ru" ? "В вишлисте:" : "Wishlist:"}
                                 </span>
-                                {alsoWishes.slice(0, 2).map((fr) => (
-                                  <Link
-                                    key={fr.userId}
-                                    href={`/u/${fr.username}`}
-                                    className="inline-flex items-center gap-1 rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-fg transition-colors"
-                                  >
-                                    {fr.avatarUrl ? (
-                                      // eslint-disable-next-line @next/next/no-img-element
-                                      <img
-                                        src={fr.avatarUrl}
-                                        alt={`@${fr.username}`}
-                                        className="h-3.5 w-3.5 rounded-full object-cover"
-                                      />
-                                    ) : (
-                                      <span
-                                        className="h-2.5 w-2.5 rounded-full shrink-0"
-                                        style={{ backgroundColor: fr.avatarColor }}
-                                      />
-                                    )}
-                                    <span className="truncate max-w-[110px]">@{fr.username}</span>
-                                  </Link>
+                                {alsoWishes.slice(0, 3).map((fr) => (
+                                  <FriendChip key={fr.userId} friend={fr} />
                                 ))}
                               </div>
                             )}

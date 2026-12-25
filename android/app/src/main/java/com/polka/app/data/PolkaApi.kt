@@ -420,7 +420,7 @@ class PolkaApi(context: Context) {
         }
     }
 
-    suspend fun toggleLike(gameId: Int): Result<Pair<Boolean, Int>> = withContext(Dispatchers.IO) {
+    suspend fun toggleLike(gameId: Int): Result<LikeState> = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder()
                 .url("$baseUrl/api/games/$gameId/like")
@@ -430,7 +430,11 @@ class PolkaApi(context: Context) {
                 if (res.code == 401) error("Sign in to like games")
                 if (!res.isSuccessful) error("Could not save like (${res.code})")
                 val obj = JSONObject(res.body?.string().orEmpty())
-                Pair(obj.optBoolean("liked", false), obj.optInt("likesCount", 0))
+                LikeState(
+                    liked = obj.optBoolean("liked", false),
+                    count = obj.optInt("likesCount", 0),
+                    usernames = PolkaJsonParser.parseStringArray(obj.optJSONArray("likedByUsernames")),
+                )
             }
         }
     }

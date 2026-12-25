@@ -1161,6 +1161,9 @@ export function GameDetailDrawer({
                           if (res.ok) {
                             setEditingFullGame(false);
                             router.refresh();
+                          } else {
+                            const data = await res.json().catch(() => null);
+                            window.alert(data?.error || (lang === "ru" ? "Не удалось сохранить" : "Could not save"));
                           }
                         } finally {
                           setSavingFullGame(false);
@@ -2429,6 +2432,9 @@ export function GameDetailDrawer({
                                               if (res.ok) {
                                                 setEditingExpCoverId(null);
                                                 router.refresh();
+                                              } else {
+                                                const data = await res.json().catch(() => null);
+                                                window.alert(data?.error || (lang === "ru" ? "Не удалось сохранить" : "Could not save"));
                                               }
                                             } finally {
                                               setSavingExpCover(false);

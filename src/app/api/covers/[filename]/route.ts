@@ -17,7 +17,7 @@ export async function GET(
 ) {
   const { filename } = await context.params;
   const safe = path.basename(filename);
-  if (!safe || safe !== filename || !/^c-\d+-\d+\.(jpg|jpeg|png|webp|gif|avif)$/i.test(safe)) {
+  if (!safe || safe !== filename || !/^[cg]-\d+-\d+\.(jpg|jpeg|png|webp|gif|avif)$/i.test(safe)) {
     return NextResponse.json({ error: "Invalid filename" }, { status: 400 });
   }
 

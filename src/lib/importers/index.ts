@@ -1,6 +1,6 @@
 import { fetchBggById, fetchBggExpansions, searchBggXml } from "./bgg";
 import { fetchTeseraGameByAlias, searchTeseraGames, type TeseraGameDetails } from "./tesera";
-import { findFallbackCover, isPlaceholderCover } from "./covers-fallback";
+import { isPlaceholderCover } from "@/lib/covers";
 import { searchWikidataBgg } from "./wikidata";
 import { discoverRulebooksMultiSource } from "./rulebooks";
 import { sanitizeEnRuText } from "@/lib/utils";
@@ -370,22 +370,10 @@ ${(tesera?.descRu || bgg?.descEn || "Добавьте сюда быструю п
     return base ? `${base}…` : undefined;
   };
 
-  let coverUrl = !isPlaceholderCover(bgg?.coverUrl)
-    ? bgg?.coverUrl
-    : !isPlaceholderCover(tesera?.coverUrl)
-      ? tesera?.coverUrl
-      : undefined;
-  if (!coverUrl) {
-    coverUrl = (await findFallbackCover(titleEn, titleRu)) ?? undefined;
-  }
-
-  const rawExpansions = isExpansion ? [] : Array.from(expansionMap.values()).slice(0, 16);
-  const expansions = await Promise.all(
-    rawExpansions.map(async (exp) => {
-      if (!isPlaceholderCover(exp.coverUrl)) return exp;
-      const fallback = await findFallbackCover(exp.titleEn, exp.titleRu);
-      return { ...exp, coverUrl: fallback ?? undefined };
-    })
+  // Covers still missing after this are searched for in the background (cover-worker)
+  const coverUrl = [bgg?.coverUrl, tesera?.coverUrl].find((u) => !isPlaceholderCover(u));
+  const expansions = (isExpansion ? [] : Array.from(expansionMap.values()).slice(0, 16)).map((exp) =>
+    isPlaceholderCover(exp.coverUrl) ? { ...exp, coverUrl: undefined } : exp
   );
 
   return {

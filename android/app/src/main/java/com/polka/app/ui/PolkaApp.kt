@@ -170,6 +170,7 @@ import com.polka.app.data.EventItem
 import com.polka.app.data.ExpansionItem
 import com.polka.app.data.FriendGameStatus
 import com.polka.app.data.GameItem
+import com.polka.app.data.LikeState
 import com.polka.app.data.PolkaApi
 import com.polka.app.data.PolkaUser
 import com.polka.app.data.ReleaseInfo
@@ -869,11 +870,11 @@ fun PolkaApp(
                         onToggleLike = { game ->
                             scope.launch {
                                 api.toggleLike(game.id)
-                                    .onSuccess { (liked, count) ->
+                                    .onSuccess { like ->
                                         payload = payload?.let { p ->
                                             p.copy(
                                                 games = p.games.map {
-                                                    if (it.id == game.id) it.copy(likedByMe = liked, likesCount = count) else it
+                                                    if (it.id == game.id) it.withLike(like) else it
                                                 }
                                             )
                                         }
@@ -1883,6 +1884,8 @@ private fun GameGridCard(
     val (effMin, effMax, playersExpanded) = computeEffectivePlayers(game.minPlayers, game.maxPlayers, ownedExpansions)
     val tColor = playTimeColor(game.playTimeMin)
     val wColor = weightColor(game.weight)
+    var showLikes by remember { mutableStateOf(false) }
+    if (showLikes) LikedByDialog(game) { showLikes = false }
 
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -1938,7 +1941,11 @@ private fun GameGridCard(
                         .align(Alignment.BottomEnd)
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .clickable(onClick = onToggleLike)
+                        .combinedClickable(
+                            onClick = onToggleLike,
+                            onLongClick = { showLikes = true },
+                            onLongClickLabel = tr("Who liked it", "Кому понравилось"),
+                        )
                         .padding(horizontal = 10.dp),
                 ) {
                     val heartTint = when {
@@ -2033,6 +2040,29 @@ private fun GameGridCard(
     }
 }
 
+private fun GameItem.withLike(like: LikeState): GameItem =
+    copy(likedByMe = like.liked, likesCount = like.count, likedByUsernames = like.usernames)
+
+@Composable
+private fun LikedByDialog(game: GameItem, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Liked by", "Понравилось")) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                if (game.likedByUsernames.isEmpty()) {
+                    Text(tr("No likes yet", "Пока никому"))
+                }
+                game.likedByUsernames.forEach { Text("@$it", style = MaterialTheme.typography.bodyLarge) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Close", "Закрыть")) } },
+    )
+}
+
 private fun FriendGameStatus.shortLabel(): String =
     if (username.startsWith("tg_") && displayName.isNotBlank()) displayName else "@$username"
 
@@ -2054,14 +2084,14 @@ private fun FriendStatusCompactRow(friendsStatus: List<FriendGameStatus>) {
                     Icons.Default.Inventory2,
                     contentDescription = tr("Owned by friends", "Есть у друзей"),
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(14.dp),
                 )
                 owned.take(3).forEach { friend ->
                     UserAvatar(
                         avatarUrl = friend.avatarUrl,
                         displayName = friend.displayName.ifBlank { friend.username },
                         avatarColor = friend.avatarColor,
-                        size = 16.dp,
+                        size = 24.dp,
                         active = true,
                     )
                 }
@@ -2083,14 +2113,14 @@ private fun FriendStatusCompactRow(friendsStatus: List<FriendGameStatus>) {
                     Icons.Default.Bookmark,
                     contentDescription = tr("In friends' wishlist", "В вишлисте у друзей"),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(14.dp),
                 )
                 wished.take(3).forEach { friend ->
                     UserAvatar(
                         avatarUrl = friend.avatarUrl,
                         displayName = friend.displayName.ifBlank { friend.username },
                         avatarColor = friend.avatarColor,
-                        size = 16.dp,
+                        size = 24.dp,
                         active = false,
                     )
                 }
@@ -2134,13 +2164,13 @@ private fun FriendStatusDetailRow(friendsStatus: List<FriendGameStatus>) {
                         if (isOwned) Icons.Default.Inventory2 else Icons.Default.Bookmark,
                         contentDescription = if (isOwned) tr("Owns", "Есть") else tr("Wishlist", "Вишлист"),
                         tint = if (isOwned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(14.dp),
                     )
                     UserAvatar(
                         avatarUrl = friend.avatarUrl,
                         displayName = friend.displayName.ifBlank { friend.username },
                         avatarColor = friend.avatarColor,
-                        size = 16.dp,
+                        size = 28.dp,
                         active = isOwned,
                     )
                     Text(
@@ -3471,26 +3501,40 @@ private fun GameDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            api.toggleLike(game.id)
-                                .onSuccess { (liked, count) ->
-                                    onGameUpdated(game.copy(likedByMe = liked, likesCount = count))
-                                }
-                                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
-                        }
-                    },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                var showLikes by remember { mutableStateOf(false) }
+                if (showLikes) LikedByDialog(game) { showLikes = false }
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    color = MaterialTheme.colorScheme.surface,
                 ) {
-                    Icon(
-                        if (game.likedByMe) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Like",
-                        modifier = Modifier.size(16.dp),
-                        tint = if (game.likedByMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("${game.likesCount}")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
+                            .combinedClickable(
+                                onClick = {
+                                    scope.launch {
+                                        api.toggleLike(game.id)
+                                            .onSuccess { like -> onGameUpdated(game.withLike(like)) }
+                                            .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                                    }
+                                },
+                                onLongClick = { showLikes = true },
+                                onLongClickLabel = tr("Who liked it", "Кому понравилось"),
+                            )
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        Icon(
+                            if (game.likedByMe) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = "Like",
+                            modifier = Modifier.size(16.dp),
+                            tint = if (game.likedByMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("${game.likesCount}")
+                    }
                 }
 
                 // Proper Play Count Stepper with Decrement & Increment!

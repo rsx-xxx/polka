@@ -2975,6 +2975,83 @@ export function GameDetailDrawer({
 
                 if (!hasAnySleeves && !loadingSleeves && !isOwner) return null;
 
+                const singleSleeve =
+                  !loadingSleeves &&
+                  expWithSleeves.length === 0 &&
+                  baseSleeves.length === 1
+                    ? baseSleeves[0]
+                    : null;
+                const isSingleLine = singleSleeve !== null && editingSleevesTargetId !== game.id;
+
+                const ownerSleeveActions = isOwner && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {(game.bggId || game.expansions.some((e) => e.bggId)) && (
+                      <button
+                        type="button"
+                        onClick={handleSyncSleevesFromBgg}
+                        disabled={syncingSleeves}
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 text-[11px] text-fg-muted hover:border-accent/60 hover:text-fg disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw
+                          className={cn("h-3 w-3", syncingSleeves && "animate-spin")}
+                          strokeWidth={1.75}
+                        />
+                        {syncingSleeves
+                          ? lang === "ru"
+                            ? "Синхр..."
+                            : "Syncing..."
+                          : "BGG"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (editingSleevesTargetId === game.id) {
+                          setEditingSleevesTargetId(null);
+                        } else {
+                          setSleevesExpanded(true);
+                          openSleevesEditor(game.id);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 text-[11px] text-fg-muted hover:border-accent/60 hover:text-fg cursor-pointer"
+                    >
+                      {editingSleevesTargetId === game.id
+                        ? lang === "ru"
+                          ? "Отмена"
+                          : "Cancel"
+                        : lang === "ru"
+                          ? "Ред."
+                          : "Edit"}
+                    </button>
+                  </div>
+                );
+
+                if (isSingleLine) {
+                  const lbl = labelSleeveSize(singleSleeve.widthMm, singleSleeve.heightMm, lang);
+                  return (
+                    <section className="rounded-xl border border-border-strong bg-surface p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <h3 className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-fg-subtle shrink-0">
+                            <RectangleVertical className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+                            {lang === "ru" ? "Протекторы" : "Card Sleeves"}
+                          </h3>
+                          <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-2 py-0.5 font-mono text-[11px] text-fg tabular-nums">
+                            <span className="font-medium">
+                              {formatMm(singleSleeve.widthMm)}×{formatMm(singleSleeve.heightMm)} mm
+                            </span>
+                            {lbl && <span className="text-fg-subtle">· {lbl}</span>}
+                            <span className="rounded bg-accent-muted px-1.5 py-px text-[10px] font-semibold text-accent">
+                              {singleSleeve.count} {lang === "ru" ? "шт" : "cards"}
+                            </span>
+                          </span>
+                        </div>
+                        {ownerSleeveActions}
+                      </div>
+                    </section>
+                  );
+                }
+
                 return (
                   <section className="rounded-xl border border-border-strong bg-surface p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2994,45 +3071,7 @@ export function GameDetailDrawer({
                           <ChevronRight className="h-4 w-4 text-fg-subtle shrink-0" strokeWidth={1.75} />
                         )}
                       </button>
-                      {isOwner && sleevesExpanded && (
-                        <div className="flex items-center gap-1.5">
-                          {(game.bggId || game.expansions.some((e) => e.bggId)) && (
-                            <button
-                              type="button"
-                              onClick={handleSyncSleevesFromBgg}
-                              disabled={syncingSleeves}
-                              className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 text-[11px] text-fg-muted hover:border-accent/60 hover:text-fg disabled:opacity-50 cursor-pointer"
-                            >
-                              <RefreshCw
-                                className={cn("h-3 w-3", syncingSleeves && "animate-spin")}
-                                strokeWidth={1.75}
-                              />
-                              {syncingSleeves
-                                ? lang === "ru"
-                                  ? "Синхр..."
-                                  : "Syncing..."
-                                : "BGG"}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              editingSleevesTargetId === game.id
-                                ? setEditingSleevesTargetId(null)
-                                : openSleevesEditor(game.id)
-                            }
-                            className="inline-flex items-center gap-1 rounded-md border border-border bg-bg px-2 py-0.5 text-[11px] text-fg-muted hover:border-accent/60 hover:text-fg cursor-pointer"
-                          >
-                            {editingSleevesTargetId === game.id
-                              ? lang === "ru"
-                                ? "Отмена"
-                                : "Cancel"
-                              : lang === "ru"
-                                ? "Ред."
-                                : "Edit"}
-                          </button>
-                        </div>
-                      )}
+                      {sleevesExpanded && ownerSleeveActions}
                     </div>
 
                     {sleevesExpanded && (

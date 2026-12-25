@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import { LangFlag } from "@/components/lang-flag";
-import { FriendsSettingsSection } from "@/components/friends-settings-section";
 import { AndroidConnectCard } from "@/components/android-connect-card";
 import type { PublicUser } from "@/lib/auth";
 import { TelegramLoginButton } from "@/components/telegram-login-button";
@@ -65,6 +64,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
   const [bggUsername, setBggUsername] = useState(user.bggUsername || "");
   const [bggSyncing, setBggSyncing] = useState(false);
   const [bggMsg, setBggMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isPublic, setIsPublic] = useState(Boolean(user.isPublic));
   const [notifyTgComments, setNotifyTgComments] = useState(Boolean(user.notifyTelegramComments));
   const [hideOtherComments, setHideOtherComments] = useState(Boolean(user.hideOtherComments));
   const [tgLinked, setTgLinked] = useState(Boolean(user.telegramLinked));
@@ -353,8 +353,17 @@ export function AccountSettings({ user }: { user: PublicUser }) {
         </div>
       </div>
 
-      {/* Section 0: Language Preference */}
-      <section className="rounded-xl border border-border bg-surface p-5 sm:p-6 flex items-center justify-between gap-4">
+      {/* Block 01: Profile & Language */}
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 px-1">
+          <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+          <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-fg-subtle">
+            {lang === "ru" ? "01 · Профиль и язык" : "01 · Profile & Language"}
+          </span>
+        </div>
+
+        {/* Language Preference */}
+        <section className="rounded-xl border border-border bg-surface p-5 sm:p-6 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <Languages className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
           <div>
@@ -508,170 +517,265 @@ export function AccountSettings({ user }: { user: PublicUser }) {
           </div>
         </form>
       </section>
+      </div>
 
-      {/* Section 2: Passkeys (Touch ID / Face ID) */}
-      <section className="rounded-xl border border-border bg-surface p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Fingerprint className="h-4 w-4 text-accent" strokeWidth={1.75} />
-            <h2 className="text-sm font-semibold text-fg">
-              {lang === "ru" ? "Passkeys (Touch ID / Face ID)" : "Passkeys (Touch ID / Face ID)"}
-            </h2>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={addingKey}
-              onClick={() => handleAddPasskey("any")}
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
-            >
-              {addingKey ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Fingerprint className="h-3.5 w-3.5" />
-              )}
-              <span>{lang === "ru" ? "Это устройство" : "This device"}</span>
-            </button>
-            <button
-              type="button"
-              disabled={addingKey}
-              onClick={() => handleAddPasskey("cross-platform")}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
-            >
-              <QrCode className="h-3.5 w-3.5 text-accent" />
-              <span>{lang === "ru" ? "Телефон (QR)" : "Phone (QR)"}</span>
-            </button>
-          </div>
+      {/* Block 02: Authentication & Security (all auth settings in one block) */}
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 px-1">
+          <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+          <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-fg-subtle">
+            {lang === "ru" ? "02 · Авторизация и безопасность" : "02 · Authentication & Security"}
+          </span>
         </div>
 
-        {keyMsg && (
-          <p className={keyMsg.ok ? "text-xs text-success" : "text-xs text-danger"}>
-            {keyMsg.text}
-          </p>
-        )}
+        <section className="rounded-xl border border-border bg-surface p-5 sm:p-6 space-y-6">
+          {/* Passkeys (Touch ID / Face ID) */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Fingerprint className="h-4 w-4 text-accent" strokeWidth={1.75} />
+                <h2 className="text-sm font-semibold text-fg">
+                  {lang === "ru" ? "Passkeys (Touch ID / Face ID)" : "Passkeys (Touch ID / Face ID)"}
+                </h2>
+              </div>
 
-        {loadingKeys ? (
-          <p className="text-xs text-fg-subtle py-2">Loading…</p>
-        ) : passkeys.length === 0 ? (
-          <p className="text-xs text-fg-muted py-2">
-            {lang === "ru"
-              ? "Пока нет привязанных Passkey. Добавьте Touch ID или Face ID для быстрого входа без пароля."
-              : "No passkeys registered yet. Add Touch ID or Face ID for instant one-tap sign-in."}
-          </p>
-        ) : (
-          <div className="divide-y divide-border rounded-lg border border-border bg-bg">
-            {passkeys.map((pk) => (
-              <div
-                key={pk.id}
-                className="flex items-center justify-between gap-3 px-3.5 py-3"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-fg truncate">{pk.deviceName}</p>
-                  <p className="font-mono text-[11px] text-fg-subtle">
-                    {new Date(pk.createdAt).toLocaleDateString(
-                      lang === "ru" ? "ru-RU" : "en-US",
-                      { month: "short", day: "numeric", year: "numeric" }
-                    )}
-                    {" · "}
-                    {pk.id.slice(0, 12)}…
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handleDeletePasskey(pk.id)}
-                  className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs text-fg-muted hover:border-danger hover:text-danger cursor-pointer transition-colors"
+                  disabled={addingKey}
+                  onClick={() => handleAddPasskey("any")}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>{lang === "ru" ? "Удалить" : "Delete"}</span>
+                  {addingKey ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Fingerprint className="h-3.5 w-3.5" />
+                  )}
+                  <span>{lang === "ru" ? "Это устройство" : "This device"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={addingKey}
+                  onClick={() => handleAddPasskey("cross-platform")}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
+                >
+                  <QrCode className="h-3.5 w-3.5 text-accent" />
+                  <span>{lang === "ru" ? "Телефон (QR)" : "Phone (QR)"}</span>
                 </button>
               </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Section 3: Change Password */}
-      <section className="rounded-xl border border-border bg-surface p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-accent" strokeWidth={1.75} />
-          <h2 className="text-sm font-semibold text-fg">
-            {lang === "ru" ? "Сменить пароль" : "Change Password"}
-          </h2>
-        </div>
-
-        <form onSubmit={handleChangePassword} className="space-y-4">
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-fg-muted">
-              {lang === "ru" ? "Текущий пароль" : "Current password"}
-            </label>
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-fg-muted">
-                {lang === "ru" ? "Новый пароль (от 8 символов)" : "New password (8+ chars)"}
-              </label>
-              <input
-                required
-                minLength={8}
-                type="password"
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
-              />
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-fg-muted">
-                {lang === "ru" ? "Повторите пароль" : "Confirm new password"}
-              </label>
-              <input
-                required
-                minLength={8}
-                type="password"
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            {pwMsg ? (
-              <span className={pwMsg.ok ? "text-xs text-success" : "text-xs text-danger"}>
-                {pwMsg.text}
-              </span>
-            ) : (
-              <span />
+            {keyMsg && (
+              <p className={keyMsg.ok ? "text-xs text-success" : "text-xs text-danger"}>
+                {keyMsg.text}
+              </p>
             )}
+
+            {loadingKeys ? (
+              <p className="text-xs text-fg-subtle py-2">Loading…</p>
+            ) : passkeys.length === 0 ? (
+              <p className="text-xs text-fg-muted py-2">
+                {lang === "ru"
+                  ? "Пока нет привязанных Passkey. Добавьте Touch ID или Face ID для быстрого входа без пароля."
+                  : "No passkeys registered yet. Add Touch ID or Face ID for instant one-tap sign-in."}
+              </p>
+            ) : (
+              <div className="divide-y divide-border rounded-lg border border-border bg-bg">
+                {passkeys.map((pk) => (
+                  <div
+                    key={pk.id}
+                    className="flex items-center justify-between gap-3 px-3.5 py-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-fg truncate">{pk.deviceName}</p>
+                      <p className="font-mono text-[11px] text-fg-subtle">
+                        {new Date(pk.createdAt).toLocaleDateString(
+                          lang === "ru" ? "ru-RU" : "en-US",
+                          { month: "short", day: "numeric", year: "numeric" }
+                        )}
+                        {" · "}
+                        {pk.id.slice(0, 12)}…
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePasskey(pk.id)}
+                      className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs text-fg-muted hover:border-danger hover:text-danger cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{lang === "ru" ? "Удалить" : "Delete"}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Change Password */}
+          <div className="border-t border-border pt-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-accent" strokeWidth={1.75} />
+              <h2 className="text-sm font-semibold text-fg">
+                {lang === "ru" ? "Сменить пароль" : "Change Password"}
+              </h2>
+            </div>
+
+            <form onSubmit={handleChangePassword} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-fg-muted">
+                  {lang === "ru" ? "Текущий пароль" : "Current password"}
+                </label>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-fg-muted">
+                    {lang === "ru" ? "Новый пароль (от 8 символов)" : "New password (8+ chars)"}
+                  </label>
+                  <input
+                    required
+                    minLength={8}
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-fg-muted">
+                    {lang === "ru" ? "Повторите пароль" : "Confirm new password"}
+                  </label>
+                  <input
+                    required
+                    minLength={8}
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                {pwMsg ? (
+                  <span className={pwMsg.ok ? "text-xs text-success" : "text-xs text-danger"}>
+                    {pwMsg.text}
+                  </span>
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="submit"
+                  disabled={pwBusy}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-4 py-2 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
+                >
+                  {pwBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>{lang === "ru" ? "Обновить пароль" : "Update password"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Telegram Login Link */}
+          <div className="border-t border-border pt-5 space-y-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <TelegramLogo className="h-4 w-4 shrink-0" />
+                <h2 className="text-sm font-semibold text-fg">Telegram</h2>
+              </div>
+              <p className="text-xs text-fg-subtle">
+                {tgLinked
+                  ? lang === "ru"
+                    ? "Ваш Telegram-аккаунт уже привязан — синхронизация работает на всех устройствах."
+                    : "Your Telegram account is linked and synced across devices."
+                  : lang === "ru"
+                    ? "Привяжите Telegram, чтобы входить в 1 клик, получать уведомления и отслеживать опросы игротек."
+                    : "Link Telegram for 1-click login, comment alerts, and Game Night poll tracking."}
+              </p>
+            </div>
+            {tgLinked ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-bg px-3.5 py-2.5">
+                <span className="text-xs font-medium text-success">
+                  ✓ {lang === "ru" ? "Telegram подключён" : "Telegram connected"}
+                </span>
+                <button
+                  type="button"
+                  disabled={unlinkingTg}
+                  onClick={async () => {
+                    setUnlinkingTg(true);
+                    try {
+                      const res = await fetch("/api/auth/telegram", { method: "DELETE" });
+                      if (res.ok) {
+                        setTgLinked(false);
+                        router.refresh();
+                      }
+                    } finally {
+                      setUnlinkingTg(false);
+                    }
+                  }}
+                  className="rounded-md border border-border px-2.5 py-1 text-xs text-fg-muted hover:border-danger hover:text-danger cursor-pointer disabled:opacity-50"
+                >
+                  {lang === "ru" ? "Отвязать" : "Unlink"}
+                </button>
+              </div>
+            ) : (
+              <TelegramLoginButton mode="link" />
+            )}
+          </div>
+
+          {/* Session / Sign Out */}
+          <div className="border-t border-border pt-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <LogOut className="h-4 w-4 text-fg-muted shrink-0" strokeWidth={1.75} />
+                <h2 className="text-sm font-semibold text-fg">
+                  {lang === "ru" ? "Сессия" : "Session"}
+                </h2>
+              </div>
+              <p className="text-xs text-fg-subtle">
+                {lang === "ru"
+                  ? `Вы вошли как @${user.username}`
+                  : `Signed in as @${user.username}`}
+              </p>
+            </div>
             <button
-              type="submit"
-              disabled={pwBusy}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-4 py-2 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
+              type="button"
+              onClick={async () => {
+                await fetch("/api/auth/session", { method: "DELETE" });
+                router.push("/login");
+                router.refresh();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-danger/40 bg-bg px-4 py-2 text-xs font-medium text-danger hover:bg-danger/10 cursor-pointer transition-colors"
             >
-              {pwBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>{lang === "ru" ? "Обновить пароль" : "Update password"}</span>
+              <span>{lang === "ru" ? "Выйти" : "Sign out"}</span>
             </button>
           </div>
-        </form>
-      </section>
+        </section>
+      </div>
 
-      <FriendsSettingsSection initialIsPublic={Boolean(user.isPublic)} />
+      {/* Block 03: Devices & Integrations */}
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 px-1">
+          <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+          <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-fg-subtle">
+            {lang === "ru" ? "03 · Устройства и интеграции" : "03 · Devices & Integrations"}
+          </span>
+        </div>
 
-      <AndroidConnectCard />
+        <AndroidConnectCard />
 
       {/* BoardGameGeek Account Sync */}
       <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
@@ -708,24 +812,67 @@ export function AccountSettings({ user }: { user: PublicUser }) {
           </p>
         )}
       </section>
+      </div>
 
-      {/* Notifications & Comment Privacy */}
-      <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Bell className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
-            <h2 className="text-sm font-semibold text-fg">
-              {lang === "ru" ? "Уведомления и приватность комментариев" : "Notifications & Comment Privacy"}
-            </h2>
-          </div>
-          <p className="text-xs text-fg-subtle">
-            {lang === "ru"
-              ? "Управляйте уведомлениями в Telegram и видимостью комментариев на вашей полке."
-              : "Control Telegram comment alerts and who can see comments on your board."}
-          </p>
+      {/* Block 04: Privacy & Notifications */}
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 px-1">
+          <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+          <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-fg-subtle">
+            {lang === "ru" ? "04 · Приватность и уведомления" : "04 · Privacy & Notifications"}
+          </span>
         </div>
 
-        <label className="flex items-start justify-between gap-4 cursor-pointer">
+        <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Bell className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
+              <h2 className="text-sm font-semibold text-fg">
+                {lang === "ru" ? "Приватность и уведомления" : "Privacy & Notifications"}
+              </h2>
+            </div>
+            <p className="text-xs text-fg-subtle">
+              {lang === "ru"
+                ? "Управляйте видимостью полки, уведомлениями в Telegram и комментариями."
+                : "Control shelf visibility, Telegram comment alerts, and comment privacy."}
+            </p>
+          </div>
+
+          <label className="flex items-start justify-between gap-4 cursor-pointer">
+            <div className="space-y-0.5">
+              <div className="text-xs font-medium text-fg">
+                {lang === "ru" ? "Публичная полка" : "Public shelf"}
+              </div>
+              <div className="text-[11px] text-fg-subtle">
+                {lang === "ru"
+                  ? "Разрешить просмотр вашей полки всем по ссылке, а не только друзьям."
+                  : "Allow anyone with the link to view your shelf, not only friends."}
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={isPublic}
+              disabled={savingPrefs}
+              onChange={async (e) => {
+                const next = e.target.checked;
+                setIsPublic(next);
+                setSavingPrefs(true);
+                try {
+                  await fetch("/api/auth/session", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ isPublic: next }),
+                  });
+                  router.refresh();
+                } finally {
+                  setSavingPrefs(false);
+                }
+              }}
+              className="mt-0.5 h-4 w-4 accent-[var(--accent)] cursor-pointer"
+            />
+          </label>
+
+          <label className="flex items-start justify-between gap-4 pt-3 border-t border-border cursor-pointer">
           <div className="space-y-0.5">
             <div className="text-xs font-medium text-fg">
               {lang === "ru"
@@ -796,82 +943,8 @@ export function AccountSettings({ user }: { user: PublicUser }) {
             className="mt-0.5 h-4 w-4 accent-[var(--accent)] cursor-pointer"
           />
         </label>
-      </section>
-
-      {/* Telegram Sync */}
-      <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <TelegramLogo className="h-4 w-4 shrink-0" />
-            <h2 className="text-sm font-semibold text-fg">Telegram</h2>
-          </div>
-          <p className="text-xs text-fg-subtle">
-            {tgLinked
-              ? lang === "ru"
-                ? "Ваш Telegram-аккаунт уже привязан — синхронизация работает на всех устройствах."
-                : "Your Telegram account is linked and synced across devices."
-              : lang === "ru"
-                ? "Привяжите Telegram, чтобы входить в 1 клик, получать уведомления и отслеживать опросы игротек."
-                : "Link Telegram for 1-click login, comment alerts, and Game Night poll tracking."}
-          </p>
-        </div>
-        {tgLinked ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-bg px-3.5 py-2.5">
-            <span className="text-xs font-medium text-success">
-              ✓ {lang === "ru" ? "Telegram подключён" : "Telegram connected"}
-            </span>
-            <button
-              type="button"
-              disabled={unlinkingTg}
-              onClick={async () => {
-                setUnlinkingTg(true);
-                try {
-                  const res = await fetch("/api/auth/telegram", { method: "DELETE" });
-                  if (res.ok) {
-                    setTgLinked(false);
-                    router.refresh();
-                  }
-                } finally {
-                  setUnlinkingTg(false);
-                }
-              }}
-              className="rounded-md border border-border px-2.5 py-1 text-xs text-fg-muted hover:border-danger hover:text-danger cursor-pointer disabled:opacity-50"
-            >
-              {lang === "ru" ? "Отвязать" : "Unlink"}
-            </button>
-          </div>
-        ) : (
-          <TelegramLoginButton mode="link" />
-        )}
-      </section>
-
-      {/* Sign Out */}
-      <section className="rounded-xl border border-border bg-surface p-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <LogOut className="h-4 w-4 text-fg-muted shrink-0" strokeWidth={1.75} />
-            <h2 className="text-sm font-semibold text-fg">
-              {lang === "ru" ? "Сессия" : "Session"}
-            </h2>
-          </div>
-          <p className="text-xs text-fg-subtle">
-            {lang === "ru"
-              ? `Вы вошли как @${user.username}`
-              : `Signed in as @${user.username}`}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={async () => {
-            await fetch("/api/auth/session", { method: "DELETE" });
-            router.push("/login");
-            router.refresh();
-          }}
-          className="inline-flex items-center gap-1.5 rounded-md border border-danger/40 bg-bg px-4 py-2 text-xs font-medium text-danger hover:bg-danger/10 cursor-pointer transition-colors"
-        >
-          <span>{lang === "ru" ? "Выйти" : "Sign out"}</span>
-        </button>
-      </section>
+        </section>
+      </div>
     </div>
   );
 }

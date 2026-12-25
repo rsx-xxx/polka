@@ -13,6 +13,7 @@ import {
 } from "@/lib/telegram";
 import { needsWebRelink, RELINK_ERROR } from "@/lib/telegram-accounts";
 import { isTelegramOidcConfigured } from "@/lib/telegram-oidc";
+import { canRemoveAuthMethod } from "@/lib/recovery";
 
 const AVATAR_COLORS = ["#E5A94C", "#60A5FA", "#4ADE80", "#F472B6", "#FB923C", "#A78BFA", "#2DD4BF"];
 
@@ -160,6 +161,12 @@ export async function POST(req: Request) {
 export async function DELETE() {
   const current = await getCurrentUser();
   if (!current) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!canRemoveAuthMethod(current.id, "telegram")) {
+    return NextResponse.json(
+      { error: "Add a passkey before unlinking Telegram so you don't lose access." },
+      { status: 400 }
+    );
+  }
   db.update(users)
     .set({ telegramId: null })
     .where(eq(users.id, current.id))

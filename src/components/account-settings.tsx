@@ -7,7 +7,6 @@ import { startRegistration } from "@simplewebauthn/browser";
 import {
   ArrowLeft,
   Fingerprint,
-  KeyRound,
   Trash2,
   User as UserIcon,
   ImagePlus,
@@ -23,6 +22,7 @@ import {
 import { useUI } from "@/lib/i18n";
 import { LangFlag } from "@/components/lang-flag";
 import { AndroidConnectCard } from "@/components/android-connect-card";
+import { RecoverySettingsSection } from "@/components/recovery-settings-section";
 import type { PublicUser } from "@/lib/auth";
 import { TelegramLoginButton } from "@/components/telegram-login-button";
 import { BggLogo, TelegramLogo } from "@/components/brand-icons";
@@ -46,18 +46,13 @@ export function AccountSettings({ user }: { user: PublicUser }) {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarErr, setAvatarErr] = useState<string | null>(null);
 
-  // Password state
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [pwBusy, setPwBusy] = useState(false);
-  const [pwMsg, setPwMsg] = useState<{ ok: boolean; text: string } | null>(null);
-
   // Passkeys state
   const [passkeys, setPasskeys] = useState<PasskeyItem[]>([]);
   const [loadingKeys, setLoadingKeys] = useState(true);
   const [addingKey, setAddingKey] = useState(false);
   const [keyMsg, setKeyMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [tgErr, setTgErr] = useState<string | null>(null);
+  const [recoveredNotice, setRecoveredNotice] = useState(false);
 
   // App update check state
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -151,6 +146,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
 
   useEffect(() => {
     loadPasskeys();
+    if (new URLSearchParams(window.location.search).get("recovered") === "1") setRecoveredNotice(true);
   }, []);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -241,43 +237,6 @@ export function AccountSettings({ user }: { user: PublicUser }) {
     }
   };
 
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwMsg(null);
-    if (newPassword !== confirmPassword) {
-      setPwMsg({
-        ok: false,
-        text: lang === "ru" ? "Пароли не совпадают" : "Passwords do not match",
-      });
-      return;
-    }
-    setPwBusy(true);
-    try {
-      const res = await fetch("/api/auth/session", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentPassword: currentPassword || undefined,
-          newPassword,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setPwMsg({ ok: false, text: data.error || "Could not update password" });
-        return;
-      }
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setPwMsg({
-        ok: true,
-        text: lang === "ru" ? "Пароль обновлён" : "Password updated",
-      });
-    } finally {
-      setPwBusy(false);
-    }
-  };
-
   const handleAddPasskey = async (mode: "any" | "cross-platform" = "any") => {
     setAddingKey(true);
     setKeyMsg(null);
@@ -352,6 +311,14 @@ export function AccountSettings({ user }: { user: PublicUser }) {
           </h1>
         </div>
       </div>
+
+      {recoveredNotice && (
+        <div className="rounded-xl border border-accent bg-surface p-4 text-xs text-fg">
+          {lang === "ru"
+            ? "Доступ восстановлен. Добавьте Passkey или привяжите Telegram ниже, чтобы не потерять вход."
+            : "Account recovered. Add a Passkey or link Telegram below so you keep access."}
+        </div>
+      )}
 
       {/* Block 01: Profile & Language */}
       <div className="space-y-4">
@@ -791,83 +758,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
             )}
           </div>
 
-          {/* Change Password */}
-          <div className="border-t border-border pt-5 space-y-4">
-            <div className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4 text-accent" strokeWidth={1.75} />
-              <h2 className="text-sm font-semibold text-fg">
-                {lang === "ru" ? "Сменить пароль" : "Change Password"}
-              </h2>
-            </div>
-
-            <form onSubmit={handleChangePassword} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-fg-muted">
-                  {lang === "ru" ? "Текущий пароль" : "Current password"}
-                </label>
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-fg-muted">
-                    {lang === "ru" ? "Новый пароль (от 8 символов)" : "New password (8+ chars)"}
-                  </label>
-                  <input
-                    required
-                    minLength={8}
-                    type="password"
-                    autoComplete="new-password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-fg-muted">
-                    {lang === "ru" ? "Повторите пароль" : "Confirm new password"}
-                  </label>
-                  <input
-                    required
-                    minLength={8}
-                    type="password"
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-border-strong"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                {pwMsg ? (
-                  <span className={pwMsg.ok ? "text-xs text-success" : "text-xs text-danger"}>
-                    {pwMsg.text}
-                  </span>
-                ) : (
-                  <span />
-                )}
-                <button
-                  type="submit"
-                  disabled={pwBusy}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-bg px-4 py-2 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
-                >
-                  {pwBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>{lang === "ru" ? "Обновить пароль" : "Update password"}</span>
-                </button>
-              </div>
-            </form>
-          </div>
+          <RecoverySettingsSection isAdmin={Boolean(user.isAdmin)} />
 
           {/* Telegram Login Link */}
           <div className="border-t border-border pt-5 space-y-3">
@@ -896,11 +787,15 @@ export function AccountSettings({ user }: { user: PublicUser }) {
                   disabled={unlinkingTg}
                   onClick={async () => {
                     setUnlinkingTg(true);
+                    setTgErr(null);
                     try {
                       const res = await fetch("/api/auth/telegram", { method: "DELETE" });
                       if (res.ok) {
                         setTgLinked(false);
                         router.refresh();
+                      } else {
+                        const data = await res.json().catch(() => ({}));
+                        setTgErr(data.error || "Could not unlink Telegram");
                       }
                     } finally {
                       setUnlinkingTg(false);
@@ -914,6 +809,7 @@ export function AccountSettings({ user }: { user: PublicUser }) {
             ) : (
               <TelegramLoginButton mode="link" />
             )}
+            {tgErr && <p className="text-xs text-danger">{tgErr}</p>}
           </div>
 
           {/* Session / Sign Out */}

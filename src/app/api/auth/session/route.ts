@@ -3,7 +3,8 @@ import { z } from "zod";
 import { and, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { verifyPassword, hashPassword } from "@/lib/password";
+import { verifyPassword } from "@/lib/password";
+import { hasPasswordlessMethod } from "@/lib/recovery";
 import {
   createSession,
   setSessionCookie,
@@ -12,14 +13,10 @@ import {
   toPublicUser,
 } from "@/lib/auth";
 
-const loginSchema = z.object({
-  username: z.string().trim().min(2).max(32),
-  password: z.string().min(6).max(128),
-});
-
 const RESERVED_USERNAMES = new Set([
   "login",
   "join",
+  "recover",
   "api",
   "night",
   "games",
@@ -34,23 +31,28 @@ export async function GET() {
   return NextResponse.json({ user });
 }
 
+const loginSchema = z.object({
+  username: z.string().trim().min(2).max(32),
+  password: z.string().min(6).max(128),
+});
+
+/** Legacy password sign-in, only for accounts that have no Telegram or passkey yet. */
 export async function POST(req: Request) {
   try {
     const body = loginSchema.parse(await req.json());
-    const normalized = body.username.toLowerCase();
-    const user = db.select().from(users).where(eq(users.username, normalized)).get();
-
+    const user = db.select().from(users).where(eq(users.username, body.username.toLowerCase())).get();
     const valid = await verifyPassword(body.password, user?.passwordHash);
     if (!user || !valid) {
+      return NextResponse.json({ error: "Invalid username or password" }, { status: 401 });
+    }
+    if (hasPasswordlessMethod(user.id)) {
       return NextResponse.json(
-        { error: "Invalid username or password" },
-        { status: 401 }
+        { error: "Password sign-in is disabled. Use Passkey, Telegram, or a recovery code." },
+        { status: 403 }
       );
     }
-
     const { token, expiresAt } = createSession(user.id);
     await setSessionCookie(token, expiresAt);
-
     return NextResponse.json({ user: toPublicUser(user) });
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -73,8 +75,6 @@ const patchAccountSchema = z.object({
   notifyTelegramComments: z.boolean().optional(),
   hideOtherComments: z.boolean().optional(),
   isPublic: z.boolean().optional(),
-  currentPassword: z.string().min(1).max(128).optional(),
-  newPassword: z.string().min(8, "Password must be at least 8 characters").max(128).optional(),
 });
 
 export async function PATCH(req: Request) {
@@ -114,19 +114,6 @@ export async function PATCH(req: Request) {
     }
     if (body.isPublic !== undefined) {
       updates.isPublic = body.isPublic;
-    }
-
-    if (body.newPassword) {
-      if (fullUser.passwordHash) {
-        if (!body.currentPassword) {
-          return NextResponse.json({ error: "Current password is required" }, { status: 400 });
-        }
-        const ok = await verifyPassword(body.currentPassword, fullUser.passwordHash);
-        if (!ok) {
-          return NextResponse.json({ error: "Current password is incorrect" }, { status: 400 });
-        }
-      }
-      updates.passwordHash = await hashPassword(body.newPassword);
     }
 
     if (Object.keys(updates).length > 0) {

@@ -3,6 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { passkeys } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { canRemoveAuthMethod } from "@/lib/recovery";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -38,6 +39,13 @@ export async function DELETE(req: Request) {
     .get();
   if (!existing) {
     return NextResponse.json({ error: "Passkey not found" }, { status: 404 });
+  }
+
+  if (!canRemoveAuthMethod(user.id, "passkey")) {
+    return NextResponse.json(
+      { error: "Link Telegram or add another passkey before deleting your last passkey." },
+      { status: 400 }
+    );
   }
 
   db.delete(passkeys)

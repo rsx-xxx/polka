@@ -4,7 +4,7 @@ import React, { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startRegistration } from "@simplewebauthn/browser";
-import { Fingerprint, ArrowRight, Loader2 } from "lucide-react";
+import { Fingerprint, Loader2 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import { SignInForm } from "@/components/sign-in-form";
 import { TelegramLoginButton } from "@/components/telegram-login-button";
@@ -20,7 +20,6 @@ export default function JoinInvitePage({
 
   const [mode, setMode] = useState<"register" | "login">("register");
   const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
   const [createdUsername, setCreatedUsername] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +41,6 @@ export default function JoinInvitePage({
         body: JSON.stringify({
           username,
           displayName: username.trim(),
-          password,
           inviteCode: code,
         }),
       });
@@ -59,27 +57,28 @@ export default function JoinInvitePage({
 
   const handleBindPasskeyAndEnter = async () => {
     setBusy(true);
+    setError(null);
     try {
       const optRes = await fetch("/api/auth/passkey/register-options", { method: "POST" });
-      if (optRes.ok) {
-        const { options, challengeId } = await optRes.json();
-        const attResp = await startRegistration({ optionsJSON: options });
-        await fetch("/api/auth/passkey/register-verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            response: attResp,
-            challengeId,
-            deviceName: navigator.platform || "Passkey",
-          }),
-        });
-      }
-    } catch {
-      // User can always add a passkey later from the top bar
-    } finally {
-      setBusy(false);
+      if (!optRes.ok) throw new Error("Could not start passkey setup");
+      const { options, challengeId } = await optRes.json();
+      const response = await startRegistration({ optionsJSON: options });
+      const verRes = await fetch("/api/auth/passkey/register-verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ response, challengeId, deviceName: navigator.platform || "Passkey" }),
+      });
+      if (!verRes.ok) throw new Error("Could not save passkey");
       router.push(`/u/${createdUsername}`);
       router.refresh();
+    } catch {
+      setError(
+        lang === "ru"
+          ? "Passkey не добавлен. Попробуйте ещё раз или привяжите Telegram."
+          : "Passkey was not added. Try again or link Telegram instead."
+      );
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -160,32 +159,6 @@ export default function JoinInvitePage({
                     />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-baseline justify-between">
-                      <label
-                        htmlFor="join-password"
-                        className="block text-xs font-medium text-fg-muted"
-                      >
-                        {lang === "ru" ? "Пароль" : "Password"}
-                      </label>
-                      <span className="font-mono text-[10px] text-fg-subtle">
-                        {lang === "ru" ? "от 8 символов" : "8+ chars"}
-                      </span>
-                    </div>
-                    <input
-                      id="join-password"
-                      name="new-password"
-                      autoComplete="new-password"
-                      required
-                      minLength={8}
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm text-fg placeholder:text-fg-subtle outline-none focus:border-border-strong transition-colors"
-                    />
-                  </div>
-
                   {error && <p className="text-xs text-danger">{error}</p>}
 
                   <button
@@ -230,8 +203,8 @@ export default function JoinInvitePage({
               </h2>
               <p className="text-xs text-fg-muted leading-relaxed">
                 {lang === "ru"
-                  ? "Добавьте Passkey (Touch ID / Face ID), чтобы входить без пароля."
-                  : "Add a Passkey (Touch ID / Face ID) for one-tap sign-in."}
+                  ? "Добавьте Passkey (Touch ID / Face ID), или привяжите Telegram, чтобы не потерять доступ."
+                  : "Add a Passkey (Touch ID / Face ID) or link Telegram so you can sign in again."}
               </p>
             </div>
 
@@ -247,13 +220,11 @@ export default function JoinInvitePage({
               </span>
             </button>
 
-            <Link
-              href={`/u/${createdUsername}`}
-              className="flex w-full items-center justify-center gap-1 py-1 text-xs text-fg-muted hover:text-fg transition-colors"
-            >
-              <span>{lang === "ru" ? "Открыть полку без Passkey" : "Skip and open shelf"}</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            {error && <p className="text-xs text-danger">{error}</p>}
+
+            <div className="flex justify-center">
+              <TelegramLoginButton key="link" mode="link" />
+            </div>
           </div>
         )}
       </div>

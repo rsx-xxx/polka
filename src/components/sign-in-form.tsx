@@ -1,30 +1,42 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { startAuthentication } from "@simplewebauthn/browser";
-import { Fingerprint, KeyRound, Loader2 } from "lucide-react";
+import { Fingerprint, LifeBuoy, Loader2 } from "lucide-react";
 import { useUI } from "@/lib/i18n";
 import { TelegramLoginButton } from "@/components/telegram-login-button";
 
-/** Passkey, password and Telegram sign-in for an existing account. */
+/** Passkey, Telegram, and one-time recovery code sign-in for an existing account. */
 export function SignInForm() {
   const { lang } = useUI();
   const router = useRouter();
+  const [showRecovery, setShowRecovery] = useState(false);
   const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState<"passkey" | "password" | null>(null);
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [busy, setBusy] = useState<"passkey" | "recovery" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const isMobileFlow =
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("mobile") === "1";
 
-  const finishSignIn = (signedInUsername: string) => {
+  useEffect(() => {
+    const err = new URLSearchParams(window.location.search).get("error");
+    if (err === "invalid_recovery") {
+      setError(
+        lang === "ru"
+          ? "Ссылка восстановления недействительна или истекла."
+          : "Recovery link is invalid or has expired."
+      );
+    }
+  }, [lang]);
+
+  const finishSignIn = (signedInUsername: string, recovered = false) => {
     if (isMobileFlow) {
       window.location.href = "/api/auth/mobile-callback";
       return;
     }
-    router.push(`/u/${signedInUsername}`);
+    router.push(recovered ? "/settings?recovered=1" : `/u/${signedInUsername}`);
     router.refresh();
   };
 
@@ -64,30 +76,29 @@ export function SignInForm() {
     }
   };
 
-  const handlePasswordSignIn = async (e: React.FormEvent) => {
+  const handleRecoverySignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy("password");
+    setBusy("recovery");
     setError(null);
     try {
-      const res = await fetch("/api/auth/session", {
+      const res = await fetch("/api/auth/recover/code", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, code: recoveryCode }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Invalid credentials");
+        setError(data.error || "Invalid username or recovery code");
         return;
       }
-      finishSignIn(data.user.username);
+      finishSignIn(data.user.username, true);
     } finally {
       setBusy(null);
     }
   };
 
   return (
-    <div className="space-y-5">
-      {/* Primary 1-Tap Passkey Button */}
+    <div className="space-y-4">
       <button
         type="button"
         disabled={busy !== null}
@@ -104,60 +115,77 @@ export function SignInForm() {
         </span>
       </button>
 
-      <div className="relative flex items-center py-1">
+      <div className="relative flex items-center py-0.5">
         <div className="flex-grow border-t border-border" />
         <span className="mx-3 shrink-0 font-mono text-[10px] uppercase text-fg-subtle">
-          {lang === "ru" ? "или пароль" : "or passphrase"}
+          {lang === "ru" ? "или" : "or"}
         </span>
         <div className="flex-grow border-t border-border" />
       </div>
 
-      <form onSubmit={handlePasswordSignIn} className="space-y-3">
-        <div>
-          <label className="block text-[11px] text-fg-subtle mb-1">Username</label>
-          <input
-            required
-            autoComplete="username webauthn"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="alex"
-            className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-xs text-fg outline-none focus:border-accent"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] text-fg-subtle mb-1">
-            {lang === "ru" ? "Пароль" : "Passphrase"}
-          </label>
-          <input
-            required
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••••••"
-            className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-xs text-fg outline-none focus:border-accent"
-          />
-        </div>
-
-        {error && <p className="text-xs text-danger">{error}</p>}
-
-        <button
-          type="submit"
-          disabled={busy !== null}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-border-strong bg-bg px-4 py-2 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
-        >
-          {busy === "password" ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <KeyRound className="h-3.5 w-3.5" strokeWidth={1.5} />
-          )}
-          <span>{lang === "ru" ? "Войти" : "Continue"}</span>
-        </button>
-      </form>
-
-      <div className="flex justify-center pt-1">
+      <div className="flex justify-center">
         <TelegramLoginButton mode="login" />
+      </div>
+
+      {error && <p className="text-xs text-danger text-center">{error}</p>}
+
+      <div className="pt-2 border-t border-border">
+        <button
+          type="button"
+          onClick={() => {
+            setShowRecovery((v) => !v);
+            setError(null);
+          }}
+          className="flex w-full items-center justify-center gap-1.5 text-[11px] text-fg-subtle hover:text-fg transition-colors cursor-pointer"
+        >
+          <LifeBuoy className="h-3.5 w-3.5" />
+          <span>
+            {lang === "ru"
+              ? "Потеряли доступ? Войти по коду восстановления"
+              : "Lost access? Use a recovery code"}
+          </span>
+        </button>
+
+        {showRecovery && (
+          <form onSubmit={handleRecoverySignIn} className="mt-3 space-y-3">
+            <div>
+              <label className="block text-[11px] text-fg-subtle mb-1">
+                {lang === "ru" ? "Логин" : "Username"}
+              </label>
+              <input
+                required
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="alex"
+                className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-xs text-fg outline-none focus:border-accent"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] text-fg-subtle mb-1">
+                {lang === "ru" ? "Одноразовый код восстановления" : "One-time recovery code"}
+              </label>
+              <input
+                required
+                autoComplete="one-time-code"
+                value={recoveryCode}
+                onChange={(e) => setRecoveryCode(e.target.value)}
+                placeholder="XXXX-XXXX"
+                className="w-full rounded-lg border border-border bg-bg px-3 py-2 font-mono text-xs uppercase text-fg outline-none focus:border-accent"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy !== null}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-border-strong bg-bg px-4 py-2 text-xs font-medium text-fg hover:bg-surface-hover cursor-pointer disabled:opacity-50"
+            >
+              {busy === "recovery" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>{lang === "ru" ? "Восстановить доступ" : "Recover account"}</span>
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

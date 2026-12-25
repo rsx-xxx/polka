@@ -15,7 +15,8 @@ const registerSchema = z.object({
     .toLowerCase()
     .regex(/^[a-z0-9][a-z0-9_-]{1,23}$/, "Username must be 2–24 lowercase letters, digits, - or _"),
   displayName: z.string().trim().min(1).max(40).optional(),
-  password: z.string().min(8, "Passphrase must be at least 8 characters").max(128),
+  // Sent only by released Android builds, which cannot add a passkey during signup
+  password: z.string().min(8).max(128).optional(),
   inviteCode: z.string().trim().optional(),
 });
 
@@ -23,7 +24,7 @@ export async function POST(req: Request) {
   try {
     const body = registerSchema.parse(await req.json());
 
-    const reserved = new Set(["login", "join", "api", "night", "games", "u", "plays", "admin"]);
+    const reserved = new Set(["login", "join", "recover", "api", "night", "games", "u", "plays", "admin", "settings"]);
     if (reserved.has(body.username)) {
       return NextResponse.json({ error: "This username is reserved" }, { status: 400 });
     }
@@ -65,7 +66,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Username is already taken" }, { status: 409 });
     }
 
-    const passwordHash = await hashPassword(body.password);
+    const passwordHash = body.password ? await hashPassword(body.password) : null;
     const avatarColor = PALETTE[existingUsers.length % PALETTE.length];
 
     const [created] = db

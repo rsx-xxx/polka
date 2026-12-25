@@ -2046,47 +2046,61 @@ private fun FriendStatusCompactRow(friendsStatus: List<FriendGameStatus>) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         if (owned.isNotEmpty()) {
-            val label = if (owned.size == 1) owned[0].shortLabel() else "${owned[0].shortLabel()} +${owned.size - 1}"
             Row(
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false),
             ) {
                 Icon(
                     Icons.Default.Inventory2,
                     contentDescription = tr("Owned by friends", "Есть у друзей"),
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.size(12.dp),
                 )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                owned.take(3).forEach { friend ->
+                    UserAvatar(
+                        avatarUrl = friend.avatarUrl,
+                        displayName = friend.displayName.ifBlank { friend.username },
+                        avatarColor = friend.avatarColor,
+                        size = 16.dp,
+                        active = true,
+                    )
+                }
+                if (owned.size > 3) {
+                    Text(
+                        text = "+${owned.size - 3}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         if (wished.isNotEmpty()) {
-            val label = if (wished.size == 1) wished[0].shortLabel() else "${wished[0].shortLabel()} +${wished.size - 1}"
             Row(
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false),
             ) {
                 Icon(
                     Icons.Default.Bookmark,
                     contentDescription = tr("In friends' wishlist", "В вишлисте у друзей"),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.size(12.dp),
                 )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                wished.take(3).forEach { friend ->
+                    UserAvatar(
+                        avatarUrl = friend.avatarUrl,
+                        displayName = friend.displayName.ifBlank { friend.username },
+                        avatarColor = friend.avatarColor,
+                        size = 16.dp,
+                        active = false,
+                    )
+                }
+                if (wished.size > 3) {
+                    Text(
+                        text = "+${wished.size - 3}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -2112,15 +2126,22 @@ private fun FriendStatusDetailRow(friendsStatus: List<FriendGameStatus>) {
                 ),
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
                 ) {
                     Icon(
                         if (isOwned) Icons.Default.Inventory2 else Icons.Default.Bookmark,
                         contentDescription = if (isOwned) tr("Owns", "Есть") else tr("Wishlist", "Вишлист"),
                         tint = if (isOwned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(12.dp),
+                    )
+                    UserAvatar(
+                        avatarUrl = friend.avatarUrl,
+                        displayName = friend.displayName.ifBlank { friend.username },
+                        avatarColor = friend.avatarColor,
+                        size = 16.dp,
+                        active = isOwned,
                     )
                     Text(
                         text = friend.shortLabel(),

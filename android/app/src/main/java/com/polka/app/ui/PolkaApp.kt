@@ -167,6 +167,7 @@ import com.polka.app.BuildConfig
 import com.polka.app.data.CommentItem
 import com.polka.app.data.EventItem
 import com.polka.app.data.ExpansionItem
+import com.polka.app.data.FriendGameStatus
 import com.polka.app.data.GameItem
 import com.polka.app.data.PolkaApi
 import com.polka.app.data.PolkaUser
@@ -2023,6 +2024,111 @@ private fun GameGridCard(
                         }
                     }
                 }
+                if (game.friendsStatus.isNotEmpty()) {
+                    FriendStatusCompactRow(game.friendsStatus)
+                }
+            }
+        }
+    }
+}
+
+private fun FriendGameStatus.shortLabel(): String =
+    if (username.startsWith("tg_") && displayName.isNotBlank()) displayName else "@$username"
+
+@Composable
+private fun FriendStatusCompactRow(friendsStatus: List<FriendGameStatus>) {
+    val owned = remember(friendsStatus) { friendsStatus.filter { it.status == "owns" } }
+    val wished = remember(friendsStatus) { friendsStatus.filter { it.status == "wishlist" } }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        if (owned.isNotEmpty()) {
+            val label = if (owned.size == 1) owned[0].shortLabel() else "${owned[0].shortLabel()} +${owned.size - 1}"
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f, fill = false),
+            ) {
+                Icon(
+                    Icons.Default.Inventory2,
+                    contentDescription = tr("Owned by friends", "Есть у друзей"),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(11.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (wished.isNotEmpty()) {
+            val label = if (wished.size == 1) wished[0].shortLabel() else "${wished[0].shortLabel()} +${wished.size - 1}"
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f, fill = false),
+            ) {
+                Icon(
+                    Icons.Default.Bookmark,
+                    contentDescription = tr("In friends' wishlist", "В вишлисте у друзей"),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(11.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FriendStatusDetailRow(friendsStatus: List<FriendGameStatus>) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        friendsStatus.forEach { friend ->
+            val isOwned = friend.status == "owns"
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.dp,
+                    if (isOwned) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    else MaterialTheme.colorScheme.outline,
+                ),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Icon(
+                        if (isOwned) Icons.Default.Inventory2 else Icons.Default.Bookmark,
+                        contentDescription = if (isOwned) tr("Owns", "Есть") else tr("Wishlist", "Вишлист"),
+                        tint = if (isOwned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                        text = friend.shortLabel(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -2099,6 +2205,9 @@ private fun WishlistTab(
                                 if (game.weight > 0) "W %.1f".format(game.weight) else null,
                             ),
                         )
+                        if (game.friendsStatus.isNotEmpty()) {
+                            FriendStatusCompactRow(game.friendsStatus)
+                        }
                     }
                 }
             }
@@ -3418,6 +3527,10 @@ private fun GameDetailScreen(
                     Spacer(Modifier.width(4.dp))
                     Text("Score")
                 }
+            }
+
+            if (game.friendsStatus.isNotEmpty()) {
+                FriendStatusDetailRow(game.friendsStatus)
             }
 
             if (isOwner && game.isWishlisted && !game.isOwned) {

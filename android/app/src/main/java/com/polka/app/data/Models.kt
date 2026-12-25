@@ -141,6 +141,15 @@ data class ExpansionItem(
             ?: "Untitled"
 }
 
+data class FriendGameStatus(
+    val userId: Int,
+    val username: String,
+    val displayName: String,
+    val avatarUrl: String?,
+    val avatarColor: String,
+    val status: String, // "owns" | "wishlist"
+)
+
 data class GameItem(
     val id: Int,
     val ownerId: Int,
@@ -176,6 +185,7 @@ data class GameItem(
     val sleeves: List<SleeveSpec>,
     val expansions: List<ExpansionItem>,
     val rulebooks: List<RulebookItem>,
+    val friendsStatus: List<FriendGameStatus> = emptyList(),
 ) {
     fun displayTitle(): String =
         cleanGameTitle(titleEn).takeIf { it.isNotBlank() && it != "Untitled" }
@@ -463,6 +473,16 @@ object PolkaJsonParser {
         sleeves = parseSleeves(obj.optJSONArray("sleeves")),
         expansions = parseArray(obj.optJSONArray("expansions")) { parseExpansion(it) },
         rulebooks = parseArray(obj.optJSONArray("rulebooks")) { parseRulebook(it) },
+        friendsStatus = parseArray(obj.optJSONArray("friendsStatus")) { f ->
+            FriendGameStatus(
+                userId = f.optInt("userId", 0),
+                username = f.optStringOrNull("username") ?: "",
+                displayName = f.optStringOrNull("displayName") ?: "",
+                avatarUrl = resolvePolkaUrl(f.optStringOrNull("avatarUrl")),
+                avatarColor = f.optStringOrNull("avatarColor") ?: "#E5A94C",
+                status = f.optStringOrNull("status") ?: "owns",
+            )
+        }.filter { it.username.isNotBlank() },
     )
 
     private fun parseRsvps(arr: JSONArray?): List<EventRsvpItem> = parseArray(arr) { r ->

@@ -519,12 +519,192 @@ export function AccountSettings({ user }: { user: PublicUser }) {
       </section>
       </div>
 
-      {/* Block 02: Authentication & Security (all auth settings in one block) */}
+      {/* Block 02: Devices & Integrations */}
       <div className="space-y-4">
         <div className="flex items-center gap-2 px-1">
           <span className="h-1.5 w-1.5 rounded-full bg-accent" />
           <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-fg-subtle">
-            {lang === "ru" ? "02 · Авторизация и безопасность" : "02 · Authentication & Security"}
+            {lang === "ru" ? "02 · Устройства и интеграции" : "02 · Devices & Integrations"}
+          </span>
+        </div>
+
+        <AndroidConnectCard />
+
+      {/* BoardGameGeek Account Sync */}
+      <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <BggLogo className="h-4 w-4 shrink-0" />
+            <h2 className="text-sm font-semibold text-fg">BoardGameGeek</h2>
+          </div>
+          <p className="text-xs text-fg-subtle">
+            {lang === "ru"
+              ? "Привяжите аккаунт BGG и импортируйте коллекцию и вишлист на свою полку."
+              : "Link your BGG username to import your owned collection & wishlist onto your shelf."}
+          </p>
+        </div>
+        <form onSubmit={handleSyncBggCollection} className="flex flex-wrap items-center gap-2">
+          <input
+            value={bggUsername}
+            onChange={(e) => setBggUsername(e.target.value)}
+            placeholder={lang === "ru" ? "Ник на BGG" : "BGG username"}
+            className="w-56 rounded-md border border-border bg-bg px-3 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+          />
+          <button
+            type="submit"
+            disabled={bggSyncing || !bggUsername.trim()}
+            className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
+          >
+            {bggSyncing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <span>{lang === "ru" ? "Синхронизировать BGG" : "Sync BGG Collection"}</span>
+          </button>
+        </form>
+        {bggMsg && (
+          <p className={bggMsg.ok ? "text-xs text-success" : "text-xs text-danger"}>
+            {bggMsg.text}
+          </p>
+        )}
+      </section>
+      </div>
+
+      {/* Block 03: Privacy & Notifications */}
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 px-1">
+          <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+          <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-fg-subtle">
+            {lang === "ru" ? "03 · Приватность и уведомления" : "03 · Privacy & Notifications"}
+          </span>
+        </div>
+
+        <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Bell className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
+              <h2 className="text-sm font-semibold text-fg">
+                {lang === "ru" ? "Приватность и уведомления" : "Privacy & Notifications"}
+              </h2>
+            </div>
+            <p className="text-xs text-fg-subtle">
+              {lang === "ru"
+                ? "Управляйте видимостью полки, уведомлениями в Telegram и комментариями."
+                : "Control shelf visibility, Telegram comment alerts, and comment privacy."}
+            </p>
+          </div>
+
+          <label className="flex items-start justify-between gap-4 cursor-pointer">
+            <div className="space-y-0.5">
+              <div className="text-xs font-medium text-fg">
+                {lang === "ru" ? "Публичная полка" : "Public shelf"}
+              </div>
+              <div className="text-[11px] text-fg-subtle">
+                {lang === "ru"
+                  ? "Разрешить просмотр вашей полки всем по ссылке, а не только друзьям."
+                  : "Allow anyone with the link to view your shelf, not only friends."}
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={isPublic}
+              disabled={savingPrefs}
+              onChange={async (e) => {
+                const next = e.target.checked;
+                setIsPublic(next);
+                setSavingPrefs(true);
+                try {
+                  await fetch("/api/auth/session", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ isPublic: next }),
+                  });
+                  router.refresh();
+                } finally {
+                  setSavingPrefs(false);
+                }
+              }}
+              className="mt-0.5 h-4 w-4 accent-[var(--accent)] cursor-pointer"
+            />
+          </label>
+
+          <label className="flex items-start justify-between gap-4 pt-3 border-t border-border cursor-pointer">
+          <div className="space-y-0.5">
+            <div className="text-xs font-medium text-fg">
+              {lang === "ru"
+                ? "Уведомления о комментариях в Telegram"
+                : "Telegram comment notifications"}
+            </div>
+            <div className="text-[11px] text-fg-subtle">
+              {lang === "ru"
+                ? "Присылать сообщение от бота, когда кто-то комментирует вашу игру, вишлист, игротеку или отвечает вам."
+                : "Receive a bot DM when someone comments on your games, wishlist, game night, or replies to you."}
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={notifyTgComments}
+            disabled={savingPrefs}
+            onChange={async (e) => {
+              const next = e.target.checked;
+              setNotifyTgComments(next);
+              setSavingPrefs(true);
+              try {
+                await fetch("/api/auth/session", {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ notifyTelegramComments: next }),
+                });
+                router.refresh();
+              } finally {
+                setSavingPrefs(false);
+              }
+            }}
+            className="mt-0.5 h-4 w-4 accent-[var(--accent)] cursor-pointer"
+          />
+        </label>
+
+        <label className="flex items-start justify-between gap-4 pt-3 border-t border-border cursor-pointer">
+          <div className="space-y-0.5">
+            <div className="text-xs font-medium text-fg">
+              {lang === "ru"
+                ? "Скрывать чужие комментарии на моей полке"
+                : "Hide other users' comments on my board"}
+            </div>
+            <div className="text-[11px] text-fg-subtle">
+              {lang === "ru"
+                ? "Гости будут видеть только свои комментарии и ваши ответы на них."
+                : "Guests will only see their own comments and your replies to them."}
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={hideOtherComments}
+            disabled={savingPrefs}
+            onChange={async (e) => {
+              const next = e.target.checked;
+              setHideOtherComments(next);
+              setSavingPrefs(true);
+              try {
+                await fetch("/api/auth/session", {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ hideOtherComments: next }),
+                });
+                router.refresh();
+              } finally {
+                setSavingPrefs(false);
+              }
+            }}
+            className="mt-0.5 h-4 w-4 accent-[var(--accent)] cursor-pointer"
+          />
+        </label>
+        </section>
+      </div>
+
+      {/* Block 04: Authentication & Security (all auth settings in one block) */}
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 px-1">
+          <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+          <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-fg-subtle">
+            {lang === "ru" ? "04 · Авторизация и безопасность" : "04 · Authentication & Security"}
           </span>
         </div>
 
@@ -763,186 +943,6 @@ export function AccountSettings({ user }: { user: PublicUser }) {
               <span>{lang === "ru" ? "Выйти" : "Sign out"}</span>
             </button>
           </div>
-        </section>
-      </div>
-
-      {/* Block 03: Devices & Integrations */}
-      <div className="space-y-4">
-        <div className="flex items-center gap-2 px-1">
-          <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-          <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-fg-subtle">
-            {lang === "ru" ? "03 · Устройства и интеграции" : "03 · Devices & Integrations"}
-          </span>
-        </div>
-
-        <AndroidConnectCard />
-
-      {/* BoardGameGeek Account Sync */}
-      <section className="rounded-xl border border-border bg-surface p-5 space-y-3">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <BggLogo className="h-4 w-4 shrink-0" />
-            <h2 className="text-sm font-semibold text-fg">BoardGameGeek</h2>
-          </div>
-          <p className="text-xs text-fg-subtle">
-            {lang === "ru"
-              ? "Привяжите аккаунт BGG и импортируйте коллекцию и вишлист на свою полку."
-              : "Link your BGG username to import your owned collection & wishlist onto your shelf."}
-          </p>
-        </div>
-        <form onSubmit={handleSyncBggCollection} className="flex flex-wrap items-center gap-2">
-          <input
-            value={bggUsername}
-            onChange={(e) => setBggUsername(e.target.value)}
-            placeholder={lang === "ru" ? "Ник на BGG" : "BGG username"}
-            className="w-56 rounded-md border border-border bg-bg px-3 py-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
-          />
-          <button
-            type="submit"
-            disabled={bggSyncing || !bggUsername.trim()}
-            className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90 cursor-pointer disabled:opacity-50"
-          >
-            {bggSyncing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            <span>{lang === "ru" ? "Синхронизировать BGG" : "Sync BGG Collection"}</span>
-          </button>
-        </form>
-        {bggMsg && (
-          <p className={bggMsg.ok ? "text-xs text-success" : "text-xs text-danger"}>
-            {bggMsg.text}
-          </p>
-        )}
-      </section>
-      </div>
-
-      {/* Block 04: Privacy & Notifications */}
-      <div className="space-y-4">
-        <div className="flex items-center gap-2 px-1">
-          <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-          <span className="font-mono text-[11px] font-medium uppercase tracking-widest text-fg-subtle">
-            {lang === "ru" ? "04 · Приватность и уведомления" : "04 · Privacy & Notifications"}
-          </span>
-        </div>
-
-        <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Bell className="h-4 w-4 text-accent shrink-0" strokeWidth={1.75} />
-              <h2 className="text-sm font-semibold text-fg">
-                {lang === "ru" ? "Приватность и уведомления" : "Privacy & Notifications"}
-              </h2>
-            </div>
-            <p className="text-xs text-fg-subtle">
-              {lang === "ru"
-                ? "Управляйте видимостью полки, уведомлениями в Telegram и комментариями."
-                : "Control shelf visibility, Telegram comment alerts, and comment privacy."}
-            </p>
-          </div>
-
-          <label className="flex items-start justify-between gap-4 cursor-pointer">
-            <div className="space-y-0.5">
-              <div className="text-xs font-medium text-fg">
-                {lang === "ru" ? "Публичная полка" : "Public shelf"}
-              </div>
-              <div className="text-[11px] text-fg-subtle">
-                {lang === "ru"
-                  ? "Разрешить просмотр вашей полки всем по ссылке, а не только друзьям."
-                  : "Allow anyone with the link to view your shelf, not only friends."}
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={isPublic}
-              disabled={savingPrefs}
-              onChange={async (e) => {
-                const next = e.target.checked;
-                setIsPublic(next);
-                setSavingPrefs(true);
-                try {
-                  await fetch("/api/auth/session", {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ isPublic: next }),
-                  });
-                  router.refresh();
-                } finally {
-                  setSavingPrefs(false);
-                }
-              }}
-              className="mt-0.5 h-4 w-4 accent-[var(--accent)] cursor-pointer"
-            />
-          </label>
-
-          <label className="flex items-start justify-between gap-4 pt-3 border-t border-border cursor-pointer">
-          <div className="space-y-0.5">
-            <div className="text-xs font-medium text-fg">
-              {lang === "ru"
-                ? "Уведомления о комментариях в Telegram"
-                : "Telegram comment notifications"}
-            </div>
-            <div className="text-[11px] text-fg-subtle">
-              {lang === "ru"
-                ? "Присылать сообщение от бота, когда кто-то комментирует вашу игру, вишлист, игротеку или отвечает вам."
-                : "Receive a bot DM when someone comments on your games, wishlist, game night, or replies to you."}
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={notifyTgComments}
-            disabled={savingPrefs}
-            onChange={async (e) => {
-              const next = e.target.checked;
-              setNotifyTgComments(next);
-              setSavingPrefs(true);
-              try {
-                await fetch("/api/auth/session", {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ notifyTelegramComments: next }),
-                });
-                router.refresh();
-              } finally {
-                setSavingPrefs(false);
-              }
-            }}
-            className="mt-0.5 h-4 w-4 accent-[var(--accent)] cursor-pointer"
-          />
-        </label>
-
-        <label className="flex items-start justify-between gap-4 pt-3 border-t border-border cursor-pointer">
-          <div className="space-y-0.5">
-            <div className="text-xs font-medium text-fg">
-              {lang === "ru"
-                ? "Скрывать чужие комментарии на моей полке"
-                : "Hide other users' comments on my board"}
-            </div>
-            <div className="text-[11px] text-fg-subtle">
-              {lang === "ru"
-                ? "Гости будут видеть только свои комментарии и ваши ответы на них."
-                : "Guests will only see their own comments and your replies to them."}
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={hideOtherComments}
-            disabled={savingPrefs}
-            onChange={async (e) => {
-              const next = e.target.checked;
-              setHideOtherComments(next);
-              setSavingPrefs(true);
-              try {
-                await fetch("/api/auth/session", {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ hideOtherComments: next }),
-                });
-                router.refresh();
-              } finally {
-                setSavingPrefs(false);
-              }
-            }}
-            className="mt-0.5 h-4 w-4 accent-[var(--accent)] cursor-pointer"
-          />
-        </label>
         </section>
       </div>
     </div>

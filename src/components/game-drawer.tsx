@@ -2975,11 +2975,13 @@ export function GameDetailDrawer({
 
                 if (!hasAnySleeves && !loadingSleeves && !isOwner) return null;
 
+                const allCombined = aggregateSleeves([
+                  baseSleeves,
+                  ...expWithSleeves.map((r) => r.sleeves),
+                ]);
                 const singleSleeve =
-                  !loadingSleeves &&
-                  expWithSleeves.length === 0 &&
-                  baseSleeves.length === 1
-                    ? baseSleeves[0]
+                  !loadingSleeves && allCombined.length === 1
+                    ? allCombined[0]
                     : null;
                 const isSingleLine = singleSleeve !== null && editingSleevesTargetId !== game.id;
 

@@ -3893,8 +3893,9 @@ private fun GameDetailScreen(
             // Card Sleeves Section (lower part of card) — STRICTLY Base Game + OWNED Expansions ONLY
             val baseSleeves = sleevesById[game.id].orEmpty()
             val ownedExpSleeves = ownedExpansions.map { it to sleevesById[it.id].orEmpty() }.filter { it.second.isNotEmpty() }
-            if (ownedExpSleeves.isEmpty() && baseSleeves.size == 1 && !loadingSleeves) {
-                val single = baseSleeves.first()
+            val allCombinedSleeves = aggregateSleeves(listOf(baseSleeves) + ownedExpSleeves.map { it.second })
+            if (allCombinedSleeves.size == 1 && !loadingSleeves) {
+                val single = allCombinedSleeves.first()
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

@@ -9,6 +9,7 @@ import {
   sanitizeTelegramUsername,
   verifyTelegramWebAppInitData,
 } from "@/lib/telegram";
+import { needsWebRelink, RELINK_ERROR } from "@/lib/telegram-accounts";
 
 const AVATAR_COLORS = ["#E5A94C", "#60A5FA", "#4ADE80", "#F472B6", "#FB923C", "#A78BFA", "#2DD4BF"];
 
@@ -57,6 +58,7 @@ export async function POST(req: Request) {
   let user = db.select().from(users).where(eq(users.telegramId, tgId)).get();
 
   if (!user) {
+    if (needsWebRelink(desiredUsername)) return NextResponse.json(RELINK_ERROR, { status: 409 });
     const existingCount = db.select({ id: users.id }).from(users).limit(1).all().length;
     let matchedInviteId: number | null = null;
     const code = verified.startParam?.startsWith("invite_")

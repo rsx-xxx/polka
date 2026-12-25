@@ -64,6 +64,10 @@ export function TelegramLoginButton({
             ? lang === "ru"
               ? "Этот Telegram уже привязан к другому профилю."
               : "This Telegram account is already linked to another profile."
+            : tgErr === "relink_required"
+              ? lang === "ru"
+                ? "Войдите через Telegram здесь один раз, чтобы открыть свою полку в мини-приложении."
+                : "Sign in with Telegram here once to open your shelf in the Mini App."
             : lang === "ru"
               ? "Не удалось войти через Telegram"
               : "Telegram sign-in failed";

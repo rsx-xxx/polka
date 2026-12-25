@@ -40,6 +40,8 @@
                     android:scheme="https"
                     android:host="${polkaAppHost}"
                     android:pathPrefix="/u/" />
+                <data android:pathPrefix="/night/" />
+                <data android:pathPrefix="/app/connect/" />
             </intent-filter>
 
             <intent-filter>

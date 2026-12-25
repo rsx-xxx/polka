@@ -19,6 +19,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -46,6 +47,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -307,12 +309,20 @@ private fun postPolkaSystemNotification(context: Context, item: NotificationItem
     }
 }
 
-private fun openInCustomTab(context: Context, url: String) {
+/** A link to a shelf, one of its games, or a game night. */
+data class DeepLink(
+    val url: String,
+    val username: String? = null,
+    val gameSlug: String? = null,
+    val nightSlug: String? = null,
+)
+
+internal fun openInCustomTab(context: Context, url: String) {
     runCatching {
-        CustomTabsIntent.Builder()
-            .setShowTitle(true)
-            .build()
-            .launchUrl(context, Uri.parse(url))
+        val tab = CustomTabsIntent.Builder().setShowTitle(true).build()
+        // Names the browser, or Android would hand our own links straight back to this app
+        tab.intent.setPackage(CustomTabsClient.getPackageName(context, null))
+        tab.launchUrl(context, Uri.parse(url))
     }.onFailure {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
@@ -333,6 +343,8 @@ private fun openYouTubeNative(context: Context, videoId: String) {
 fun PolkaApp(
     initialUsername: String? = null,
     authEpoch: Int = 0,
+    deepLink: DeepLink? = null,
+    onConsumeDeepLink: () -> Unit = {},
     appTheme: String = "system",
     onThemeChange: (String) -> Unit = {},
     pendingInviteLink: String? = null,
@@ -399,10 +411,14 @@ fun PolkaApp(
     }
 
     fun refreshShelf(username: String? = selectedUsername, openNight: String? = null) {
+        val shelfAtStart = selectedUsername
         scope.launch {
             loading = true
             errorMsg = null
-            api.fetchShelf(username)
+            val result = api.fetchShelf(username)
+            // Another shelf was opened meanwhile and is loading on its own
+            if (selectedUsername != shelfAtStart) return@launch
+            result
                 .onSuccess { fresh ->
                     payload = fresh
                     selectedGame?.let { cur ->
@@ -425,6 +441,24 @@ fun PolkaApp(
     LaunchedEffect(selectedUsername, authEpoch) {
         payload = api.loadCachedShelf(selectedUsername) ?: payload
         refreshShelf(selectedUsername)
+    }
+
+    LaunchedEffect(deepLink) {
+        val link = deepLink ?: return@LaunchedEffect
+        val owner = link.username ?: link.nightSlug?.let { api.fetchNightOwner(it).getOrNull() }
+        val shelf = owner?.let { api.fetchShelf(it).getOrNull() }
+        val game = shelf?.let { s -> (s.games + s.wishlist).firstOrNull { it.slug == link.gameSlug } }
+        val night = shelf?.events?.firstOrNull { it.slug == link.nightSlug }
+        if (shelf == null || (link.gameSlug != null && game == null) || (link.nightSlug != null && night == null)) {
+            openInCustomTab(context, link.url)
+        } else {
+            selectedUsername = owner
+            payload = shelf
+            selectedGame = game
+            selectedEvent = night
+            activeTab = if (night != null) BottomTab.Nights else BottomTab.Shelf
+        }
+        onConsumeDeepLink()
     }
 
     LaunchedEffect(Unit) {
@@ -830,6 +864,21 @@ fun PolkaApp(
                         appLang = appLang,
                         onOpenGame = { selectedGame = it },
                         onRemoveGame = { gameToRemove = it },
+                        onToggleLike = { game ->
+                            scope.launch {
+                                api.toggleLike(game.id)
+                                    .onSuccess { (liked, count) ->
+                                        payload = payload?.let { p ->
+                                            p.copy(
+                                                games = p.games.map {
+                                                    if (it.id == game.id) it.copy(likedByMe = liked, likesCount = count) else it
+                                                }
+                                            )
+                                        }
+                                    }
+                                    .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_SHORT).show() }
+                            }
+                        },
                     )
                     BottomTab.Wishlist -> WishlistTab(
                         wishlist = payload!!.wishlist,
@@ -1638,6 +1687,7 @@ private fun ShelfTab(
     appLang: String,
     onOpenGame: (GameItem) -> Unit,
     onRemoveGame: (GameItem) -> Unit,
+    onToggleLike: (GameItem) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var playerFilter by remember { mutableStateOf<Int?>(null) }
@@ -1786,6 +1836,7 @@ private fun ShelfTab(
                         game = game,
                         onClick = { onOpenGame(game) },
                         onLongClick = if (isOwnShelf) ({ onRemoveGame(game) }) else null,
+                        onToggleLike = { onToggleLike(game) },
                     )
                 }
             }
@@ -1819,7 +1870,12 @@ private fun CompactFilterPill(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GameGridCard(game: GameItem, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
+private fun GameGridCard(
+    game: GameItem,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    onToggleLike: () -> Unit,
+) {
     val ownedExpansions = game.expansions.filter { it.isOwned }
     val ownedExpCount = ownedExpansions.size
     val (effMin, effMax, playersExpanded) = computeEffectivePlayers(game.minPlayers, game.maxPlayers, ownedExpansions)
@@ -1872,6 +1928,31 @@ private fun GameGridCard(game: GameItem, onClick: () -> Unit, onLongClick: (() -
                                 )
                             )
                     )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable(onClick = onToggleLike)
+                        .padding(horizontal = 10.dp),
+                ) {
+                    val heartTint = when {
+                        game.likedByMe -> MaterialTheme.colorScheme.primary
+                        game.coverUrl != null -> Color.White
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Icon(
+                        if (game.likedByMe) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = tr("Like", "Нравится"),
+                        tint = heartTint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    if (game.likesCount > 0) {
+                        Text("${game.likesCount}", style = MaterialTheme.typography.labelMedium, color = heartTint)
+                    }
                 }
                 if (ownedExpCount > 0) {
                     Surface(

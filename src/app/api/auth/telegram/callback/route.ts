@@ -10,6 +10,7 @@ import {
   sanitizeTelegramUsername,
   timingSafeSecretEqual,
 } from "@/lib/telegram";
+import { claimTelegramId, findByTelegramId, resolveOidcUser } from "@/lib/telegram-accounts";
 import {
   exchangeTelegramOidcCode,
   getTelegramOidcConfig,
@@ -78,16 +79,22 @@ export async function GET(req: Request) {
     return redirectWithClear(`${fallbackDest}?tg_error=invalid_token`);
   }
 
-  const tgId = String(claims.sub);
+  const tgId = String(claims.id ?? "");
+  if (!/^\d{1,16}$/.test(tgId)) {
+    return redirectWithClear(`${fallbackDest}?tg_error=invalid_token`);
+  }
   const desiredUsername = sanitizeTelegramUsername(claims.preferred_username || claims.name, tgId);
   const desiredDisplayName = (claims.name || claims.preferred_username || "").trim().slice(0, 40);
   const photoUrl = isSafeTelegramPhotoUrl(claims.picture);
 
   const current = await getCurrentUser();
-  if (saved.mode === "link" || current) {
+  // Signing in opens the shelf this Telegram account already has, even from another session
+  let user = saved.mode === "link" ? undefined : resolveOidcUser({ id: tgId, sub: claims.sub });
+
+  if (saved.mode === "link" || (current && !user)) {
     if (!current) return redirectWithClear("/login?tg_error=unauthorized");
-    const existingByTg = db.select().from(users).where(eq(users.telegramId, tgId)).get();
-    if (existingByTg && existingByTg.id !== current.id) {
+    const legacyOwner = findByTelegramId(claims.sub);
+    if ((legacyOwner && legacyOwner.id !== current.id) || !claimTelegramId(current.id, tgId)) {
       return redirectWithClear("/settings?tg_error=already_linked");
     }
     const usernameOwner = db.select().from(users).where(eq(users.username, desiredUsername)).get();
@@ -96,7 +103,6 @@ export async function GET(req: Request) {
 
     db.update(users)
       .set({
-        telegramId: tgId,
         username: nextUsername,
         displayName: desiredDisplayName || nextUsername,
         ...(!current.avatarUrl && photoUrl ? { avatarUrl: photoUrl } : {}),
@@ -106,8 +112,6 @@ export async function GET(req: Request) {
 
     return redirectWithClear("/settings?tg=linked");
   }
-
-  let user = db.select().from(users).where(eq(users.telegramId, tgId)).get();
 
   if (!user) {
     const existingCount = db.select({ id: users.id }).from(users).limit(1).all().length;

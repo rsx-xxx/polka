@@ -9,7 +9,9 @@ const OIDC_JWKS_URI = "https://oauth.telegram.org/.well-known/jwks.json";
 export const OIDC_COOKIE_NAME = "polka_tg_oidc";
 
 export interface TelegramOidcClaims {
+  /** Opaque OpenID subject. Not the Telegram user ID, which is `id`. */
   sub: string;
+  id?: number | string;
   name?: string;
   preferred_username?: string;
   picture?: string;

@@ -46,6 +46,11 @@ jobs:
           if [[ "$VERSION_NAME" == 0.* ]]; then
             PRERELEASE="true"
           fi
+          # App links only open in the app for the host the site is served from, so follow a moved domain
+          EFFECTIVE_URL="$(curl -sSIL --max-time 20 -o /dev/null -w '%{url_effective}' "$RESOLVED_URL" || true)"
+          if [[ "$EFFECTIVE_URL" =~ ^https://[^/]+ ]]; then
+            RESOLVED_URL="${BASH_REMATCH[0]}"
+          fi
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"

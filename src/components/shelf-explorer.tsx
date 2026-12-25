@@ -220,8 +220,10 @@ export function ShelfExplorer({
         usernames: nextUsernames,
       },
     }));
-    const res = await fetch(`/api/games/${game.id}/like`, { method: "POST" });
-    if (res.ok) {
+    const res = await fetch(`/api/games/${game.id}/like`, { method: "POST" }).catch(() => null);
+    if (!res?.ok) {
+      setLikeOverrides((m) => ({ ...m, [game.id]: prev }));
+    } else {
       const data = await res.json();
       setLikeOverrides((m) => ({
         ...m,
@@ -1659,7 +1661,7 @@ export function ShelfExplorer({
                                 onClick={(e) => handleToggleLike(e, game)}
                                 title={likedByLabel}
                                 className={cn(
-                                  "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors",
+                                  "-my-2.5 -mr-2 inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-md px-2 transition-colors touch-manipulation",
                                   lk.liked
                                     ? "text-rose-400"
                                     : "text-fg-subtle hover:text-rose-400",
@@ -1925,7 +1927,7 @@ export function ShelfExplorer({
                               onClick={(e) => handleToggleLike(e, game)}
                               title={likedByLabel}
                               className={cn(
-                                "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors",
+                                "-my-2.5 -mr-2 inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-md px-2 transition-colors touch-manipulation",
                                 lk.liked
                                   ? "text-rose-400"
                                   : "text-fg-subtle hover:text-rose-400",

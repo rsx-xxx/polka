@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { events, eventVotes, games } from "@/db/schema";
+import { events, eventVotes, games, users } from "@/db/schema";
 import { getCurrentUser, toPublicEvent } from "@/lib/auth";
 import { replaceRoster } from "@/lib/night-players";
 
@@ -20,6 +20,19 @@ const updateEventSchema = z.object({
   telegramPollUrl: z.string().trim().max(300).nullable().optional(),
   telegramPollId: z.string().trim().max(120).nullable().optional(),
 });
+
+/** Whose shelf a game night is on, so the Android app can open a /night link. */
+export async function GET(_req: Request, context: { params: Promise<{ slug: string }> }) {
+  const { slug } = await context.params;
+  const night = db
+    .select({ ownerUsername: users.username })
+    .from(events)
+    .innerJoin(users, eq(users.id, events.ownerId))
+    .where(eq(events.slug, slug))
+    .get();
+  if (!night) return NextResponse.json({ error: "Game night not found" }, { status: 404 });
+  return NextResponse.json(night);
+}
 
 export async function PATCH(
   req: Request,

@@ -88,20 +88,30 @@ class PolkaApi(context: Context) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     init {
-        migrateMovedServer()
         PolkaServer.setConnectedUrl(baseUrl)
     }
 
-    /** Keeps users signed in after the server moves: same database, so the session stays valid. */
-    private fun migrateMovedServer() {
+    /**
+     * Switches to the server's new address after a permanent redirect. Reads follow the redirect, but
+     * OkHttp turns redirected writes into GETs, so likes and edits fail until the address is updated.
+     * Same database, so the session stays valid. Returns true when the address changed.
+     */
+    private fun followMovedServer(res: Response): Boolean {
         val oldUrl = baseUrl
-        val newUrl = PolkaServer.currentAddress(oldUrl)
-        if (oldUrl.isBlank() || newUrl == oldUrl) return
+        val first = generateSequence(res) { it.priorResponse }.last()
+        val redirects = generateSequence(res.priorResponse) { it.priorResponse }.toList()
+        val target = res.request.url
+        if (redirects.isEmpty() || redirects.any { it.code != 301 && it.code != 308 }) return false
+        if (!target.isHttps || target.host == first.request.url.host) return false
+        if (target.encodedPath != first.request.url.encodedPath) return false
+        val newUrl = target.resolve("/").toString().trimEnd('/')
         val session = runCatching {
             cookieJar.loadForRequest(oldUrl.toHttpUrl()).firstOrNull { it.name == "polka_session" }?.value
         }.getOrNull()
         cloudPrefs.edit().putString("cloud_url", newUrl).apply()
         if (session != null) cookieJar.saveSessionToken(newUrl, session)
+        PolkaServer.setConnectedUrl(newUrl)
+        return true
     }
 
     private val baseUrl: String
@@ -326,18 +336,32 @@ class PolkaApi(context: Context) {
     }
 
     suspend fun fetchShelf(username: String? = null): Result<ShelfPayload> = withContext(Dispatchers.IO) {
+        runCatching { requestShelf(username) ?: requestShelf(username) ?: error("Server moved") }
+    }
+
+    /** Null when the server turned out to have moved and the request must be repeated. */
+    private fun requestShelf(username: String?): ShelfPayload? {
+        val query = if (!username.isNullOrBlank()) "?username=${URLEncoder.encode(username, "UTF-8")}" else ""
+        val req = Request.Builder()
+            .url("$baseUrl/api/mobile/shelf$query")
+            .header("Accept", "application/json")
+            .header("User-Agent", "polka-android/${BuildConfig.VERSION_NAME}")
+            .build()
+        return client.newCall(req).execute().use { res ->
+            if (followMovedServer(res)) return null
+            if (!res.isSuccessful) error("HTTP ${res.code}")
+            val body = res.body?.string() ?: error("Empty response")
+            cachePrefs.edit().putString("shelf_${username ?: "default"}", body).apply()
+            PolkaJsonParser.parseShelfPayload(body)
+        }
+    }
+
+    suspend fun fetchNightOwner(slug: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val query = if (!username.isNullOrBlank()) "?username=${URLEncoder.encode(username, "UTF-8")}" else ""
-            val req = Request.Builder()
-                .url("$baseUrl/api/mobile/shelf$query")
-                .header("Accept", "application/json")
-                .header("User-Agent", "polka-android/${BuildConfig.VERSION_NAME}")
-                .build()
+            val req = Request.Builder().url("$baseUrl/api/events/${URLEncoder.encode(slug, "UTF-8")}").build()
             client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) error("HTTP ${res.code}")
-                val body = res.body?.string() ?: error("Empty response")
-                cachePrefs.edit().putString("shelf_${username ?: "default"}", body).apply()
-                PolkaJsonParser.parseShelfPayload(body)
+                JSONObject(res.body?.string().orEmpty()).getString("ownerUsername")
             }
         }
     }
@@ -403,7 +427,8 @@ class PolkaApi(context: Context) {
                 .post("{}".toRequestBody(jsonMediaType))
                 .build()
             client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) error("Sign in to like games")
+                if (res.code == 401) error("Sign in to like games")
+                if (!res.isSuccessful) error("Could not save like (${res.code})")
                 val obj = JSONObject(res.body?.string().orEmpty())
                 Pair(obj.optBoolean("liked", false), obj.optInt("likesCount", 0))
             }

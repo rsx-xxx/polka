@@ -23,7 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.polka.app.data.PolkaApi
+import com.polka.app.ui.DeepLink
 import com.polka.app.ui.PolkaApp
+import com.polka.app.ui.openInCustomTab
 import com.polka.app.ui.theme.PolkaTheme
 import kotlinx.coroutines.launch
 
@@ -34,6 +36,7 @@ class MainActivity : ComponentActivity() {
 
     private var authEpoch by mutableIntStateOf(0)
     private var deepLinkUsername by mutableStateOf<String?>(null)
+    private var deepLink by mutableStateOf<DeepLink?>(null)
     private var pendingInviteLink by mutableStateOf<String?>(null)
 
     private val requestNotifPermission = registerForActivityResult(
@@ -73,6 +76,8 @@ class MainActivity : ComponentActivity() {
                 PolkaApp(
                     initialUsername = deepLinkUsername,
                     authEpoch = authEpoch,
+                    deepLink = deepLink,
+                    onConsumeDeepLink = { deepLink = null },
                     appTheme = appTheme,
                     onThemeChange = { next ->
                         appTheme = next
@@ -133,10 +138,10 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        if (uri.scheme == "polka" && uri.host == "connect") {
-            val server = uri.getQueryParameter("server")
-            val token = uri.getQueryParameter("token")
-            if (!server.isNullOrBlank() && !token.isNullOrBlank()) {
+        val connectLink = PolkaApi.parseConnectLink(uri.toString())
+        if (connectLink != null || (uri.scheme == "polka" && uri.host == "connect")) {
+            if (connectLink != null) {
+                val (server, token) = connectLink
                 lifecycleScope.launch {
                     PolkaApi(applicationContext).exchangeConnectToken(server, token)
                         .onSuccess { username ->
@@ -170,8 +175,13 @@ class MainActivity : ComponentActivity() {
             pendingInviteLink = uri.toString()
             return
         }
-        if (segs.size >= 2 && segs[0] == "u") {
-            deepLinkUsername = segs[1]
-        }
+        val link = when {
+            segs.size < 2 -> null
+            segs[0] == "u" -> DeepLink(uri.toString(), username = segs[1], gameSlug = uri.getQueryParameter("game"))
+            segs[0] == "night" -> DeepLink(uri.toString(), nightSlug = segs[1])
+            else -> null
+        } ?: return
+        // Without a connected account the app has no shelves to show, but the website does
+        if (PolkaApi(applicationContext).isCloudConnected()) deepLink = link else openInCustomTab(this, link.url)
     }
 }

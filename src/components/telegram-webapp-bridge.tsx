@@ -98,6 +98,8 @@ export function TelegramWebAppBridge() {
         if (!cancelled && res.ok) {
           window.sessionStorage.setItem(authMarker, "1");
           router.refresh();
+        } else if (!cancelled && res.status === 409) {
+          router.replace("/login?tg_error=relink_required");
         }
       })
       .catch(() => {

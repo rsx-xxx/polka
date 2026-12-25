@@ -88,6 +88,7 @@ import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Link
@@ -3269,6 +3270,8 @@ private fun GameDetailScreen(
 
     val ownedExpansions = remember(game.expansions) { game.expansions.filter { it.isOwned } }
     var inspectedExpId by remember(game.id) { mutableStateOf<Int?>(null) }
+    var expansionsExpanded by remember(game.id) { mutableStateOf(false) }
+    var sleevesExpanded by remember(game.id) { mutableStateOf(false) }
     var confirmRemove by remember(game.id) { mutableStateOf(false) }
     var expToRemove by remember(game.id) { mutableStateOf<ExpansionItem?>(null) }
 
@@ -3580,7 +3583,12 @@ private fun GameDetailScreen(
 
             // Owned Expansions Section
             if (ownedExpansions.isNotEmpty()) {
-                SectionCard(title = "${tr("Owned Expansions", "Дополнения")} (${ownedExpansions.size})", icon = Icons.Default.Layers) {
+                CollapsibleSectionCard(
+                    title = "${tr("Owned Expansions", "Дополнения")} (${ownedExpansions.size})",
+                    icon = Icons.Default.Layers,
+                    expanded = expansionsExpanded,
+                    onToggle = { expansionsExpanded = !expansionsExpanded },
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ownedExpansions.forEach { exp ->
                             val isInspected = inspectedExpId == exp.id
@@ -3821,7 +3829,12 @@ private fun GameDetailScreen(
             val baseSleeves = sleevesById[game.id].orEmpty()
             val ownedExpSleeves = ownedExpansions.map { it to sleevesById[it.id].orEmpty() }.filter { it.second.isNotEmpty() }
             if (baseSleeves.isNotEmpty() || ownedExpSleeves.isNotEmpty() || loadingSleeves) {
-                SectionCard(title = tr("Card Sleeves", "Протекторы"), icon = Icons.Default.Style) {
+                CollapsibleSectionCard(
+                    title = tr("Card Sleeves", "Протекторы"),
+                    icon = Icons.Default.Style,
+                    expanded = sleevesExpanded,
+                    onToggle = { sleevesExpanded = !sleevesExpanded },
+                ) {
                     if (loadingSleeves && baseSleeves.isEmpty() && ownedExpSleeves.isEmpty()) {
                         Text(
                             "Loading card sleeve sizes from BGG...",
@@ -4075,6 +4088,50 @@ private fun UserAvatar(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleSectionCard(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggle),
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (expanded) {
+                content()
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 import { fetchBggById, fetchBggExpansions, searchBggXml } from "./bgg";
 import { fetchTeseraGameByAlias, searchTeseraGames, type TeseraGameDetails } from "./tesera";
+import { findFallbackCover, isPlaceholderCover } from "./covers-fallback";
 import { searchWikidataBgg } from "./wikidata";
 import { discoverRulebooksMultiSource } from "./rulebooks";
 import { sanitizeEnRuText } from "@/lib/utils";
@@ -369,6 +370,24 @@ ${(tesera?.descRu || bgg?.descEn || "Добавьте сюда быструю п
     return base ? `${base}…` : undefined;
   };
 
+  let coverUrl = !isPlaceholderCover(bgg?.coverUrl)
+    ? bgg?.coverUrl
+    : !isPlaceholderCover(tesera?.coverUrl)
+      ? tesera?.coverUrl
+      : undefined;
+  if (!coverUrl) {
+    coverUrl = (await findFallbackCover(titleEn, titleRu)) ?? undefined;
+  }
+
+  const rawExpansions = isExpansion ? [] : Array.from(expansionMap.values()).slice(0, 16);
+  const expansions = await Promise.all(
+    rawExpansions.map(async (exp) => {
+      if (!isPlaceholderCover(exp.coverUrl)) return exp;
+      const fallback = await findFallbackCover(exp.titleEn, exp.titleRu);
+      return { ...exp, coverUrl: fallback ?? undefined };
+    })
+  );
+
   return {
     bggId: bgg?.bggId || tesera?.bggId,
     teseraId: tesera?.teseraId,
@@ -381,7 +400,7 @@ ${(tesera?.descRu || bgg?.descEn || "Добавьте сюда быструю п
     taglineRu: sanitizeEnRuText(tesera?.taglineRu) || firstSentence(cleanDescRu),
     descEn: cleanDescEn,
     descRu: cleanDescRu,
-    coverUrl: bgg?.coverUrl || tesera?.coverUrl,
+    coverUrl,
     yearPublished: bgg?.yearPublished || tesera?.yearPublished,
     minPlayers,
     maxPlayers,
@@ -395,7 +414,7 @@ ${(tesera?.descRu || bgg?.descEn || "Добавьте сюда быструю п
     weight: bgg?.weight || 0,
     bggRating: bgg?.bggRating || tesera?.bggRating,
     mechanics: bgg?.mechanics || [],
-    expansions: isExpansion ? [] : Array.from(expansionMap.values()).slice(0, 16),
+    expansions,
     rulebooks,
   };
 }

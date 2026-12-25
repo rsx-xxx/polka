@@ -29,7 +29,10 @@ import {
   Share2,
   RectangleVertical,
   RefreshCw,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
+import { normalizeMechanics } from "@/lib/mechanics";
 import { proxyCover, sizedCover } from "@/lib/covers";
 import { useUI } from "@/lib/i18n";
 import type { ShelfGameDTO } from "@/lib/queries";
@@ -149,6 +152,11 @@ export function GameDetailDrawer({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletingGame, setDeletingGame] = useState(false);
   const [inspectedExpId, setInspectedExpId] = useState<number | null>(null);
+  const [expansionsExpanded, setExpansionsExpanded] = useState(false);
+  const [sleevesExpanded, setSleevesExpanded] = useState(false);
+  const [editingExpCoverId, setEditingExpCoverId] = useState<number | null>(null);
+  const [expCoverDraft, setExpCoverDraft] = useState("");
+  const [savingExpCover, setSavingExpCover] = useState(false);
   const [sleevesByGameId, setSleevesByGameId] = useState<Record<number, SleeveSpec[]>>({});
   const [loadingSleeves, setLoadingSleeves] = useState(false);
   const [syncingSleeves, setSyncingSleeves] = useState(false);
@@ -157,6 +165,9 @@ export function GameDetailDrawer({
   const [savingSleeves, setSavingSleeves] = useState(false);
 
   useEffect(() => {
+    setExpansionsExpanded(false);
+    setSleevesExpanded(false);
+    setEditingExpCoverId(null);
     if (!game) {
       setSleevesByGameId({});
       setEditingSleevesTargetId(null);
@@ -1033,9 +1044,39 @@ export function GameDetailDrawer({
                       className="h-full w-full object-cover cursor-zoom-in"
                     />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center font-mono text-xs text-fg-subtle">
-                      NO ART
-                    </div>
+                    <button
+                      type="button"
+                      disabled={!isOwner}
+                      onClick={() => {
+                        if (!isOwner) return;
+                        setEditTitleEn(game.titleEn || "");
+                        setEditTitleRu(game.titleRu || "");
+                        setEditTaglineEn(game.taglineEn || "");
+                        setEditTaglineRu(game.taglineRu || "");
+                        setEditDescEn(game.descEn || "");
+                        setEditDescRu(game.descRu || "");
+                        setEditYear(game.yearPublished ? String(game.yearPublished) : "");
+                        setEditMechs((game.mechanics || []).join(", "));
+                        setEditCoverUrl(game.coverUrl || "");
+                        setMinPDraft(String(game.minPlayers));
+                        setMaxPDraft(String(game.maxPlayers));
+                        setMinTimeDraft(String(game.minPlayTime || game.playTimeMin));
+                        setMaxTimeDraft(String(game.maxPlayTime || game.playTimeMin));
+                        setWeightDraft(game.weight > 0 ? String(game.weight) : "");
+                        setEditingFullGame(true);
+                      }}
+                      className={cn(
+                        "flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center font-mono text-xs text-fg-subtle",
+                        isOwner && "hover:text-accent cursor-pointer"
+                      )}
+                    >
+                      <span>NO ART</span>
+                      {isOwner && (
+                        <span className="text-[10px] underline">
+                          {lang === "ru" ? "Добавить обложку" : "Add cover"}
+                        </span>
+                      )}
+                    </button>
                   )}
                 </div>
 
@@ -1476,7 +1517,7 @@ export function GameDetailDrawer({
 
                   {game.mechanics.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {game.mechanics.map((m) => (
+                      {normalizeMechanics(game.mechanics).map((m) => (
                         <span
                           key={m}
                           className="rounded-md border border-border bg-bg-subtle px-2 py-0.5 text-[11px] text-fg-subtle"
@@ -2208,16 +2249,29 @@ export function GameDetailDrawer({
               {/* Nested Expansions Section */}
               {(ownedExpansions.length > 0 || (isOwner && unownedExpansions.length > 0)) && (
                 <section className="rounded-2xl border border-accent/30 bg-surface p-4 space-y-3 shadow-sm">
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-border">
+                  <button
+                    type="button"
+                    aria-expanded={expansionsExpanded}
+                    onClick={() => setExpansionsExpanded((v) => !v)}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-2 text-left cursor-pointer",
+                      expansionsExpanded && "pb-2 border-b border-border"
+                    )}
+                  >
                     <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-accent">
                       <Layers className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                       <span>
                         {t("expansionsOwned")} ({ownedExpansions.length})
                       </span>
                     </h3>
-                  </div>
+                    {expansionsExpanded ? (
+                      <ChevronDown className="h-4 w-4 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                    )}
+                  </button>
 
-                  {ownedExpansions.length > 0 && (
+                  {expansionsExpanded && ownedExpansions.length > 0 && (
                     <div className="space-y-3">
                       <div className="grid grid-flow-row-dense grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {ownedExpansions.map((exp) => {
@@ -2305,14 +2359,26 @@ export function GameDetailDrawer({
                             <div className="sm:col-span-2 rounded-xl border border-accent/60 bg-bg p-4 space-y-3">
                               <div className="flex items-start justify-between gap-3">
                                 <div className="flex items-start gap-3.5 min-w-0">
-                                  {exp.coverUrl && (
+                                  {exp.coverUrl ? (
                                     // eslint-disable-next-line @next/next/no-img-element
                                     <img
                                       src={exp.coverUrl}
                                       alt={exp.titleEn}
                                       className="h-20 w-20 shrink-0 rounded-lg object-cover border border-border-strong shadow-md"
                                     />
-                                  )}
+                                  ) : isOwner ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingExpCoverId(exp.id);
+                                        setExpCoverDraft(exp.coverUrl || "");
+                                      }}
+                                      className="flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-lg border border-dashed border-border-strong bg-surface text-[10px] font-mono text-fg-subtle hover:border-accent hover:text-accent cursor-pointer"
+                                    >
+                                      <span>NO ART</span>
+                                      <span className="underline">{lang === "ru" ? "Обложка" : "Edit"}</span>
+                                    </button>
+                                  ) : null}
                                   <div className="space-y-1.5 min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
                                       <h4 className="text-sm font-semibold text-fg">
@@ -2323,7 +2389,57 @@ export function GameDetailDrawer({
                                           {exp.yearPublished}
                                         </span>
                                       )}
+                                      {isOwner && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (editingExpCoverId === exp.id) {
+                                              setEditingExpCoverId(null);
+                                            } else {
+                                              setEditingExpCoverId(exp.id);
+                                              setExpCoverDraft(exp.coverUrl || "");
+                                            }
+                                          }}
+                                          className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] text-fg-muted hover:border-accent hover:text-accent cursor-pointer"
+                                        >
+                                          {lang === "ru" ? "Обложка" : "Edit cover"}
+                                        </button>
+                                      )}
                                     </div>
+                                    {isOwner && editingExpCoverId === exp.id && (
+                                      <div className="flex items-center gap-1.5 pt-0.5">
+                                        <input
+                                          type="url"
+                                          value={expCoverDraft}
+                                          onChange={(e) => setExpCoverDraft(e.target.value)}
+                                          placeholder="https://..."
+                                          className="w-full min-w-[160px] rounded border border-border-strong bg-surface px-2 py-1 text-[11px] text-fg focus:border-accent focus:outline-none"
+                                        />
+                                        <button
+                                          type="button"
+                                          disabled={savingExpCover}
+                                          onClick={async () => {
+                                            setSavingExpCover(true);
+                                            try {
+                                              const res = await fetch(`/api/games/${exp.id}`, {
+                                                method: "PATCH",
+                                                headers: { "Content-Type": "application/json" },
+                                                body: JSON.stringify({ coverUrl: expCoverDraft.trim() || null }),
+                                              });
+                                              if (res.ok) {
+                                                setEditingExpCoverId(null);
+                                                router.refresh();
+                                              }
+                                            } finally {
+                                              setSavingExpCover(false);
+                                            }
+                                          }}
+                                          className="shrink-0 rounded bg-accent px-2 py-1 text-[11px] font-medium text-accent-fg hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                        >
+                                          {lang === "ru" ? "Ок" : "Save"}
+                                        </button>
+                                      </div>
+                                    )}
                                     <div className="flex flex-wrap gap-2 font-mono text-[11px] text-fg-muted tabular-nums">
                                       <PlayersLabel min={exp.minPlayers} max={exp.maxPlayers} />
                                       {isOwner && (
@@ -2433,7 +2549,7 @@ export function GameDetailDrawer({
                   )}
 
                   {/* Owner 1-Click Expansion Ownership Catalog */}
-                  {isOwner && unownedExpansions.length > 0 && (
+                  {expansionsExpanded && isOwner && unownedExpansions.length > 0 && (
                     <details className="rounded-xl border border-border bg-surface/50 px-3.5 py-2.5">
                       <summary className="cursor-pointer text-xs text-fg-muted select-none">
                         {lang === "ru"
@@ -2856,11 +2972,23 @@ export function GameDetailDrawer({
                 return (
                   <section className="rounded-xl border border-border-strong bg-surface p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-fg-subtle">
-                        <RectangleVertical className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
-                        {lang === "ru" ? "Протекторы для карт" : "Card Sleeves"}
-                      </h3>
-                      {isOwner && (
+                      <button
+                        type="button"
+                        aria-expanded={sleevesExpanded}
+                        onClick={() => setSleevesExpanded((v) => !v)}
+                        className="flex flex-1 items-center justify-between gap-2 text-left cursor-pointer"
+                      >
+                        <h3 className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-fg-subtle">
+                          <RectangleVertical className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+                          {lang === "ru" ? "Протекторы для карт" : "Card Sleeves"}
+                        </h3>
+                        {sleevesExpanded ? (
+                          <ChevronDown className="h-4 w-4 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 text-fg-subtle shrink-0" strokeWidth={1.75} />
+                        )}
+                      </button>
+                      {isOwner && sleevesExpanded && (
                         <div className="flex items-center gap-1.5">
                           {(game.bggId || game.expansions.some((e) => e.bggId)) && (
                             <button
@@ -2901,6 +3029,8 @@ export function GameDetailDrawer({
                       )}
                     </div>
 
+                    {sleevesExpanded && (
+                      <>
                     {loadingSleeves && !hasAnySleeves && (
                       <p className="text-xs text-fg-subtle font-mono">
                         {lang === "ru"
@@ -3153,6 +3283,8 @@ export function GameDetailDrawer({
                           </button>
                         </div>
                       </div>
+                    )}
+                      </>
                     )}
                   </section>
                 );

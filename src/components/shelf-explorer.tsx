@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import { BggLogo } from "./brand-icons";
 import { useUI } from "@/lib/i18n";
+import { gameHasMechanic, mechanicSearchTerms, normalizeMechanicLabel } from "@/lib/mechanics";
 import type { PublicUser } from "@/lib/auth";
 import type { ShelfGameDTO, WishlistRecommendationDTO } from "@/lib/queries";
 import type { PlayResult } from "@/db/schema";
@@ -460,7 +461,7 @@ export function ShelfExplorer({
 
   const allMechanics = useMemo(() => {
     const set = new Set<string>();
-    games.forEach((g) => g.mechanics.forEach((m) => set.add(m)));
+    games.forEach((g) => g.mechanics.forEach((m) => set.add(normalizeMechanicLabel(m))));
     return Array.from(set).sort();
   }, [games]);
 
@@ -472,7 +473,7 @@ export function ShelfExplorer({
 
       if (q) {
         const expText = ownedExps.map((e) => `${e.titleEn} ${e.titleRu || ""}`).join(" ");
-        const hay = `${g.titleEn} ${g.titleRu || ""} ${g.mechanics.join(" ")} ${expText}`.toLowerCase();
+        const hay = `${g.titleEn} ${g.titleRu || ""} ${mechanicSearchTerms(g.mechanics)} ${expText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
 
@@ -496,13 +497,13 @@ export function ShelfExplorer({
 
       if (
         includedMechanics.length > 0 &&
-        !includedMechanics.every((m) => g.mechanics.includes(m))
+        !includedMechanics.every((m) => gameHasMechanic(g.mechanics, m))
       ) {
         return false;
       }
       if (
         excludedMechanics.length > 0 &&
-        excludedMechanics.some((m) => g.mechanics.includes(m))
+        excludedMechanics.some((m) => gameHasMechanic(g.mechanics, m))
       ) {
         return false;
       }

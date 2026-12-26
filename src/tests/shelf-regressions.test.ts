@@ -104,10 +104,11 @@ describe("shelf regressions", () => {
   });
 
   it("matches strict player count by max players or bestPlayers", () => {
-    // Strict 2: duels (max 2) and games best with 2
+    // Strict 2: duels only (max 2); a "best with 2" listing does not count
     expect(matchesPlayerFilter(2, 2, [], 2, 2)).toBe(true);
     expect(matchesPlayerFilter(1, 2, [], 2, 2)).toBe(true);
-    expect(matchesPlayerFilter(2, 4, [2], 2, 2)).toBe(true);
+    expect(matchesPlayerFilter(2, 2, [2], 2, 2)).toBe(true);
+    expect(matchesPlayerFilter(2, 4, [2], 2, 2)).toBe(false);
     expect(matchesPlayerFilter(2, 4, [3, 4], 2, 2)).toBe(false);
     expect(matchesPlayerFilter(1, 1, [], 2, 2)).toBe(false);
 

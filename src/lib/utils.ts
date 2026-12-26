@@ -123,7 +123,8 @@ export function computeEffectivePlayers(
 /**
  * Checks whether a game matches the shelf player-count range slider (2..9, where 9 means 9+).
  * When a strict single count (playersFrom === playersTo < 9) is picked, matches games whose
- * effective maximum is that count (e.g. duels for 2) OR that list that count in bestPlayers.
+ * effective maximum is that count OR that list that count in bestPlayers — except 2, which
+ * is duel-only (effective maximum of 2, no bestPlayers match).
  */
 export function matchesPlayerFilter(
   effectiveMinP: number,
@@ -135,7 +136,7 @@ export function matchesPlayerFilter(
   if (playersFrom <= 2 && playersTo >= 9) return true;
   if (playersFrom === playersTo && playersFrom < 9) {
     const isMax = effectiveMaxP === playersFrom && effectiveMinP <= playersFrom;
-    const isBest = bestPlayers.includes(playersFrom);
+    const isBest = playersFrom > 2 && bestPlayers.includes(playersFrom);
     return isMax || isBest;
   }
   const targetMax = playersTo >= 9 ? 99 : playersTo;

@@ -1704,7 +1704,8 @@ private fun ShelfTab(
                 (g.titleRu?.lowercase()?.contains(q) == true) ||
                 g.mechanics.any { it.lowercase().contains(q) }
             val (effMin, effMax, _) = computeEffectivePlayers(g.minPlayers, g.maxPlayers, g.expansions.filter { it.isOwned })
-            val matchesPlayers = playerFilter == null || (effMin <= playerFilter!! && effMax >= playerFilter!!)
+            val pf = playerFilter
+            val matchesPlayers = pf == null || (effMax == pf && effMin <= pf) || pf in g.bestPlayers
             val matchesTime = !quickOnly || g.playTimeMin <= 45
             matchesQuery && matchesPlayers && matchesTime
         }

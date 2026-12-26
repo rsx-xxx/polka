@@ -4,6 +4,7 @@ import { createSqliteDb } from "@/db";
 import { friendships, games, users } from "@/db/schema";
 import { proxyCover } from "@/lib/covers";
 import { getAllPublicShelves } from "@/lib/queries";
+import { matchesPlayerFilter } from "@/lib/utils";
 
 const session = vi.hoisted(() => ({ userId: 0 }));
 vi.mock("@/lib/auth", async (importOriginal) => {
@@ -100,5 +101,27 @@ describe("shelf regressions", () => {
       GameScorePage({ params: Promise.resolve({ slug }), searchParams: Promise.resolve({ u: "ann" }) });
     await expect(open("root")).resolves.toBeTruthy();
     await expect(open("missing")).rejects.toThrow();
+  });
+
+  it("matches strict player count by max players or bestPlayers", () => {
+    // Strict 2: duels (max 2) and games best with 2
+    expect(matchesPlayerFilter(2, 2, [], 2, 2)).toBe(true);
+    expect(matchesPlayerFilter(1, 2, [], 2, 2)).toBe(true);
+    expect(matchesPlayerFilter(2, 4, [2], 2, 2)).toBe(true);
+    expect(matchesPlayerFilter(2, 4, [3, 4], 2, 2)).toBe(false);
+    expect(matchesPlayerFilter(1, 1, [], 2, 2)).toBe(false);
+
+    // Strict 4: max 4 or best with 4
+    expect(matchesPlayerFilter(2, 4, [], 4, 4)).toBe(true);
+    expect(matchesPlayerFilter(2, 6, [4], 4, 4)).toBe(true);
+    expect(matchesPlayerFilter(2, 6, [5, 6], 4, 4)).toBe(false);
+    expect(matchesPlayerFilter(2, 3, [], 4, 4)).toBe(false);
+
+    // Ranges still work
+    expect(matchesPlayerFilter(2, 4, [], 2, 9)).toBe(true);
+    expect(matchesPlayerFilter(2, 4, [], 3, 5)).toBe(true);
+    expect(matchesPlayerFilter(2, 6, [], 3, 5)).toBe(false);
+    expect(matchesPlayerFilter(2, 10, [], 9, 9)).toBe(true);
+    expect(matchesPlayerFilter(2, 8, [], 9, 9)).toBe(false);
   });
 });

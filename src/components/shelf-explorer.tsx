@@ -46,7 +46,7 @@ import type { PublicUser } from "@/lib/auth";
 import type { ShelfGameDTO, WishlistRecommendationDTO } from "@/lib/queries";
 import type { PlayResult } from "@/db/schema";
 import type { PublicEvent } from "@/lib/auth";
-import { displayGameTitle, cn, computeEffectivePlayers, formatCardSummary, formatPlayers, formatWeight } from "@/lib/utils";
+import { displayGameTitle, cn, computeEffectivePlayers, formatCardSummary, formatPlayers, formatWeight, matchesPlayerFilter } from "@/lib/utils";
 import { GameDetailDrawer } from "./game-drawer";
 import { CatalogSkeleton } from "@/components/catalog-results";
 import { useCatalogSearch, type CandidateWithStatus } from "@/lib/use-catalog-search";
@@ -479,14 +479,8 @@ export function ShelfExplorer({
         if (!hay.includes(q)) return false;
       }
 
-      const playersFiltered = playersFrom > 2 || playersTo < 9;
-      if (playersFiltered) {
-        const targetMax = playersTo >= 9 ? 99 : playersTo;
-        if (effectiveMaxP < playersFrom) return false;
-        if (playersTo < 9 && effectiveMaxP > targetMax) return false;
-        if (playersFrom === playersTo && (effectiveMinP > playersFrom || effectiveMaxP < playersTo)) {
-          return false;
-        }
+      if (!matchesPlayerFilter(effectiveMinP, effectiveMaxP, g.bestPlayers, playersFrom, playersTo)) {
+        return false;
       }
 
       if (maxTime !== null && g.minPlayTime > maxTime) {

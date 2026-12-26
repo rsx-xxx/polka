@@ -187,6 +187,7 @@ data class GameItem(
     val rulebooks: List<RulebookItem>,
     val friendsStatus: List<FriendGameStatus> = emptyList(),
     val likedByUsernames: List<String> = emptyList(),
+    val bestPlayers: List<Int> = emptyList(),
 ) {
     fun displayTitle(): String =
         cleanGameTitle(titleEn).takeIf { it.isNotBlank() && it != "Untitled" }
@@ -487,6 +488,7 @@ object PolkaJsonParser {
                 status = f.optStringOrNull("status") ?: "owns",
             )
         }.filter { it.username.isNotBlank() },
+        bestPlayers = parseIntArray(obj.optJSONArray("bestPlayers")),
     )
 
     private fun parseRsvps(arr: JSONArray?): List<EventRsvpItem> = parseArray(arr) { r ->
@@ -612,6 +614,18 @@ object PolkaJsonParser {
                 if (!s.isNullOrEmpty() && !s.equals("null", ignoreCase = true)) {
                     out.add(s)
                 }
+            }
+        }
+        return out
+    }
+
+    fun parseIntArray(arr: JSONArray?): List<Int> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<Int>(arr.length())
+        for (i in 0 until arr.length()) {
+            if (!arr.isNull(i)) {
+                val v = arr.optInt(i, 0)
+                if (v > 0) out.add(v)
             }
         }
         return out
